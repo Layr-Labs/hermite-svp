@@ -17,6 +17,16 @@ theorem elimination_frame {n : Nat} {start finish : State} {registers : List Reg
     gram_frame nle effect stored.gram (by simp),
     finalColumns.coefficients,finalColumns.determinants⟩
 
+/-- The next recorded pivot has one square trailing block to clear. -/
+def eliminationCycleBudget : Nat → Nat
+  | 0 => 0
+  | remaining + 1 =>
+    14039 + (446726 * remaining + 12) * remaining + eliminationCycleBudget remaining
+
+theorem eliminationCycleBudget_le {n : Nat} (bound : n ≤ 8) :
+    eliminationCycleBudget n ≤ 62654288 := by
+  interval_cases n <;> decide
+
 theorem run_suffix {n : Nat} (basis : Hex.Matrix Int n n) (nle : n ≤ 8)
     (independent : basis.independent)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis)) (remaining : Nat) :
@@ -27,7 +37,7 @@ theorem run_suffix {n : Nat} (basis : Hex.Matrix Int n n) (nle : n ≤ 8)
       state.getReg .x2 = BitVec.ofNat 64 Program.stackTop →
       EliminationStored state basis k → ProgramConstants state →
       ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-        cycles ≤ 38000000*remaining ∧
+        cycles ≤ eliminationCycleBudget remaining ∧
         finish.pc = BitVec.ofNat 64 (4096+4*172) ∧
         finish.getReg .x18 = BitVec.ofNat 64 n ∧ finish.getReg .x19 = 1#64 ∧
         finish.getReg .x23 = BitVec.ofNat 64 16808 ∧
@@ -87,10 +97,14 @@ theorem run_suffix {n : Nat} (basis : Hex.Matrix Int n n) (nle : n ≤ 8)
           ((advanceEffect.main .x2 (by simp [MainRegister]) (by decide)).trans sp1)
           (elimination_frame nle stored1 advanceEffect)
           (constants_frame advanceEffect constants1 (by simp))
+      have trailing : n - (k + 1) = remaining := by omega
+      rw [trailing] at budget1
       refine ⟨finish,t0+2+t1+2+t2,t0+2+c1+2+c2,
         (((run0.thenDo decisionRun).thenDo run1).thenDo advanceRun).thenDo run2,
-        by omega,finishFields⟩
+        by rw [eliminationCycleBudget]; omega,finishFields⟩
     · have finalCount : k+1=n := by omega
+      have empty : remaining = 0 := by omega
+      subst remaining
       have decisionPC : (outerEnd .decision s0).pc=BitVec.ofNat 64 (4096+4*169) := by
         simpa [hasRows] using decisionFields.1
       have finishRun := run_outerBlock .finish (outerEnd .decision s0) decisionPC
@@ -98,7 +112,7 @@ theorem run_suffix {n : Nat} (basis : Hex.Matrix Int n n) (nle : n ≤ 8)
       have finishEffect := outerEnd_effect .finish (outerEnd .decision s0)
       have finalColumns := decisionColumns.frame nle finishEffect (by simp)
       refine ⟨outerEnd .finish (outerEnd .decision s0),t0+2+3,t0+2+3,
-        (run0.thenDo decisionRun).thenDo finishRun,by omega,finishFields.1,
+        (run0.thenDo decisionRun).thenDo finishRun,by norm_num [eliminationCycleBudget]; omega,finishFields.1,
         (finishEffect.main .x18 (by simp [MainRegister]) (by decide)).trans decisionDimension,
         finishFields.2.1,finishFields.2.2,
         (finishEffect.main .x2 (by simp [MainRegister]) (by decide)).trans decisionSP,

@@ -18,7 +18,7 @@ theorem hexBasis_fits {n : Nat} (basis : Basis n)
 theorem run_initialization {n : Nat} (basis : Basis n) (input : RiscvInput basis)
     (notOne : n ≠ 1) :
     ∃ finish steps cycles, Runs Program.image (riscvInitial Program.image basis) finish steps cycles ∧
-      cycles ≤ 304020000 ∧ finish.pc = BitVec.ofNat 64 (4096+4*172) ∧
+      cycles ≤ 62674288 ∧ finish.pc = BitVec.ofNat 64 (4096+4*172) ∧
       finish.getReg .x18 = BitVec.ofNat 64 n ∧ finish.getReg .x19 = 1#64 ∧
       finish.getReg .x23 = BitVec.ofNat 64 16808 ∧
       finish.getReg .x2 = BitVec.ofNat 64 Program.stackTop ∧
@@ -33,7 +33,7 @@ theorem run_initialization {n : Nat} (basis : Basis n) (input : RiscvInput basis
       (hexBasis_independent basis input.2.2.1) (hexBasis_fits basis input.2.2.2)
       n s1 0 (by omega) input.1 pc1 dimension1 pivot1 sp1 stored1 constants1
   refine ⟨finish,t0+t1+t2,c0+t1+c2,(run0.thenDo run1).thenDo run2,?_,fields⟩
-  have nle : n ≤ 8 := input.2.1
+  have elims := Elimination.eliminationCycleBudget_le input.2.1
   omega
 
 end HermiteSVP.RiscvCandidate.MainExecution

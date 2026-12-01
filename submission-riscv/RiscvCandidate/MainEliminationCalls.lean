@@ -154,7 +154,7 @@ theorem run_divStage (stage : Stage) (state : State)
     (leftBound : left.natAbs≤2^609) (rightBound : right.natAbs≤2^304)
     (oneStored : StoresInt state (workSlot 282) 1) (positive : 0<right)
     (sp : state.getReg .x2=BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤704281 ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤434361 ∧
       StageCallResult stage state finish dest (left/right) [dest,280,281] := by
   have args:=setupEnd_arguments stage state k i j kreg ireg jreg
   have prep:=setupEnd_effect stage state notPivot

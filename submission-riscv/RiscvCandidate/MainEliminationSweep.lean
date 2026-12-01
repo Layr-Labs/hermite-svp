@@ -136,7 +136,7 @@ theorem run_sweepLoop {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (previousStored : StoresInt state (workSlot (determinantIndex k.val)) previous)
     (oneStored : StoresInt state (workSlot 282) 1) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles≤5400000*remaining ∧ SweepResult state finish values k previous := by
+      cycles≤(446726*(n-(k.val+1))+12)*remaining ∧ SweepResult state finish values k previous := by
   induction remaining generalizing state row with
   | zero =>
     have equal : row=n := by omega
@@ -164,7 +164,7 @@ theorem run_sweepLoop {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
       nextGrid result.previousStored result.oneStored
     refine ⟨finish,t0+t1,c0+c1,firstRun.thenDo restRun,?_,
       ⟨last.pc,last.rowCounter,last.stored,last.previousStored,last.oneStored,sweep_join toNext last.effect⟩⟩
-    have small : n-(k.val+1)≤7 := by omega
+    rw [Nat.mul_succ]
     omega
 
 /-- The complete concrete sweep, from its first remaining row to PC167. -/
@@ -180,7 +180,7 @@ theorem run_sweep {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (previousStored : StoresInt state (workSlot (determinantIndex k.val)) previous)
     (oneStored : StoresInt state (workSlot 282) 1) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles≤5400000*(n-(k.val+1)) ∧ SweepResult state finish values k previous := by
+      cycles≤(446726*(n-(k.val+1))+12)*(n-(k.val+1)) ∧ SweepResult state finish values k previous := by
   exact run_sweepLoop hn values k previous bounds previousBound positive (n-(k.val+1)) state (k.val+1)
     (by omega) (by omega) (by simpa [hasRows] using pc) dimension kreg rowreg sp
     (by simpa only [sweepPrefix_start] using stored) previousStored oneStored

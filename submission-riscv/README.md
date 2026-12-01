@@ -1,6 +1,6 @@
-This RISC-V submission claims **11,247,765,402 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
+This RISC-V submission claims **11,006,419,690 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
 
-The program uses exact integer LLL with Lovász parameter 77/96 and size-reduction parameter 1/2. `RiscvCandidate/LLLBridge.lean` connects the mathematical algorithm to the challenge's length, nonzero, and lattice-membership requirements. The execution proofs cover input decoding, Gram matrix construction, fraction-free elimination, every reduction and swap, output serialization, and HALT.
+The program uses exact integer LLL with Lovász parameter 77/96 and size-reduction parameter 1/2. `RiscvCandidate/LLLBridge.lean` connects the mathematical algorithm to the challenge's length, nonzero, and lattice-membership requirements. The initialization proof sums the squares of the trailing block sizes, charging at most 140 fraction-free cell updates. The execution proofs also cover input decoding, Gram matrix construction, fraction-free elimination, every reduction and swap, output serialization, and HALT.
 
 `RiscvCandidate/Program.lean` contains the actual 930-word RV64IM image (3,720 bytes), with an assembly comment beside each word. `programs.json` contains the same image and no constant data. The public certificate binds the checked execution to that exact delivered image.
 
@@ -8,10 +8,10 @@ The division proof splits the scan at the last bit before the prefix can reach t
 
 | Component | Proved cycle bound |
 | --- | ---: |
-| Initialization for dimensions 2 through 8 | 304,020,000 |
+| Initialization for dimensions 2 through 8 | 62,674,288 |
 | Complete LLL loop | 10,943,745,244 |
 | Output and successful HALT | 158 |
-| Combined bound | 11,247,765,402 |
+| Combined bound | 11,006,419,690 |
 
 Dimension one takes seven cycles. The claimed bound covers every dimension. These are universal bounds on the fixed executor's modeled cycles; wall-clock benchmark timings are not the score.
 
