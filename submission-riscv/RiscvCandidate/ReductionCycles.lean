@@ -1,5 +1,6 @@
 import RiscvCandidate.ReductionDividendBounds
 import RiscvCandidate.ProgramDivCall
+import RiscvCandidate.MainPrimitives
 
 /-! Cycle allowances by active row and source column in the descending sweep. -/
 namespace HermiteSVP.RiscvCandidate
@@ -19,8 +20,17 @@ def coordinateCycleBudget (coefficients : Bool) : Nat := if coefficients then 76
 def reductionRowBudget (column : Nat) : Nat :=
   334 * 8 + 766 * column + 837
 
+def reductionProbeBudget (rank index : Nat) : Nat :=
+  MainExecution.addSubCallBudget (reductionCoefficientBits rank index) +
+    10 * ((reductionCoefficientBits rank index + 1) / 32 + 1) + 26
+
+def reductionQuotientPrepBudget (rank index : Nat) : Nat :=
+  MainExecution.addSubCallBudget (reductionCoefficientBits rank index + 1) +
+    MainExecution.addSubCallBudget (35 * index) + 18
+
 def reductionColumnCycleBudget (rank column : Nat) : Nat :=
-  reductionDivisionBudget rank (column + 1) + reductionRowBudget column + 22116
+  reductionDivisionBudget rank (column + 1) + reductionRowBudget column +
+    reductionQuotientPrepBudget rank (column+1) + reductionProbeBudget rank (column+1) + 4
 
 def reductionSweepBudget (rank : Nat) : Nat → Nat
   | 0 => 0

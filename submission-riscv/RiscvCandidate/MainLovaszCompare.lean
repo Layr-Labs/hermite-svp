@@ -8,14 +8,19 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
 /-- The actual magnitude comparator, specialized to the main workspace. -/
-theorem run_workCompare (state : State) (leftSlot rightSlot : Nat) (left right : Int)
+private theorem run_workCompareWithLength (state : State) (leftSlot rightSlot : Nat) (left right : Int)
+    (limbCap : Nat)
+    (leftFits : ∀ sign digits, Stores state (workSlot leftSlot) sign digits →
+      signedLimbValue sign digits = left → digits.length ≤ limbCap)
+    (rightFits : ∀ sign digits, Stores state (workSlot rightSlot) sign digits →
+      signedLimbValue sign digits = right → digits.length ≤ limbCap)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 566))
     (lhs : state.getReg .x11 = workSlot leftSlot)
     (rhs : state.getReg .x12 = workSlot rightSlot)
     (leftStored : StoresInt state (workSlot leftSlot) left)
     (rightStored : StoresInt state (workSlot rightSlot) right)
     (leftInside : leftSlot < 288) (rightInside : rightSlot < 288) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 2567 ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 10 * limbCap + 7 ∧
       finish.getReg .x10 = ProgramCompare.compareWord left.natAbs right.natAbs ∧
       finish.pc = state.getReg .x1 &&& ~~~(1#64) ∧ WorkEffect state finish [] := by
   obtain ⟨leftSign,leftDigits,leftStored,leftEq⟩ := leftStored
@@ -29,14 +34,47 @@ theorem run_workCompare (state : State) (leftSlot rightSlot : Nat) (left right :
   have rightMagnitude : limbValue rightDigits = right.natAbs := by
     rw [← rightEq, signedLimbValue_natAbs]
   refine ⟨finish,steps,run,?_,?_,result.2.2.2,?_⟩
-  · have leftLength : leftDigits.length ≤ 256 := leftStored.2.2.1
-    have rightLength : rightDigits.length ≤ 256 := rightStored.2.2.1
-    have maxLength : max leftDigits.length rightDigits.length ≤ 256 := max_le leftLength rightLength
+  · have maxLength : max leftDigits.length rightDigits.length ≤ limbCap :=
+      max_le (leftFits _ _ leftStored leftEq) (rightFits _ _ rightStored rightEq)
     omega
   · simpa only [leftMagnitude,rightMagnitude] using result.1
   · apply WorkEffect.of_memory ?_ result.2.1
     intro reg main
     apply result.2.2.1 <;> intro equal <;> subst reg <;> simp [MainRegister] at main
+
+/-- The actual magnitude comparator, specialized to the main workspace. -/
+theorem run_workCompare (state : State) (leftSlot rightSlot : Nat) (left right : Int)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 566))
+    (lhs : state.getReg .x11 = workSlot leftSlot)
+    (rhs : state.getReg .x12 = workSlot rightSlot)
+    (leftStored : StoresInt state (workSlot leftSlot) left)
+    (rightStored : StoresInt state (workSlot rightSlot) right)
+    (leftInside : leftSlot < 288) (rightInside : rightSlot < 288) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 2567 ∧
+      finish.getReg .x10 = ProgramCompare.compareWord left.natAbs right.natAbs ∧
+      finish.pc = state.getReg .x1 &&& ~~~(1#64) ∧ WorkEffect state finish [] := by
+  exact run_workCompareWithLength state leftSlot rightSlot left right 256
+    (fun _ _ stored _ => stored.2.2.1) (fun _ _ stored _ => stored.2.2.1)
+    pc lhs rhs leftStored rightStored leftInside rightInside
+
+theorem run_workCompareBounded (state : State) (leftSlot rightSlot : Nat) (left right : Int)
+    (operandBits : Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 566))
+    (lhs : state.getReg .x11 = workSlot leftSlot)
+    (rhs : state.getReg .x12 = workSlot rightSlot)
+    (leftStored : StoresInt state (workSlot leftSlot) left)
+    (rightStored : StoresInt state (workSlot rightSlot) right)
+    (leftBound : left.natAbs ≤ 2^operandBits) (rightBound : right.natAbs ≤ 2^operandBits)
+    (leftInside : leftSlot < 288) (rightInside : rightSlot < 288) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 10*(operandBits/32+1)+7 ∧
+      finish.getReg .x10 = ProgramCompare.compareWord left.natAbs right.natAbs ∧
+      finish.pc = state.getReg .x1 &&& ~~~(1#64) ∧ WorkEffect state finish [] := by
+  apply run_workCompareWithLength state leftSlot rightSlot left right (operandBits/32+1)
+    _ _ pc lhs rhs leftStored rightStored leftInside rightInside
+  · intro sign digits stored equal
+    exact LimbCapacity.stored_length_le state _ sign digits operandBits stored (by rwa [equal])
+  · intro sign digits stored equal
+    exact LimbCapacity.stored_length_le state _ sign digits operandBits stored (by rwa [equal])
 
 def branchEnd (state : State) : State := execInstrBr state (.BLT .x10 .x0 12)
 

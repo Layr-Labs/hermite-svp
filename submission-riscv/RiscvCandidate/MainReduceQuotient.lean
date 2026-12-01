@@ -29,16 +29,23 @@ theorem run_nearestQuotient (state : State) (index rank : Nat) (a : Int) (d : Na
     (doubleStored : StoresInt state (workSlot 256) (2*a))
     (dStored : StoresInt state (workSlot (192+index)) (d:Int))
     (oneStored : StoresInt state (workSlot 282) 1)
-    (doubleBound : (2*a).natAbs ≤ 2^5506)
+    (doubleBound : (2*a).natAbs ≤ 2^(reductionCoefficientBits rank index+1))
     (numeratorBound : (2*a+(d:Int)).natAbs ≤ 2 ^ reductionDividendBits rank index)
     (quotientBound : (LLLState.nearestQuotient a d).natAbs ≤ 2^29)
     (dBound : d ≤ 2 ^ (35 * index)) (positive : 0 < d)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ reductionDivisionBudget rank index + 13012 ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ reductionDivisionBudget rank index + reductionQuotientPrepBudget rank index ∧
       QuotientResult state finish (LLLState.nearestQuotient a d) := by
-  have divisorBound : (d:Int).natAbs ≤ 2^5506 := by
-    change d ≤ 2^5506
-    exact dBound.trans (Nat.pow_le_pow_right (by decide) (by omega))
+  have divisorBound : (d:Int).natAbs ≤ 2^(35*index) := by simpa using dBound
+  have divisorNum : (d:Int).natAbs ≤ 2^(reductionCoefficientBits rank index+1) := by
+    apply divisorBound.trans
+    apply Nat.pow_le_pow_right (by decide)
+    unfold reductionCoefficientBits
+    omega
+  have numCapacity : (reductionCoefficientBits rank index+1)/32+1 < 256 := by
+    have h := reductionDividendBits_le rankBound indexBound
+    unfold reductionDividendBits at h
+    omega
   have doubleDivisorBound : ((d:Int)+(d:Int)).natAbs ≤ 2 ^ reductionDivisorBits index := by
     have double : 2*d ≤ 2 ^ reductionDivisorBits index := by
       calc 2*d ≤ 2*2^(35*index) := Nat.mul_le_mul_left 2 dBound
@@ -49,11 +56,12 @@ theorem run_nearestQuotient (state : State) (index rank : Nat) (a : Int) (d : Na
   have numFields := quotientSetup_fields .numerator state index pc counter
   have numSetup := quotientSetup_effect .numerator state
   obtain ⟨numEnd,numSteps,numRun,numCost,numResult⟩ :=
-    run_workAddSub numStart 257 256 (192+index) (2*a) (d:Int) false numFields.1
+    run_workAddSubBounded numStart 257 256 (192+index) (2*a) (d:Int) false
+      (reductionCoefficientBits rank index+1) numFields.1
       numFields.2.2.1 numFields.2.2.2.1 numFields.2.2.2.2
       (numSetup.frame 256 (by decide) (by simp) doubleStored)
       (numSetup.frame _ (by omega) (by simp) dStored)
-      (by decide) (by decide) (by omega) (by decide) (by omega) doubleBound divisorBound
+      (by decide) (by decide) (by omega) (by decide) (by omega) doubleBound divisorNum numCapacity
       ((numSetup.main .x2 (by simp [MainRegister])).trans sp)
   have numEffect : WorkEffect state numEnd [257] := by simpa using numSetup.trans numResult.effect
   have numPc : numEnd.pc = BitVec.ofNat 64 (4096+4*202) := by
@@ -66,9 +74,10 @@ theorem run_nearestQuotient (state : State) (index rank : Nat) (a : Int) (d : Na
   have divisor1 := numEffect.frame (192+index) (by omega) (by simp; omega) dStored
   have divisor2 := denSetup.frame (192+index) (by omega) (by simp) divisor1
   obtain ⟨denEnd,denSteps,denRun,denCost,denResult⟩ :=
-    run_workAddSub denStart 258 (192+index) (192+index) (d:Int) (d:Int) false denFields.1
+    run_workAddSubBounded denStart 258 (192+index) (192+index) (d:Int) (d:Int) false
+      (35*index) denFields.1
       denFields.2.2.1 denFields.2.2.2.1 denFields.2.2.2.2 divisor2 divisor2
-      (by decide) (by omega) (by omega) (by omega) (by omega) divisorBound divisorBound
+      (by decide) (by omega) (by omega) (by omega) (by omega) divisorBound divisorBound (by omega)
       ((denSetup.main .x2 (by simp [MainRegister])).trans
         ((numEffect.main .x2 (by simp [MainRegister])).trans sp))
   have denEffect : WorkEffect state denEnd [257,258] := by
@@ -101,7 +110,7 @@ theorem run_nearestQuotient (state : State) (index rank : Nat) (a : Int) (d : Na
   have fullRun := ((((run_quotientSetup .numerator state pc).thenDo numRun).thenDo
     (run_quotientSetup .denominator numEnd numPc)).thenDo denRun).thenDo
     ((run_quotientSetup .divide denEnd denPc).thenDo divRun)
-  refine ⟨finish,6+numSteps+8+denSteps+(4+divSteps),fullRun,by omega,?_,?_,?_⟩
+  refine ⟨finish,6+numSteps+8+denSteps+(4+divSteps),fullRun,by unfold reductionQuotientPrepBudget; omega,?_,?_,?_⟩
   · simpa only [nearestQuotient_ediv, two_mul] using divResult.stored
   · rw [divResult.pc,divFields.2.1,quotientReturn]
     rfl

@@ -40,7 +40,7 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     (doubleStored : StoresInt state (workSlot 256) (2*(s.ν.getRow k).get j))
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionDivisionBudget k.val (j.val+1) + reductionRowBudget j.val + 13012 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionDivisionBudget k.val (j.val+1) + reductionRowBudget j.val + reductionQuotientPrepBudget k.val (j.val+1) ∧
       ReduceColumnResult state finish s j k hjk := by
   let a := (s.ν.getRow k).get j
   let d := s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
@@ -52,8 +52,9 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     omega)
   have dBound : d ≤ 2 ^ (35 * (j.val+1)) := bounds.determinant
   have qBound : q.natAbs ≤ 2^29 := bounds.quotient
-  have doubleBound : (2*a).natAbs ≤ 2^5506 :=
-    grow_bound (mul_abs_pow_bound 2 a 1 273 (by norm_num) aBound) (by decide)
+  have doubleBound : (2*a).natAbs ≤ 2^(reductionCoefficientBits k.val (j.val+1)+1) := by
+    simpa only [Nat.add_comm 1] using
+      mul_abs_pow_bound 2 a 1 (reductionCoefficientBits k.val (j.val+1)) (by decide) bounds.pivot
   have numeratorBound : (2*a+(d:Int)).natAbs ≤ 2 ^ reductionDividendBits k.val (j.val+1) := by
     unfold reductionDividendBits
     apply add_abs_pow_bound _ _ (reductionCoefficientBits k.val (j.val+1) + 1)
@@ -154,11 +155,7 @@ theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
       (by have := k.isLt; omega) (by have := j.isLt; omega)
       (headerNative.coefficients k j (by omega))
       (headerNative.determinants ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩)
-      (grow_bound bounds.pivot (by
-        unfold reductionCoefficientBits reductionPrefixBits reductionInitialBits
-        have := j.isLt
-        have := k.isLt
-        omega))
+      bounds.pivot bounds.determinant
       ((header.2.2.1 .x2 (by decide)).trans sp)
   have probeRegs : ColumnRegisters state probeEnd := headerRegs.trans probeResult.effect.main.column
   have probeMemory : ColumnMemory state probeEnd k.val j.val :=
