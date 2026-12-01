@@ -50,11 +50,11 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
     (step : ∀ (state : State) (processed : Nat), processed<16808 →
       (nativeOuter basis hn processed).index<n → OuterStored state basis hn processed →
       ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-        cycles≤5000000000 ∧ OuterStored finish basis hn (processed+1))
+        cycles≤2510000000 ∧ OuterStored finish basis hn (processed+1))
     (remaining : Nat) (state : State) (processed : Nat) (total : processed+remaining=16808)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles≤5000000000*remaining+1 ∧ OuterFinished finish basis hn := by
+      cycles≤2510000000*remaining+1 ∧ OuterFinished finish basis hn := by
   induction remaining generalizing state processed with
   | zero =>
     have same : processed=16808 := by omega

@@ -11,7 +11,7 @@ theorem run_outerLoop {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent) (stored : OuterStored state basis hn 0) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles≤84040000000001 ∧ OuterFinished finish basis hn := by
+      cycles≤42188080000001 ∧ OuterFinished finish basis hn := by
   exact run_outerRemaining_of_step basis hn nle fits independent
     (fun state processed within running stored =>
       run_outerIteration state basis hn nle fits independent processed within running stored)
@@ -28,7 +28,7 @@ theorem run_outerLoop_of_initial {n : Nat} (state : State) (basis : Hex.Matrix I
     (stack : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop)
     (native : NativeStored state (LLLState.ofBasis basis)) (constants : ProgramConstants state) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles≤84040000000001 ∧ OuterFinished finish basis hn := by
+      cycles≤42188080000001 ∧ OuterFinished finish basis hn := by
   apply run_outerLoop state basis hn nle fits independent
   exact ⟨pc,dimension,index,fuel,native,constants,stack⟩
 

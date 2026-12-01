@@ -15,7 +15,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
     (running : (nativeOuter basis hn processed).index<n)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles≤5000000000 ∧ OuterStored finish basis hn (processed+1) := by
+      cycles≤2510000000 ∧ OuterStored finish basis hn (processed+1) := by
   let position := nativeOuter basis hn processed
   let k : Fin n := currentRow position running
   let reduced := position.state.sizeReduce k.val

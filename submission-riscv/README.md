@@ -1,19 +1,19 @@
-This initial RISC-V submission claims **85,000,000,000,000 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
+This RISC-V submission claims **42,268,080,020,159 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
 
 The program uses exact integer LLL with Lovász parameter 7/8 and size-reduction parameter 1/2. `RiscvCandidate/LLLBridge.lean` connects the mathematical algorithm to the challenge's length, nonzero, and lattice-membership requirements. The execution proofs cover input decoding, Gram matrix construction, fraction-free elimination, every reduction and swap, output serialization, and HALT.
 
 `RiscvCandidate/Program.lean` contains the actual 930-word RV64IM image (3,720 bytes), with an assembly comment beside each word. `programs.json` contains the same image and no constant data. The public certificate binds the checked execution to that exact delivered image.
 
-The cycle claim deliberately uses loose bounds suitable for an initial baseline. `RiscvCandidate/MainSolves.lean` combines these bounds:
+The outer-loop proof charges at most 2,510,000,000 cycles per iteration. The bound adds the common prefix to the larger of the swap and advance continuations. `RiscvCandidate/MainSolves.lean` combines the component bounds below.
 
 | Component | Proved cycle bound |
 | --- | ---: |
 | Initialization for dimensions 2 through 8 | 80,000,020,000 |
-| Complete LLL loop | 84,040,000,000,001 |
+| Complete LLL loop | 42,188,080,000,001 |
 | Output and successful HALT | 158 |
-| Combined bound | 84,120,000,020,159 |
+| Combined bound | 42,268,080,020,159 |
 
-Dimension one takes seven cycles. The larger claim of 85 trillion covers every dimension. These are universal bounds on the fixed executor's modeled cycles; wall-clock benchmark timings are not the score.
+Dimension one takes seven cycles. The claimed bound covers every dimension. These are universal bounds on the fixed executor's modeled cycles; wall-clock benchmark timings are not the score.
 
 Each integer occupies a 4096-byte slot. The first word is a sign bit, the second is the used limb count, and the remaining used words store little-endian 32-bit limbs. The capacity is 256 limbs, or 8192 magnitude bits. Zero has sign zero and length zero. Arithmetic results use separate temporary slots before being copied into the basis or coefficient arrays. Capacity violations, invalid division, and exhaustion of the 16808-iteration LLL cap halt with failure.
 
