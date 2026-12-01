@@ -48,7 +48,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
     have successor := nativeOuter_succ basis hn processed _ next
     obtain ⟨_, _, progress⟩ :=
       nativeProgressRules.step _ _ (nativeOuter_good basis hn independent processed) next
-    have decay : 8 * (reduced.swapStep k.val).potential ≤ 7 * position.state.potential := by
+    have decay : 96 * (reduced.swapStep k.val).potential ≤ 77 * position.state.potential := by
       rcases progress with ⟨_, advance⟩ | swap
       · change max (position.index - 1) 1 = position.index + 1 at advance
         have positive := position.index_pos

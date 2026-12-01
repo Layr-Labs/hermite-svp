@@ -43,16 +43,16 @@ def pivotCoefficient {n : Nat} (native : LLLState n n) (k : Fin n) : Int :=
 def numerator {n : Nat} (native : LLLState n n) (k : Fin n) : Int :=
   (nextDeterminant native k : Int) * previousDeterminant native k +
     pivotCoefficient native k * pivotCoefficient native k
-def leftValue {n : Nat} (native : LLLState n n) (k : Fin n) : Int := numerator native k * 8
+def leftValue {n : Nat} (native : LLLState n n) (k : Fin n) : Int := numerator native k * 96
 def rightValue {n : Nat} (native : LLLState n n) (k : Fin n) : Int :=
-  ((pivotDeterminant native k : Int) * pivotDeterminant native k) * 7
+  ((pivotDeterminant native k : Int) * pivotDeterminant native k) * 77
 
-/-- This is the integer Lovász inequality used by native LLL at δ=7/8. -/
+/-- This is the integer Lovász inequality used by native LLL at δ=77/96. -/
 theorem values_lovasz {n : Nat} (native : LLLState n n) (k : Fin n) :
     leftValue native k =
-      8 * ((nextDeterminant native k : Int) * previousDeterminant native k +
+      96 * ((nextDeterminant native k : Int) * previousDeterminant native k +
         pivotCoefficient native k ^ 2) ∧
-    rightValue native k = 7 * (pivotDeterminant native k : Int)^2 := by
+    rightValue native k = 77 * (pivotDeterminant native k : Int)^2 := by
   simp only [leftValue,rightValue,numerator]
   constructor <;> ring
 
@@ -65,8 +65,8 @@ theorem run_lovasz {n : Nat} (state : State) (native : LLLState n n) (k : Fin n)
     (index : state.getReg .x19 = BitVec.ofNat 64 k.val)
     (stack : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop)
     (stored : NativeStored state native)
-    (seven : StoresInt state (workSlot 284) 7)
-    (eight : StoresInt state (workSlot 285) 8)
+    (deltaNumerator : StoresInt state (workSlot 284) 77)
+    (deltaDenominator : StoresInt state (workSlot 285) 96)
     (determinants : ∀ j, native.d.get j ≤ 2^304)
     (coefficientBound : (pivotCoefficient native k).natAbs ≤ 2^610) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 23641 ∧
@@ -104,7 +104,7 @@ theorem run_lovasz {n : Nat} (state : State) (native : LLLState n n) (k : Fin n)
     run_arithmetic (initialEnd state) k.val (nextDeterminant native k) (previousDeterminant native k)
       (pivotCoefficient native k) (pivotDeterminant native k) (by have h:=k.isLt; omega)
       initial.2.1 initial.1 nextStored previousStored coefficientStored pivotStored
-      (transfer seven) (transfer eight)
+      (transfer deltaNumerator) (transfer deltaDenominator)
       (by simpa [nextDeterminant] using determinants ⟨k.val+1,Nat.succ_lt_succ k.isLt⟩)
       (by simpa [previousDeterminant] using determinants ⟨k.val-1,Nat.lt_succ_of_lt (previousRow k).isLt⟩)
       coefficientBound

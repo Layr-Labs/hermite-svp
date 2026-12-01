@@ -49,10 +49,10 @@ def code : List (BitVec 32) := [
   0x00200593, -- addi x11,x0,2
   0x01d000ef, -- jal x1,set_word
   0x0021c537, -- lui x10,540
-  0x00700593, -- addi x11,x0,7
+  0x04d00593, -- addi x11,x0,77
   0x011000ef, -- jal x1,set_word
   0x0021d537, -- lui x10,541
-  0x00800593, -- addi x11,x0,8
+  0x06000593, -- addi x11,x0,96
   0x005000ef, -- jal x1,set_word
   0x00000993, -- addi x19,x0,0
   -- input_row:

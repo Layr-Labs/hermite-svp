@@ -34,8 +34,8 @@ theorem return_aligned (block : CallBlock) :
   cases block <;> rfl
 
 def IsMul (block : CallBlock) : Prop :=
-  block = .adjacent ∨ block = .coefficientSquare ∨ block = .timesEight ∨
-    block = .pivotSquare ∨ block = .timesSeven
+  block = .adjacent ∨ block = .coefficientSquare ∨ block = .timesDeltaDenominator ∨
+    block = .pivotSquare ∨ block = .timesDeltaNumerator
 
 theorem mul_properties (block : CallBlock) (mul : IsMul block) (k : Nat) (bound : k < 8) :
     callTarget block = 707 ∧ block ≠ .compare ∧ block ≠ .savePivot ∧

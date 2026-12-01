@@ -184,7 +184,7 @@ theorem stackEnd_fields (state : State) :
     MachineState.setPC,MachineState.getMem,signExtend12,Program.stackTop,BitVec.add_assoc]
   intro reg h2 h18;cases reg <;> simp_all
 
-def initialConstant (index : Fin 4) : Nat := [1,2,7,8][index.val]'(by have h:=index.isLt;simpa using h)
+def initialConstant (index : Fin 4) : Nat := [1,2,77,96][index.val]'(by have h:=index.isLt;simpa using h)
 def constantSetupInstructions (index : Fin 4) : List Instr :=
   [.LUI .x10 (BitVec.ofNat 20 (538+index.val)),.ADDI .x11 .x0 (BitVec.ofNat 12 (initialConstant index)),
    .JAL .x1 (BitVec.ofNat 21 (4*(534-(12+3*index.val))))]

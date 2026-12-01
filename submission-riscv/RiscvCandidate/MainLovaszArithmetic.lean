@@ -7,7 +7,7 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
 /-- Five concrete multiplication calls and one addition compute both integer
-sides of the δ=7/8 Lovász condition. The unscaled numerator is retained for
+sides of the δ=77/96 Lovász condition. The unscaled numerator is retained for
 the following pivot update if the comparison selects a swap. -/
 theorem run_arithmetic (state : State) (k : Nat) (next previous coefficient pivot : Int)
     (bound : k < 8) (control : Control state k)
@@ -16,15 +16,15 @@ theorem run_arithmetic (state : State) (k : Nat) (next previous coefficient pivo
     (previousStored : StoresInt state (workSlot (192+(k-1))) previous)
     (coefficientStored : StoresInt state (workSlot (64+8*k+(k-1))) coefficient)
     (pivotStored : StoresInt state (workSlot (192+k)) pivot)
-    (sevenStored : StoresInt state (workSlot 284) 7)
-    (eightStored : StoresInt state (workSlot 285) 8)
+    (deltaNumeratorStored : StoresInt state (workSlot 284) 77)
+    (deltaDenominatorStored : StoresInt state (workSlot 285) 96)
     (nextBound : next.natAbs ≤ 2^304) (previousBound : previous.natAbs ≤ 2^304)
     (coefficientBound : coefficient.natAbs ≤ 2^610) (pivotBound : pivot.natAbs ≤ 2^304) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 21068 ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 333) ∧ Control finish k ∧
       StoresInt finish (workSlot 278) (next*previous + coefficient*coefficient) ∧
-      StoresInt finish (workSlot 258) ((next*previous + coefficient*coefficient)*8) ∧
-      StoresInt finish (workSlot 259) ((pivot*pivot)*7) ∧
+      StoresInt finish (workSlot 258) ((next*previous + coefficient*coefficient)*96) ∧
+      StoresInt finish (workSlot 259) ((pivot*pivot)*77) ∧
       WorkEffect state finish [256,257,278,258,256,259] := by
   have coefficientIndex : 64+8*k+(k-1) < 288 := by omega
   have pivotIndex : 192+k < 288 := by omega
@@ -52,12 +52,12 @@ theorem run_arithmetic (state : State) (k : Nat) (next previous coefficient pivo
       (productBound.trans (Nat.pow_le_pow_right (by decide) (by decide)))
       (squareBound.trans (Nat.pow_le_pow_right (by decide) (by decide)))
   have effect123 := effect12.trans result3.effect
-  have eight3 : StoresInt s3 (workSlot 285) 8 :=
-    effect123.frame 285 (by decide) (by simp [destination]) eightStored
+  have deltaDenominator3 : StoresInt s3 (workSlot 285) 96 :=
+    effect123.frame 285 (by decide) (by simp [destination]) deltaDenominatorStored
   obtain ⟨s4,t4,c4,run4,budget4,result4⟩ :=
-    run_mulCall .timesEight s3 k (next*previous+coefficient*coefficient) 8 1221 3
+    run_mulCall .timesDeltaDenominator s3 k (next*previous+coefficient*coefficient) 96 1221 7
       (by simp [IsMul]) bound result3.pc (control.after effect123.main)
-      result3.stored eight3 sumBound (by decide) (by decide)
+      result3.stored deltaDenominator3 sumBound (by decide) (by decide)
   have effect1234 := effect123.trans result4.effect
   have pivot4 : StoresInt s4 (workSlot (192+k)) pivot :=
     effect1234.frame _ pivotIndex (by simp [destination]; omega) pivotStored
@@ -65,12 +65,12 @@ theorem run_arithmetic (state : State) (k : Nat) (next previous coefficient pivo
     run_mulCall .pivotSquare s4 k pivot pivot 304 304 (by simp [IsMul]) bound
       result4.pc (control.after effect1234.main) pivot4 pivot4 pivotBound pivotBound (by decide)
   have effect12345 := effect1234.trans result5.effect
-  have seven5 : StoresInt s5 (workSlot 284) 7 :=
-    effect12345.frame 284 (by decide) (by simp [destination]) sevenStored
+  have deltaNumerator5 : StoresInt s5 (workSlot 284) 77 :=
+    effect12345.frame 284 (by decide) (by simp [destination]) deltaNumeratorStored
   have pivotSquareBound := mul_abs_pow_bound pivot pivot 304 304 pivotBound pivotBound
   obtain ⟨s6,t6,c6,run6,budget6,result6⟩ :=
-    run_mulCall .timesSeven s5 k (pivot*pivot) 7 608 3 (by simp [IsMul]) bound
-      result5.pc (control.after effect12345.main) result5.stored seven5
+    run_mulCall .timesDeltaNumerator s5 k (pivot*pivot) 77 608 7 (by simp [IsMul]) bound
+      result5.pc (control.after effect12345.main) result5.stored deltaNumerator5
       pivotSquareBound (by decide) (by decide)
   change c1 ≤ 2147 at budget1
   change c2 ≤ 7617 at budget2
@@ -81,7 +81,7 @@ theorem run_arithmetic (state : State) (k : Nat) (next previous coefficient pivo
   have sumFinal : StoresInt s6 (workSlot 278) (next*previous+coefficient*coefficient) :=
     ((result4.effect.trans result5.effect).trans result6.effect).frame 278 (by decide)
       (by simp [destination]) result3.stored
-  have leftFinal : StoresInt s6 (workSlot 258) ((next*previous+coefficient*coefficient)*8) :=
+  have leftFinal : StoresInt s6 (workSlot 258) ((next*previous+coefficient*coefficient)*96) :=
     (result5.effect.trans result6.effect).frame 258 (by decide)
       (by simp [destination]) result4.stored
   refine ⟨s6,t1+t2+t3+t4+t5+t6,c1+c2+t3+c4+c5+c6,

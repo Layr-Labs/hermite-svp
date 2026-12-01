@@ -27,11 +27,11 @@ structure OuterTestResult {n : Nat} (finish : State) (basis : Hex.Matrix Int n n
 theorem constants_one {state : State} (constants : ProgramConstants state) :
     StoresInt state (workSlot 282) 1 := by
   simpa [temporarySlot_work,initialConstant] using constants 0
-theorem constants_seven {state : State} (constants : ProgramConstants state) :
-    StoresInt state (workSlot 284) 7 := by
+theorem constants_deltaNumerator {state : State} (constants : ProgramConstants state) :
+    StoresInt state (workSlot 284) 77 := by
   simpa [temporarySlot_work,initialConstant] using constants 2
-theorem constants_eight {state : State} (constants : ProgramConstants state) :
-    StoresInt state (workSlot 285) 8 := by
+theorem constants_deltaDenominator {state : State} (constants : ProgramConstants state) :
+    StoresInt state (workSlot 285) 96 := by
   simpa [temporarySlot_work,initialConstant] using constants 3
 
 theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
@@ -75,7 +75,7 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
   have numeric := native_sizeReduced_bounds hn nle basis fits independent processed k.val
   obtain ⟨finish,testSteps,testCycles,testRun,testCost,testPC,testControl,testNative,testNumerator,testEffect⟩ :=
     run_lovasz reducedEnd (position.state.sizeReduce k.val) k kpos nle reduceResult.pc reducedIndex
-      reducedStack reduceResult.native (constants_seven reducedConstants) (constants_eight reducedConstants)
+      reducedStack reduceResult.native (constants_deltaNumerator reducedConstants) (constants_deltaDenominator reducedConstants)
       (fun i => (numeric.1 i).2) ((numeric.2 k).1 (previousRow k))
   have initial := initialEnd_fields reducedEnd k.val kpos reduceResult.pc reducedIndex reducedStack
   have testDimension : finish.getReg .x18 = reducedEnd.getReg .x18 :=

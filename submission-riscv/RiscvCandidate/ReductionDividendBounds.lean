@@ -13,9 +13,9 @@ set_option maxRecDepth 10000
 open Hex Hex.Internal Hex.Internal.LLLState
 
 theorem nativeNext_preserves_prefixReduced {n m : Nat} (position position' : NativePosition n m)
-    (good : position.Good) (reduced : prefixLLLReduced position.state.b position.index (7 / 8))
+    (good : position.Good) (reduced : prefixLLLReduced position.state.b position.index (77 / 96))
     (step : nativeNext position = some position') :
-    prefixLLLReduced position'.state.b position'.index (7 / 8) := by
+    prefixLLLReduced position'.state.b position'.index (77 / 96) := by
   rcases position with ⟨s, k, hk, hkn⟩
   have valid : s.Valid := good.1
   have independent : s.b.independent := good.2
@@ -23,7 +23,7 @@ theorem nativeNext_preserves_prefixReduced {n m : Nat} (position position' : Nat
   · simp [nativeNext, done] at step
   · have running : k < n := by omega
     have positive : 0 < k := by omega
-    have rowPrefix := sizeReduce_prefixLLLReduced s k (7 / 8) reduced
+    have rowPrefix := sizeReduce_prefixLLLReduced s k (77 / 96) reduced
     simp only [nativeNext, done, ↓reduceDIte] at step
     split at step
     · rename_i passes
@@ -35,18 +35,18 @@ theorem nativeNext_preserves_prefixReduced {n m : Nat} (position position' : Nat
         have sv := LLLState.sizeReduce_valid s k valid
         have si := LLLState.sizeReduce_independent s k independent valid sv
         have condition := HexLLLTheory.lovasz_check_iff_isLLLReduced_pair
-          (s.sizeReduce k) k running positive sv si (δ := 7 / 8) (by norm_num) (by norm_num)
-        have num : (7 / 8 : Rat).num = 7 := by norm_num
-        have den : (7 / 8 : Rat).den = 8 := by norm_num
+          (s.sizeReduce k) k running positive sv si (δ := 77 / 96) (by norm_num) (by norm_num)
+        have num : (77 / 96 : Rat).num = 77 := by norm_num
+        have den : (77 / 96 : Rat).den = 96 := by norm_num
         apply condition.mp
         rw [num, den]
         exact passes
     · cases Option.some.inj step
-      exact swapStep_prefixLLLReduced (s.sizeReduce k) k (7 / 8) rowPrefix
+      exact swapStep_prefixLLLReduced (s.sizeReduce k) k (77 / 96) rowPrefix
 
 theorem nativeOuter_prefixReduced {n : Nat} (basis : Hex.Matrix Int n n)
     (hn : 0 < n) (independent : basis.independent) (fuel : Nat) :
-    prefixLLLReduced (nativeOuter basis hn fuel).state.b (nativeOuter basis hn fuel).index (7 / 8) := by
+    prefixLLLReduced (nativeOuter basis hn fuel).state.b (nativeOuter basis hn fuel).index (77 / 96) := by
   induction fuel with
   | zero => exact prefixLLLReduced_one _ _
   | succ fuel ih =>
@@ -108,7 +108,7 @@ def EarlierRowsScaled {n m : Nat} (s : LLLState n m) (k : Fin n) : Prop :=
   ∀ i : Fin n, i.val < k.val → RowScaledBound s i 1
 
 private theorem earlierRowsScaled_of_prefix {n m : Nat} (s : LLLState n m) (k : Fin n)
-    (valid : s.Valid) (reduced : prefixLLLReduced s.b k.val (7/8)) :
+    (valid : s.Valid) (reduced : prefixLLLReduced s.b k.val (77/96)) :
     EarlierRowsScaled s k := by
   intro i hi j hj
   have coeff := HexLLLTheory.lllState_ν_eq_coeffs s valid i.val j.val i.isLt j.isLt hj

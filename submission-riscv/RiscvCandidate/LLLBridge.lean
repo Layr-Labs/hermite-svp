@@ -119,7 +119,7 @@ theorem lllLoop_det_sq {n : Nat} (s : LLLState n n) (k : Nat) (δ : Rat)
         · rw [ih, swapStep_det_sq, sizeReduce_det]
 
 theorem lllNative_det_sq {n : Nat} (b : Hex.Matrix Int n n) (hn : 1 ≤ n) :
-    Hex.Matrix.det (Hex.lllNative b (7 / 8) (by norm_num) (by norm_num) hn) ^ 2 =
+    Hex.Matrix.det (Hex.lllNative b (77 / 96) (by norm_num) (by norm_num) hn) ^ 2 =
       Hex.Matrix.det b ^ 2 := by
   unfold Hex.lllNative lllAux
   exact lllLoop_det_sq _ _ _ _ _ _ _ _
@@ -222,8 +222,8 @@ theorem gramNorm_first {n : Nat} (b : Hex.Matrix Int n n) (hn : 0 < n) :
   exact Hex.Internal.LLLCore.basisNormSq_zero b hn
 
 theorem gramNorm_step {n : Nat} (b : Hex.Matrix Int n n)
-    (hred : Hex.isLLLReduced b (7 / 8) (1 / 2)) :
-    ∀ k : Nat, k + 1 < n → 5 * gramNorm b k ≤ 8 * gramNorm b (k + 1) := by
+    (hred : Hex.isLLLReduced b (77 / 96) (1 / 2)) :
+    ∀ k : Nat, k + 1 < n → 53 * gramNorm b k ≤ 96 * gramNorm b (k + 1) := by
   intro k hk
   have h := Hex.Internal.LLLCore.stepBound b hred (by norm_num) k hk
   simp only [gramNorm, dif_pos hk, dif_pos (show k < n by omega)]
@@ -245,9 +245,9 @@ theorem firstVector_norm_pos {n : Nat} (b : Hex.Matrix Int n n) (hn : 0 < n)
   rw [h] at hd'
   exact_mod_cast hd'
 
-/-- The exact integer reducer at Lovász parameter 7/8. -/
+/-- The exact integer reducer at Lovász parameter 77/96. -/
 def lllBasis {n : Nat} (basis : Basis n) (hn : 0 < n) : Hex.Matrix Int n n :=
-  Hex.lllNative (hexBasis basis) (7 / 8) (by norm_num) (by norm_num) hn
+  Hex.lllNative (hexBasis basis) (77 / 96) (by norm_num) (by norm_num) hn
 
 /-- Candidate output in ambient lattice coordinates. -/
 def lllVector {n : Nat} (basis : Basis n) (hn : 0 < n) : Vector n :=
@@ -256,9 +256,9 @@ def lllVector {n : Nat} (basis : Basis n) (hn : 0 < n) : Vector n :=
 theorem lllVector_lllLengthBound {n : Nat} (basis : Basis n) (hn : 0 < n)
     (hb : basis.det ≠ 0) : LLLLengthBound basis (lllVector basis hn) := by
   have hi := hexBasis_independent basis hb
-  have hind := Hex.lllNative_independent (hexBasis basis) (7 / 8)
+  have hind := Hex.lllNative_independent (hexBasis basis) (77 / 96)
     (by norm_num) (by norm_num) hn hi
-  have hred := Hex.lllNative_isLLLReduced (hexBasis basis) (7 / 8)
+  have hred := Hex.lllNative_isLLLReduced (hexBasis basis) (77 / 96)
     (by norm_num) (by norm_num) hn hi
   apply lllLengthBound_of_gram basis (lllVector basis hn) (gramNorm (lllBasis basis hn))
   · exact gramNorm_first (lllBasis basis hn) hn
@@ -274,7 +274,7 @@ theorem lllVector_shortVector {n : Nat} (basis : Basis n) (hn : 0 < n)
     (hmax : n ≤ 8) (hb : basis.det ≠ 0) :
     ShortVector basis (lllVector basis hn) := by
   have hi := hexBasis_independent basis hb
-  have hind := Hex.lllNative_independent (hexBasis basis) (7 / 8)
+  have hind := Hex.lllNative_independent (hexBasis basis) (77 / 96)
     (by norm_num) (by norm_num) hn hi
   refine ⟨?_, ?_, lengthBound_of_lll hn hmax basis (lllVector basis hn)
     (lllVector_lllLengthBound basis hn hb)⟩
@@ -284,7 +284,7 @@ theorem lllVector_shortVector {n : Nat} (basis : Basis n) (hn : 0 < n)
     rw [hz] at hp
     simpa [squaredNorm] using hp
   · apply inLattice_fromHexVector basis
-    apply (Hex.lllNative_memLattice_iff (hexBasis basis) (7 / 8)
+    apply (Hex.lllNative_memLattice_iff (hexBasis basis) (77 / 96)
       (by norm_num) (by norm_num) hn _).mp
     exact Hex.Matrix.row_memLattice (lllBasis basis hn) ⟨0, hn⟩
 

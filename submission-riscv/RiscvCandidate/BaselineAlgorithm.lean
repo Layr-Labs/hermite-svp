@@ -17,7 +17,7 @@ open Hex.Internal
 def baselineIterations : Nat := 16808
 
 def boundedBasis {n : Nat} (basis : Basis n) (hn : 0 < n) : Hex.Matrix Int n n :=
-  lllLoop (LLLState.ofBasis (hexBasis basis)) 1 (7 / 8)
+  lllLoop (LLLState.ofBasis (hexBasis basis)) 1 (77 / 96)
     (by norm_num) (by norm_num) (by decide) hn baselineIterations
 
 def boundedVector {n : Nat} (basis : Basis n) (hn : 0 < n) : Vector n :=
