@@ -29,7 +29,8 @@ theorem run_remainderStage (state : State) (remainder divisor : List Nat)
     (divisorStack : RegionsDisjoint (state.getReg .x18) 4096
       (ProgramFrame144.frameBase state) 144) :
     ∃ finish steps output, Runs Program.image state finish steps steps ∧
-      steps ≤ 53 * max remainder.length divisor.length + 124 ∧
+      steps ≤ (if remainder.length < divisor.length then 12
+        else 53 * max remainder.length divisor.length + 124) ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 892) ∧
       Stores finish remainderAddress false output ∧
       limbValue output = reducedRemainder (limbValue remainder) (limbValue divisor) ∧
@@ -41,12 +42,17 @@ theorem run_remainderStage (state : State) (remainder divisor : List Nat)
   obtain ⟨compared, compareSteps, compareRun, compareBudget, comparePC, compareBit,
     compareRegs, compareMemory⟩ :=
     run_compareStage state remainder divisor pc remainderStored divisorStored remainderSafe divisorSafe
+  have compareFull : compareSteps ≤ 10 * max remainder.length divisor.length + 12 := by
+    split at compareBudget <;> omega
   have comparedR := ProgramAddSubFrame.stores_mem_eq state compared _ false remainder
     remainderStored compareMemory
   by_cases less : limbValue remainder < limbValue divisor
   · have notle : ¬limbValue divisor ≤ limbValue remainder := by omega
-    refine ⟨compared, compareSteps, remainder, compareRun, by omega,
+    refine ⟨compared, compareSteps, remainder, compareRun, ?_,
       by simpa [less] using comparePC, comparedR, ?_, le_rfl, ?_, compareRegs, ?_⟩
+    · split <;> rename_i lengthOrder
+      · simpa [Nat.ne_of_lt lengthOrder] using compareBudget
+      · omega
     · simp [reducedRemainder, notle]
     · simp [compareBit, quotientBit, notle]
     · intro address _ _ _
@@ -71,7 +77,12 @@ theorem run_remainderStage (state : State) (remainder divisor : List Nat)
     refine ⟨copied, compareSteps + subSteps + copySteps, output,
       (compareRun.thenDo subRun).thenDo copyRun, ?_, copyPC, copyStored, ?_, subLength,
       ?_, (compareRegs.trans subRegs).trans copyRegs, ?_⟩
-    · have := Nat.le_max_left remainder.length divisor.length
+    · have notShorter : ¬remainder.length < divisor.length := by
+        intro shorter
+        exact less (ProgramCompare.value_lt_of_length_lt remainder divisor
+          remainderStored.2.2.2.1 divisorStored.2.2.2.2.2.1 shorter)
+      simp only [if_neg notShorter]
+      have := Nat.le_max_left remainder.length divisor.length
       omega
     · simpa [reducedRemainder, ordered] using subValue
     · simp [copyBit, quotientBit, ordered]

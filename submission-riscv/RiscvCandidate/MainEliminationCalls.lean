@@ -165,7 +165,7 @@ theorem run_divStage (stage : Stage) (state : State)
     (args.1.trans destEq) (args.2.1.trans leftEq) (args.2.2.1.trans rightEq)
     (setupEnd_stored stage state _ _ leftStored) (setupEnd_stored stage state _ _ rightStored)
     (setupEnd_stored stage state _ _ oneStored) hd hl hr (Ne.symm leftApart) (Ne.symm rightApart) leftBound rightBound (by decide) (by decide) positive preSp
-  change steps ≤ 704268 at cost
+  change steps ≤ 434348 at cost
   refine ⟨finish,(setupInstructions stage).length+steps,(run_setup stage state pc).thenDo run,?_,
     ⟨result.stored,result.pc.trans (setupEnd_return_mask stage state pc),?_⟩⟩
   · have size : (setupInstructions stage).length≤13 := by cases stage <;> decide

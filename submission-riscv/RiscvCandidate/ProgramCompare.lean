@@ -483,13 +483,13 @@ theorem loadEnd_fields (state : State) :
 
 /-- Full canonical magnitude comparison. It reads but never modifies memory;
 only x5,x6,x7,x8,a0 may change. -/
-theorem run_compare (state : State) (leftSign rightSign : Bool) (first second : List Nat)
+theorem run_compare_with_cost (state : State) (leftSign rightSign : Bool) (first second : List Nat)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*Program.compare_absIndex))
     (left : Stores state (state.getReg .x11) leftSign first)
     (right : Stores state (state.getReg .x12) rightSign second)
     (leftSafe : SlotSafe (state.getReg .x11)) (rightSafe : SlotSafe (state.getReg .x12)) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧
-      steps≤10*max first.length second.length+7 ∧
+      steps ≤ (if first.length = second.length then 10 * first.length + 7 else 7) ∧
       Result state finish (limbValue first) (limbValue second) := by
   let loaded:=loadEnd state
   have fields:=loadEnd_fields state
@@ -510,7 +510,7 @@ theorem run_compare (state : State) (leftSign rightSign : Bool) (first second : 
       (cr:decide (second.length<first.length)=(order==.gt))
       (word:compareWord (limbValue first) (limbValue second)=orderWord order):
       ∃ finish steps,Runs Program.image state finish steps steps ∧
-        steps≤10*max first.length second.length+7 ∧ Result state finish (limbValue first) (limbValue second):=by
+        steps ≤ 7 ∧ Result state finish (limbValue first) (limbValue second):=by
     let finish:=dispatchEnd loaded order
     refine ⟨finish,2+(dispatchInstructions order).length,
       loadRun.thenDo (run_dispatch loaded order lp (lc.trans cl) (rc.trans cr)),?_,?_,?_,?_,?_⟩
@@ -521,11 +521,13 @@ theorem run_compare (state : State) (leftSign rightSign : Bool) (first second : 
       exact (dispatchEnd_register_frame loaded order reg h10).trans (regs reg h5 h6)
     · rw [dispatchEnd_pc loaded order neq,regs .x1 (by decide) (by decide)]
   by_cases shorter:first.length<second.length
-  · apply finished .lt (by decide) (by simp [shorter]) (by simp;omega)
+  · simp only [if_neg (Nat.ne_of_lt shorter)]
+    apply finished .lt (by decide) (by simp [shorter]) (by simp;omega)
     have magnitude:=value_lt_of_length_lt first second left.2.2.2.1 right.2.2.2.2.2.1 shorter
     simp [compareWord,orderWord,magnitude]
   · by_cases longer:second.length<first.length
-    · apply finished .gt (by decide) (by simp [shorter]) (by simp [longer])
+    · simp only [if_neg (Nat.ne_of_gt longer)]
+      apply finished .gt (by decide) (by simp [shorter]) (by simp [longer])
       have magnitude:=value_lt_of_length_lt second first right.2.2.2.1 left.2.2.2.2.2.1 longer
       simp [compareWord,orderWord,magnitude,show ¬limbValue first<limbValue second from by omega]
     · have equal:first.length=second.length:=by omega
@@ -547,10 +549,23 @@ theorem run_compare (state : State) (leftSign rightSign : Bool) (first second : 
       have rsafe:SlotSafe (start.getReg .x12):=by rw [sr .x12 (by decide) (by decide) (by decide)];exact rightSafe
       obtain ⟨finish,steps,run,budget,result⟩:=loop_compares first second start
         (dispatchEnd_eq_pc loaded lp cl cr) equal lb count left.2.2.2.1 right.2.2.2.1 ls rs lsafe rsafe
-      refine ⟨finish,4+steps,enter.thenDo run,by omega,result.1,?_,?_,?_⟩
+      refine ⟨finish,4+steps,enter.thenDo run,by simp only [if_pos equal]; omega,result.1,?_,?_,?_⟩
       · intro address;exact (result.2.1 address).trans (sm address)
       · intro reg h5 h6 h7 h8 h10
         exact (result.2.2.1 reg h5 h6 h7 h8 h10).trans (sr reg h5 h6 h10)
       · simpa only [sr .x1 (by decide) (by decide) (by decide)] using result.2.2.2
+
+theorem run_compare (state : State) (leftSign rightSign : Bool) (first second : List Nat)
+    (pc : state.pc=BitVec.ofNat 64 (4096+4*Program.compare_absIndex))
+    (left : Stores state (state.getReg .x11) leftSign first)
+    (right : Stores state (state.getReg .x12) rightSign second)
+    (leftSafe : SlotSafe (state.getReg .x11)) (rightSafe : SlotSafe (state.getReg .x12)) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧
+      steps≤10*max first.length second.length+7 ∧
+      Result state finish (limbValue first) (limbValue second) := by
+  obtain ⟨finish, steps, run, cost, result⟩ :=
+    run_compare_with_cost state leftSign rightSign first second pc left right leftSafe rightSafe
+  refine ⟨finish, steps, run, ?_, result⟩
+  split at cost <;> omega
 
 end HermiteSVP.RiscvCandidate.ProgramCompare

@@ -14,7 +14,7 @@ theorem run_compareStage (state : State) (remainder divisor : List Nat)
     (remainderSafe : SlotSafe remainderAddress)
     (divisorSafe : SlotSafe (state.getReg .x18)) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧
-      steps ≤ 10 * max remainder.length divisor.length + 12 ∧
+      steps ≤ (if remainder.length = divisor.length then 10 * remainder.length + 12 else 12) ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 *
         (if limbValue remainder < limbValue divisor then 892 else 884)) ∧
       finish.getReg .x21 = 0 ∧ Preserved state finish ∧
@@ -30,7 +30,7 @@ theorem run_compareStage (state : State) (remainder divisor : List Nat)
     exact ProgramAddSubFrame.stores_mem_eq state ready _ false divisor divisorStored
       (blockEnd_memory .compare state)
   obtain ⟨compared, count, compareRun, compareCost, comparedSpec⟩ :=
-    ProgramCompare.run_compare ready false false remainder divisor
+    ProgramCompare.run_compare_with_cost ready false false remainder divisor
       (blockEnd_pc .compare state pc) storedR storedD
       (by rw [fields.1]; exact remainderSafe)
       (by rw [fields.2.1]; exact divisorSafe)
@@ -39,7 +39,7 @@ theorem run_compareStage (state : State) (remainder divisor : List Nat)
     rfl
   refine ⟨branchEnd compared, 3 + count + 2,
     ((run_block .compare state pc).thenDo compareRun).thenDo (run_branch compared comparedPC),
-    by omega, branchEnd_pc compared _ _ comparedPC comparedSpec.1,
+    by split at compareCost <;> split <;> omega, branchEnd_pc compared _ _ comparedPC comparedSpec.1,
     branchEnd_bit compared, ?_, ?_⟩
   · apply (preserved_block .compare state).trans
     apply Preserved.trans (second := compared)

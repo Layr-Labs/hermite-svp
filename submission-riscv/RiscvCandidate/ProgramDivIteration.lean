@@ -71,8 +71,9 @@ theorem run_iteration (state : State) (negative : Bool)
     (shiftedRoom : (headDigits state remainder).length < 256)
     (layout : LoopLayout state) :
     ∃ finish steps outputQ outputR, Runs Program.image state finish steps steps ∧
-      steps ≤ 193 + 12 * remainder.length + 12 * quotient.length +
-        53 * max (headDigits state remainder).length divisor.length ∧
+      steps ≤ 12 * remainder.length + 12 * quotient.length +
+        (if (headDigits state remainder).length < divisor.length then 81
+         else 193 + 53 * max (headDigits state remainder).length divisor.length) ∧
       IterationResult state finish negative numerator quotient remainder divisor outputQ outputR bit := by
   have frameSafe := smallFrame_safe state layout.stackSafe
   have frameDisjoint := smallFrame_disjoint state remainderAddress layout.stackSafe layout.remainderStack
@@ -136,7 +137,7 @@ theorem run_iteration (state : State) (negative : Bool)
   refine ⟨finish, headCycles state remainder + bodySteps, outputQ, outputR,
     headRun.thenDo bodyRun, ?_, finalPC, ?_, finalR, ?_, ?_, ?_, ?_, ?_, memory⟩
   · have headCost := headCycles_bound state remainder
-    omega
+    split at bodyCost <;> split <;> omega
   · simpa only [headRegs .x16 (by simp)] using finalQ
   · apply stores_of_slot_memory state finish _ negative numerator numeratorStored
     intro offset offsetBound
