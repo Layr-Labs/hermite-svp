@@ -18,11 +18,11 @@ theorem run_swap (state : State) (n k : Nat) (values : Values)
     (input : InputStored state n values)
     (numStored : StoresInt state (workSlot 278) (numerator values k))
     (oneStored : StoresInt state (workSlot 282) 1)
-    (detBound : ∀ j,j≤n → (values.determinant j).natAbs≤2^280)
+    (detBound : ∀ j,j≤n → (values.determinant j).natAbs ≤ 2 ^ gramDetBits j)
     (pivotPositive : 0<values.determinant k)
-    (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs≤2^439)
-    (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2^279) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ 661698 + 1603428 * (n - (k + 1)) ∧
+    (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs ≤ 2 ^ swapCoefficientBits c)
+    (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2 ^ swapPivotCoefficientBits k) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapContinuationBudget n k ∧
       finish.pc=BitVec.ofNat 64 (4096+4*172) ∧
       finish.getReg .x19=BitVec.ofNat 64 (max 1 (k-1)) ∧
       (∀ reg,MainRegister reg → reg≠.x19 → reg≠.x21 → finish.getReg reg=state.getReg reg) ∧
@@ -38,7 +38,8 @@ theorem run_swap (state : State) (n k : Nat) (values : Values)
   refine ⟨MainLovasz.retreatEnd middle (decide (k=1)),steps+(if decide (k=1) then 2 else 4),
     cycles+(if decide (k=1) then 2 else 4),run.thenDo lastRun,?_,fields.1,fields.2.1,?_,
     output.frame fields.2.2.1⟩
-  · split <;> omega
+  · unfold swapContinuationBudget
+    split <;> omega
   · intro reg saved h19 h21
     exact (fields.2.2.2 reg saved h19).trans (main reg saved h21)
 

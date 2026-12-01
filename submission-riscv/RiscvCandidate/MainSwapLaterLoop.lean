@@ -38,11 +38,11 @@ theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int)
     (control : MainSwapRows.Control state n k (k+1))
     (stable : StableStored state k previous next B den)
     (stored : PrefixStored state n k (k+1) previous next B den a b)
-    (previousBound : previous.natAbs≤2^280) (nextBound : next.natAbs≤2^280)
-    (BBound : B.natAbs≤2^279) (denBound : den.natAbs≤2^280) (positive : 0<den)
-    (aBound : ∀ i, i < n → k < i → (a i).natAbs≤2^439)
-    (bBound : ∀ i, i < n → k < i → (b i).natAbs≤2^439) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤1603428*count ∧
+    (previousBound : previous.natAbs ≤ 2 ^ gramDetBits (k - 1)) (nextBound : next.natAbs ≤ 2 ^ gramDetBits (k + 1))
+    (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den)
+    (aBound : ∀ i, i < n → k < i → (a i).natAbs ≤ 2 ^ swapCoefficientBits k)
+    (bBound : ∀ i, i < n → k < i → (b i).natAbs ≤ 2 ^ swapCoefficientBits (k - 1)) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterIterationBudget k*count ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if k+1+count<n then 419 else 485)) ∧
       MainSwapRows.Control finish n k (k+1+count) ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧
@@ -65,7 +65,7 @@ theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int)
         positiveIndex (by omega) (by omega) hn
         (by simpa only [if_pos before] using middlePc) middleControl middleStable current.2 current.1
         previousBound nextBound BBound (aBound _ before later) (bBound _ before later) denBound positive
-    refine ⟨finish,steps+nextSteps,cycles+nextCycles,run.thenDo nextRun,by omega,?_,?_,
+    refine ⟨finish,steps+nextSteps,cycles+nextCycles,run.thenDo nextRun,by rw [Nat.mul_succ]; omega,?_,?_,
       main.trans nextMain,nextStable,?_,?_⟩
     · simpa only [Nat.add_assoc] using nextPc
     · simpa only [Nat.add_assoc] using nextControl
@@ -95,12 +95,12 @@ theorem run_loop (state : State) (n k j : Nat) (previous next B den : Int) (a b 
     (stored : ∀ i, i < n → k < i →
       StoresInt state (workSlot (64+8*i+(k-1))) (b i) ∧
       StoresInt state (workSlot (64+8*i+k)) (a i))
-    (previousBound : previous.natAbs≤2^280) (nextBound : next.natAbs≤2^280)
-    (BBound : B.natAbs≤2^279) (denBound : den.natAbs≤2^280) (positive : 0<den)
-    (aBound : ∀ i, i < n → k < i → (a i).natAbs≤2^439)
-    (bBound : ∀ i, i < n → k < i → (b i).natAbs≤2^439) :
+    (previousBound : previous.natAbs ≤ 2 ^ gramDetBits (k - 1)) (nextBound : next.natAbs ≤ 2 ^ gramDetBits (k + 1))
+    (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den)
+    (aBound : ∀ i, i < n → k < i → (a i).natAbs ≤ 2 ^ swapCoefficientBits k)
+    (bBound : ∀ i, i < n → k < i → (b i).natAbs ≤ 2 ^ swapCoefficientBits (k - 1)) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles≤2+1603428*(n-(k+1)) ∧
+      cycles≤2+swapLaterIterationBudget k*(n-(k+1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧
       MainSwapRows.Control finish n k n ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧

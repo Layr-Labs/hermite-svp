@@ -14,11 +14,11 @@ theorem run_body (state : State) (n k : Nat) (values : Values)
     (input : InputStored state n values)
     (numStored : StoresInt state (workSlot 278) (numerator values k))
     (oneStored : StoresInt state (workSlot 282) 1)
-    (detBound : ∀ j,j≤n → (values.determinant j).natAbs≤2^280)
+    (detBound : ∀ j,j≤n → (values.determinant j).natAbs ≤ 2 ^ gramDetBits j)
     (pivotPositive : 0<values.determinant k)
-    (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs≤2^439)
-    (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2^279) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ 661694 + 1603428 * (n - (k + 1)) ∧
+    (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs ≤ 2 ^ swapCoefficientBits c)
+    (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2 ^ swapPivotCoefficientBits k) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k + 78002 + swapLaterIterationBudget k * (n - (k + 1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧ MainSwapRows.Control finish n k n ∧
       MainSwapRows.MainExceptColumn state finish ∧ OutputStored state finish n k values := by
   have bound : k<8 := by omega

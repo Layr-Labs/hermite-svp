@@ -40,10 +40,10 @@ theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : I
     (stable : StableStored state k previous next B den)
     (aStored : StoresInt state (workSlot (64+8*i+k)) a)
     (bStored : StoresInt state (workSlot (64+8*i+(k-1))) b)
-    (previousBound : previous.natAbs≤2^280) (nextBound : next.natAbs≤2^280)
-    (BBound : B.natAbs≤2^279) (aBound : a.natAbs≤2^439) (bBound : b.natAbs≤2^439)
-    (denBound : den.natAbs≤2^280) (positive : 0<den) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤1603428 ∧
+    (previousBound : previous.natAbs ≤ 2 ^ gramDetBits (k - 1)) (nextBound : next.natAbs ≤ 2 ^ gramDetBits (k + 1))
+    (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (aBound : a.natAbs ≤ 2 ^ swapCoefficientBits k) (bBound : b.natAbs ≤ 2 ^ swapCoefficientBits (k - 1))
+    (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterIterationBudget k ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if i+1<n then 419 else 485)) ∧
       MainSwapRows.Control finish n k (i+1) ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧
@@ -61,7 +61,7 @@ theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : I
     intro slot inside outside
     exact (effect.memory slot inside outside).trans (fun _ _ => fields.2.2.1 _)
   refine ⟨tailEnd middle,steps+2,cycles+2,run.thenDo (run_tail middle middlePc),
-    by omega,fields.1,middleControl.after_column main fields.2.1,
+    by unfold swapLaterIterationBudget; omega,fields.1,middleControl.after_column main fields.2.1,
     (MainSwapRows.MainPreserved.exceptColumn effect.main).trans main,
     stable.after_row hk hi memory,?_,?_,memory⟩
   · exact bResult.frame (fun _ _ => fields.2.2.1 _)

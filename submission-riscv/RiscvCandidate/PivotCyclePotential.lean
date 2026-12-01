@@ -1,5 +1,6 @@
 import RiscvCandidate.LoopCycleBounds
 import RiscvCandidate.InitialPotentialHadamard
+import RiscvCandidate.SwapCycles
 
 /-!
 Each leading determinant has its own maximum number of future contractions.
@@ -71,19 +72,18 @@ private theorem pivotFuel_initial {k d : Nat} (positive : 0 < k) (small : k ≤ 
 open Hex Hex.Internal
 
 def swapAllowanceAt (k : Nat) : Nat :=
-  reductionColumnCycleBudget k * k + 16129 + (661698 + 1603428 * (7 - k)) +
+  reductionColumnCycleBudget k * k + 16129 + swapContinuationBudget 8 k +
     (advancePrefixCost k - advancePrefixCost (max (k - 1) 1))
 
 theorem swap_cost_with_prefix {n k : Nat} (positive : 0 < k) (inside : k < n) (dim : n ≤ 8) :
-    reductionColumnCycleBudget k * k + 16129 + (661698 + 1603428 * (n - (k + 1))) + advancePrefixCost k ≤
+    reductionColumnCycleBudget k * k + 16129 + swapContinuationBudget n k + advancePrefixCost k ≤
       swapAllowanceAt k + advancePrefixCost (max (k - 1) 1) := by
   have small : k ≤ 7 := by omega
   have prefixOrder : advancePrefixCost (max (k - 1) 1) ≤ advancePrefixCost k := by
     interval_cases k <;> decide
-  have rows := Nat.sub_le_sub_right dim (k + 1)
-  have rowEq : 8 - (k + 1) = 7 - k := by omega
-  rw [rowEq] at rows
-  unfold swapAllowanceAt
+  have rows := Nat.mul_le_mul_left (swapLaterIterationBudget k)
+    (Nat.sub_le_sub_right dim (k + 1))
+  unfold swapAllowanceAt swapContinuationBudget
   omega
 
 private noncomputable def pivotCharge {n m : Nat} (state : LLLState n m) (i : Fin 7) : Nat :=
@@ -128,7 +128,7 @@ theorem pivotPotential_swap {n m : Nat} (a b : LLLState n m) (k : Nat)
 
 theorem pivotPotential_initial {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 24259801830 := by
+    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 16775891110 := by
   have stored (i : Fin 7) :
       pivotCharge (LLLState.ofBasis basis) i ≤ swapAllowanceAt (i.val + 1) * (110 * (i.val + 1)) := by
     unfold pivotCharge

@@ -15,8 +15,8 @@ theorem run_pivotUpdate (state : State) (k : Nat) (num den coefficient : Int)
     (denominatorStored : StoresInt state (workSlot (192+k)) den)
     (coefficientStored : StoresInt state (workSlot (64+8*k+(k-1))) coefficient)
     (oneStored : StoresInt state (workSlot 282) 1)
-    (numBound : num.natAbs ≤ 2^561) (denBound : den.natAbs ≤ 2^280) (positive : 0 < den) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 588364 ∧
+    (numBound : num.natAbs ≤ 2 ^ swapPivotNumeratorBits k) (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0 < den) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ swapPivotDivisionBudget k + 4672 ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 360) ∧ Control finish k ∧
       StoresInt finish (workSlot (192+k)) (num/den) ∧
       StoresInt finish (workSlot 273) den ∧ StoresInt finish (workSlot 274) coefficient ∧
@@ -36,7 +36,7 @@ theorem run_pivotUpdate (state : State) (k : Nat) (num den coefficient : Int)
   have one2 : StoresInt s2 (workSlot 282) 1 :=
     effect12.frame _ (by decide) (by simp [destination]) oneStored
   obtain ⟨s3,t3,run3,budget3,pc3,result3,effect3⟩ :=
-    run_pivotDivideCall s2 k num den result2.pc (control.after effect12.main)
+    run_pivotDivideCall s2 k num den bound result2.pc (control.after effect12.main)
       num2 den2 one2 numBound denBound positive
   have effect123 := effect12.trans effect3
   obtain ⟨s4,t4,run4,budget4,result4⟩ :=
