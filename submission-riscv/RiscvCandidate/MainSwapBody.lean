@@ -1,0 +1,61 @@
+import RiscvCandidate.MainSwapFront
+
+namespace HermiteSVP.RiscvCandidate.MainSwap
+
+open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout MainExecution
+set_option maxRecDepth 10000
+set_option maxHeartbeats 1500000
+
+theorem run_body (state : State) (n k : Nat) (values : Values)
+    (positiveIndex : 0<k) (hk : k<n) (hn : n≤8)
+    (pc : state.pc=BitVec.ofNat 64 (4096+4*339))
+    (control : MainLovasz.Control state k)
+    (dimension : state.getReg .x18=BitVec.ofNat 64 n)
+    (input : InputStored state n values)
+    (numStored : StoresInt state (workSlot 278) (numerator values k))
+    (oneStored : StoresInt state (workSlot 282) 1)
+    (detBound : ∀ j,j≤n → (values.determinant j).natAbs≤2^304)
+    (pivotPositive : 0<values.determinant k)
+    (coefficientBound : ∀ r,r<n → ∀ c,c<r → (values.coefficient r c).natAbs≤2^610) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤1499999996 ∧
+      finish.pc=BitVec.ofNat 64 (4096+4*485) ∧ MainSwapRows.Control finish n k n ∧
+      MainSwapRows.MainExceptColumn state finish ∧ OutputStored state finish n k values := by
+  have bound : k<8 := by omega
+  obtain ⟨middle,frontSteps,frontRun,frontBudget,front⟩ :=
+    run_front state n k values positiveIndex hk hn pc control dimension input numStored oneStored
+      detBound pivotPositive (coefficientBound k hk (k-1) (by omega))
+  obtain ⟨finish,steps,cycles,run,budget,finishPc,finishControl,main,stable,later,memory⟩ :=
+    MainSwapLater.run_loop middle n k (k-1) (values.determinant (k-1))
+      (values.determinant (k+1)) (values.coefficient k (k-1)) (values.determinant k)
+      (fun r => values.coefficient r k) (fun r => values.coefficient r (k-1))
+      positiveIndex hk hn front.pc front.control front.stable front.later
+      (detBound _ (by omega)) (detBound _ (by omega)) (coefficientBound k hk (k-1) (by omega))
+      (detBound _ (by omega)) pivotPositive
+      (fun r hr lower => coefficientBound r hr k lower)
+      (fun r hr lower => coefficientBound r hr (k-1) (by omega))
+  refine ⟨finish,frontSteps+steps,frontSteps+cycles,frontRun.thenDo run,?_,finishPc,
+    finishControl,front.main.trans main,⟨?_,?_,?_,?_,?_,?_⟩⟩
+  · have count : n-(k+1)≤6 := by omega
+    omega
+  · exact front.pivot.frame (memory _ (by omega)
+      (laterClean_large n k _ hn bound (by omega) (by simp [MainSwapLater.temporaryIndices]; omega)))
+  · intro c hc
+    exact ⟨(front.basis c hc).1.frame (memory _ (by omega) (laterClean_basis n k _ (by omega))),
+      (front.basis c hc).2.frame (memory _ (by omega) (laterClean_basis n k _ (by omega)))⟩
+  · intro c hc
+    exact ⟨(front.prefixRows c hc).1.frame (memory _ (by omega)
+        (laterClean_lowRow n k k c bound (by omega) (by omega))),
+      (front.prefixRows c hc).2.frame (memory _ (by omega)
+        (laterClean_lowRow n k (k-1) c bound (by omega) (by omega)))⟩
+  · intro r lower upper
+    exact later r upper lower
+  · intro slot inside outside
+    have clean:=clean_of_unaffected n k slot inside outside
+    exact (front.memory slot (by omega) ⟨clean.1,clean.2.1,clean.2.2.1⟩).trans
+      (memory slot (by omega) clean.2.2.2)
+  · intro slot lower upper
+    have clean:=clean_constants n k slot hn bound lower
+    exact (front.memory slot upper ⟨clean.1,clean.2.1,clean.2.2.1⟩).trans
+      (memory slot upper clean.2.2.2)
+
+end HermiteSVP.RiscvCandidate.MainSwap

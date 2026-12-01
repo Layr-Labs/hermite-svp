@@ -1,0 +1,131 @@
+import RiscvCandidate.MainReduceEffect
+import RiscvCandidate.MainLovaszControl
+
+/-! Exact outer-loop termination guard and fuel accounting. -/
+namespace HermiteSVP.RiscvCandidate.MainExecution
+open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout ProgramNormalize
+open MainOutput (reg_set reg_pc pc_set mem_pc reg_zero)
+set_option maxRecDepth 10000
+set_option maxHeartbeats 1000000
+
+def outerTest (state : State) : State := execInstrBr state (.BGEU .x19 .x18 1268)
+theorem run_outerTest (state : State) (pc : state.pc = BitVec.ofNat 64 (4096+4*172)) :
+    Runs Program.image state (outerTest state) 1 1 :=
+  Runs.ordinary (fetch_of_code Program.image state 172 (.base (.BGEU .x19 .x18 1268))
+    (by decide) pc (by rfl)) (by rfl)
+
+theorem outerTest_fields (state : State) (n k : Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*172))
+    (rn : state.getReg .x18 = BitVec.ofNat 64 n)
+    (rk : state.getReg .x19 = BitVec.ofNat 64 k)
+    (hn : n ≤ 8) (hk : k ≤ 8) :
+    (outerTest state).pc = BitVec.ofNat 64 (4096+4*(if k<n then 173 else 489)) ∧
+      WorkEffect state (outerTest state) [] := by
+  have compare : (BitVec.ofNat 64 k).ult (BitVec.ofNat 64 n) = decide (k<n) := by
+    simp only [BitVec.ult,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : k<2^64),
+      Nat.mod_eq_of_lt (by omega : n<2^64)]
+  constructor
+  · by_cases more : k<n <;>
+      simp [outerTest,execInstrBr,rn,rk,compare,more,pc,pc_set,signExtend13]
+  · apply WorkEffect.of_memory
+    · intro reg main
+      simp only [outerTest,execInstrBr,rn,rk,compare]
+      split <;> rfl
+    · intro address
+      simp only [outerTest,execInstrBr,rn,rk,compare]
+      split <;> rfl
+
+def outerFuelInstructions : List Instr :=
+  [.BEQ .x23 .x0 1364,.ADDI .x23 .x23 (-1),.ADDI .x20 .x19 (-1)]
+def outerFuelEnd (state : State) : State := outerFuelInstructions.foldl execInstrBr state
+
+theorem run_outerFuel (state : State) (fuel : Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*173))
+    (counter : state.getReg .x23 = BitVec.ofNat 64 fuel)
+    (positive : 0 < fuel) (cap : fuel ≤ 16808) :
+    Runs Program.image state (outerFuelEnd state) 3 3 := by
+  have nonzero : BitVec.ofNat 64 fuel ≠ 0#64 := by
+    intro equality
+    have value := congrArg BitVec.toNat equality
+    change fuel % 2^64 = 0 at value
+    rw [Nat.mod_eq_of_lt (by omega)] at value
+    omega
+  have raw : state.regs .x23 = BitVec.ofNat 64 fuel := counter
+  apply run_path outerFuelInstructions [173,174,175] state rfl
+  · intro i; fin_cases i <;> rfl
+  · intro i; fin_cases i <;>
+      simp [outerFuelInstructions,execInstrBr,MachineState.getReg,MachineState.setPC,pc,raw,nonzero]
+  · intro i; fin_cases i <;> decide
+  · intro i; fin_cases i <;> rfl
+  · intro i; fin_cases i <;> rfl
+
+theorem outerFuelEnd_fields (state : State) (k fuel : Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*173))
+    (rk : state.getReg .x19 = BitVec.ofNat 64 k)
+    (counter : state.getReg .x23 = BitVec.ofNat 64 fuel)
+    (kpos : 0 < k) (positive : 0 < fuel) (cap : fuel ≤ 16808) :
+    (outerFuelEnd state).pc = BitVec.ofNat 64 (4096+4*176) ∧
+    (outerFuelEnd state).getReg .x20 = BitVec.ofNat 64 (k-1) ∧
+    (outerFuelEnd state).getReg .x23 = BitVec.ofNat 64 (fuel-1) ∧
+    LoopEffect state (outerFuelEnd state) [.x20,.x23] [] := by
+  have nonzero : BitVec.ofNat 64 fuel ≠ 0#64 := by
+    intro equality
+    have value := congrArg BitVec.toNat equality
+    change fuel % 2^64 = 0 at value
+    rw [Nat.mod_eq_of_lt (by omega)] at value
+    omega
+  have memory (address : BitVec 64) :
+      (outerFuelEnd state).getMem address = state.getMem address := by
+    simp [outerFuelEnd,outerFuelInstructions,execInstrBr,reg_pc,reg_set,reg_zero,
+      mem_pc,MachineState.getMem_setReg,counter,nonzero]
+  have registers (reg : Reg) (n20 : reg ≠ .x20) (n23 : reg ≠ .x23) :
+      (outerFuelEnd state).getReg reg = state.getReg reg := by
+    simp only [outerFuelEnd,outerFuelInstructions,List.foldl_cons,List.foldl_nil,
+      execInstrBr,reg_pc,reg_set,reg_zero,counter,beq_iff_eq,nonzero,↓reduceIte]
+    cases reg <;> simp_all [reg_zero]
+  refine ⟨?_,?_,?_,?_,?_⟩
+  · simp [outerFuelEnd,outerFuelInstructions,execInstrBr,pc_set,reg_pc,reg_zero,
+      pc,counter,nonzero]
+  · simp [outerFuelEnd,outerFuelInstructions,execInstrBr,reg_pc,reg_set,reg_zero,
+      rk,counter,nonzero,MainLovasz.decrement_word k kpos]
+    exact MainLovasz.decrement_word k kpos
+  · simp [outerFuelEnd,outerFuelInstructions,execInstrBr,reg_pc,reg_set,reg_zero,
+      counter,nonzero,MainLovasz.decrement_word fuel positive]
+    exact MainLovasz.decrement_word fuel positive
+  · intro reg main outside
+    have apart : reg ≠ .x20 ∧ reg ≠ .x23 := by simpa using outside
+    exact registers reg apart.1 apart.2
+  · intro index _ _ offset _
+    exact memory _
+
+theorem run_outerContinue (state : State) (n k fuel : Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*172))
+    (rn : state.getReg .x18 = BitVec.ofNat 64 n)
+    (rk : state.getReg .x19 = BitVec.ofNat 64 k)
+    (counter : state.getReg .x23 = BitVec.ofNat 64 fuel)
+    (nle : n ≤ 8) (kpos : 0 < k) (more : k<n) (positive : 0<fuel) (cap : fuel≤16808) :
+    Runs Program.image state (outerFuelEnd (outerTest state)) 4 4 ∧
+      (outerFuelEnd (outerTest state)).pc = BitVec.ofNat 64 (4096+4*176) ∧
+      (outerFuelEnd (outerTest state)).getReg .x20 = BitVec.ofNat 64 (k-1) ∧
+      (outerFuelEnd (outerTest state)).getReg .x23 = BitVec.ofNat 64 (fuel-1) ∧
+      LoopEffect state (outerFuelEnd (outerTest state)) [.x20,.x23] [] := by
+  have test := outerTest_fields state n k pc rn rk nle (by omega)
+  have nextPc : (outerTest state).pc = BitVec.ofNat 64 (4096+4*173) := by
+    simpa only [more,ite_true] using test.1
+  have nextK := (test.2.main .x19 (by simp [MainRegister])).trans rk
+  have nextFuel := (test.2.main .x23 (by simp [MainRegister])).trans counter
+  have fuelFields := outerFuelEnd_fields (outerTest state) k fuel nextPc nextK nextFuel kpos positive cap
+  exact ⟨(run_outerTest state pc).thenDo (run_outerFuel _ fuel nextPc nextFuel positive cap),
+    fuelFields.1,fuelFields.2.1,fuelFields.2.2.1,by simpa using test.2.loop.trans fuelFields.2.2.2⟩
+
+theorem run_outerDone (state : State) (n : Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*172))
+    (rn : state.getReg .x18 = BitVec.ofNat 64 n)
+    (rk : state.getReg .x19 = BitVec.ofNat 64 n) (nle : n≤8) :
+    Runs Program.image state (outerTest state) 1 1 ∧
+      (outerTest state).pc = BitVec.ofNat 64 (4096+4*489) ∧ WorkEffect state (outerTest state) [] := by
+  have fields := outerTest_fields state n n pc rn rk nle nle
+  exact ⟨run_outerTest state pc,by simpa using fields.1,fields.2⟩
+
+attribute [irreducible] outerTest outerFuelEnd
+end HermiteSVP.RiscvCandidate.MainExecution

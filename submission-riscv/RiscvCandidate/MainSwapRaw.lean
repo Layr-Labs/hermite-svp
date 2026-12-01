@@ -1,0 +1,44 @@
+import RiscvCandidate.MainSwapBody
+import RiscvCandidate.MainSwapRetreat
+
+namespace HermiteSVP.RiscvCandidate.MainSwap
+
+open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout MainExecution
+set_option maxRecDepth 10000
+set_option maxHeartbeats 1500000
+
+/-- The complete executed LLL swap, including the index retreat and jump to
+the outer guard. The theorem gives a universal cycle bound for all n≤8 inputs
+satisfying the proved arithmetic bounds; it does not run or sample the inputs. -/
+theorem run_swap (state : State) (n k : Nat) (values : Values)
+    (positiveIndex : 0<k) (hk : k<n) (hn : n≤8)
+    (pc : state.pc=BitVec.ofNat 64 (4096+4*339))
+    (control : MainLovasz.Control state k)
+    (dimension : state.getReg .x18=BitVec.ofNat 64 n)
+    (input : InputStored state n values)
+    (numStored : StoresInt state (workSlot 278) (numerator values k))
+    (oneStored : StoresInt state (workSlot 282) 1)
+    (detBound : ∀ j,j≤n → (values.determinant j).natAbs≤2^304)
+    (pivotPositive : 0<values.determinant k)
+    (coefficientBound : ∀ r,r<n → ∀ c,c<r → (values.coefficient r c).natAbs≤2^610) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤1500000000 ∧
+      finish.pc=BitVec.ofNat 64 (4096+4*172) ∧
+      finish.getReg .x19=BitVec.ofNat 64 (max 1 (k-1)) ∧
+      (∀ reg,MainRegister reg → reg≠.x19 → reg≠.x21 → finish.getReg reg=state.getReg reg) ∧
+      OutputStored state finish n k values := by
+  obtain ⟨middle,steps,cycles,run,budget,middlePc,middleControl,main,output⟩ :=
+    run_body state n k values positiveIndex hk hn pc control dimension input numStored oneStored
+      detBound pivotPositive coefficientBound
+  have test : (middle.getReg .x19=1#64) ↔ decide (k=1)=true := by
+    rw [middleControl.index,MainLovasz.one_word k (by omega)]
+    simp
+  have lastRun:=MainLovasz.run_retreat middle (decide (k=1)) middlePc test
+  have fields:=MainLovasz.retreatEnd_fields middle k positiveIndex (by omega) middlePc middleControl.index
+  refine ⟨MainLovasz.retreatEnd middle (decide (k=1)),steps+(if decide (k=1) then 2 else 4),
+    cycles+(if decide (k=1) then 2 else 4),run.thenDo lastRun,?_,fields.1,fields.2.1,?_,
+    output.frame fields.2.2.1⟩
+  · split <;> omega
+  · intro reg saved h19 h21
+    exact (fields.2.2.2 reg saved h19).trans (main reg saved h21)
+
+end HermiteSVP.RiscvCandidate.MainSwap

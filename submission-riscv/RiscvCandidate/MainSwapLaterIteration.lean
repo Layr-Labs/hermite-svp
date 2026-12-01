@@ -1,0 +1,70 @@
+import RiscvCandidate.MainSwapLaterControl
+
+namespace HermiteSVP.RiscvCandidate.MainSwapLater
+
+open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout MainExecution
+open MainSwapRows (MainExceptColumn)
+set_option maxRecDepth 10000
+set_option maxHeartbeats 1000000
+
+structure StableStored (state : State) (k : Nat) (previous next B den : Int) : Prop where
+  previous : StoresInt state (workSlot (192+(k-1))) previous
+  next : StoresInt state (workSlot (192+(k+1))) next
+  coefficient : StoresInt state (workSlot 274) B
+  denominator : StoresInt state (workSlot 273) den
+  one : StoresInt state (workSlot 282) 1
+
+theorem StableStored.after_row {start finish : State} {k i : Nat} {previous next B den : Int}
+    (stable : StableStored start k previous next B den) (hk : k<8) (hi : i<8)
+    (memory : ∀ slot,slot<288 → slot∉rowWritten k i → SlotMemoryEq start finish (workSlot slot)) :
+    StableStored finish k previous next B den := by
+  constructor
+  · exact stable.previous.frame (memory _ (by omega) (by simp [rowWritten]; omega))
+  · exact stable.next.frame (memory _ (by omega) (by simp [rowWritten]; omega))
+  · exact stable.coefficient.frame (memory _ (by decide) (by simp [rowWritten]; omega))
+  · exact stable.denominator.frame (memory _ (by decide) (by simp [rowWritten]; omega))
+  · exact stable.one.frame (memory _ (by decide) (by simp [rowWritten]; omega))
+
+theorem StableStored.frame {start finish : State} {k : Nat} {previous next B den : Int}
+    (stable : StableStored start k previous next B den)
+    (memory : ∀ address,finish.getMem address=start.getMem address) :
+    StableStored finish k previous next B den :=
+  ⟨stable.previous.frame (fun _ _ => memory _),stable.next.frame (fun _ _ => memory _),
+   stable.coefficient.frame (fun _ _ => memory _),stable.denominator.frame (fun _ _ => memory _),
+   stable.one.frame (fun _ _ => memory _)⟩
+
+theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : Int)
+    (positiveIndex : 0<k) (hk : k<8) (hi : i<8) (hn : n≤8)
+    (pc : state.pc=BitVec.ofNat 64 (4096+4*419))
+    (control : MainSwapRows.Control state n k i)
+    (stable : StableStored state k previous next B den)
+    (aStored : StoresInt state (workSlot (64+8*i+k)) a)
+    (bStored : StoresInt state (workSlot (64+8*i+(k-1))) b)
+    (previousBound : previous.natAbs≤2^304) (nextBound : next.natAbs≤2^304)
+    (BBound : B.natAbs≤2^610) (aBound : a.natAbs≤2^610) (bBound : b.natAbs≤2^610)
+    (denBound : den.natAbs≤2^304) (positive : 0<den) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤225965552 ∧
+      finish.pc=BitVec.ofNat 64 (4096+4*(if i+1<n then 419 else 485)) ∧
+      MainSwapRows.Control finish n k (i+1) ∧ MainExceptColumn state finish ∧
+      StableStored finish k previous next B den ∧
+      StoresInt finish (workSlot (64+8*i+(k-1))) ((previous*a+B*b)/den) ∧
+      StoresInt finish (workSlot (64+8*i+k)) ((next*b-B*a)/den) ∧
+      (∀ slot,slot<288 → slot∉rowWritten k i → SlotMemoryEq state finish (workSlot slot)) := by
+  obtain ⟨middle,steps,cycles,run,budget,middlePc,middleControl,bResult,aResult,effect⟩ :=
+    run_row state n k i previous next B a b den positiveIndex hk hi pc control
+      stable.previous stable.next stable.coefficient aStored bStored stable.denominator stable.one
+      previousBound nextBound BBound aBound bBound denBound positive
+  have fields := tailEnd_fields middle n i middlePc middleControl.column middleControl.dimension hi hn
+  have main : MainExceptColumn middle (tailEnd middle) := fun reg _ h21 => fields.2.2.2 reg h21
+  have memory : ∀ slot,slot<288 → slot∉rowWritten k i →
+      SlotMemoryEq state (tailEnd middle) (workSlot slot) := by
+    intro slot inside outside
+    exact (effect.memory slot inside outside).trans (fun _ _ => fields.2.2.1 _)
+  refine ⟨tailEnd middle,steps+2,cycles+2,run.thenDo (run_tail middle middlePc),
+    by omega,fields.1,middleControl.after_column main fields.2.1,
+    (MainSwapRows.MainPreserved.exceptColumn effect.main).trans main,
+    stable.after_row hk hi memory,?_,?_,memory⟩
+  · exact bResult.frame (fun _ _ => fields.2.2.1 _)
+  · exact aResult.frame (fun _ _ => fields.2.2.1 _)
+
+end HermiteSVP.RiscvCandidate.MainSwapLater
