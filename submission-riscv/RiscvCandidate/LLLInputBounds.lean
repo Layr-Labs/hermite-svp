@@ -30,10 +30,10 @@ theorem native_gramDet_bound {n : Nat} (hn : n ≤ 8)
   apply Int.toNat_le.mpr
   exact (le_abs_self _).trans (by exact_mod_cast h)
 
-theorem native_initial_potential_le {n : Nat} (hn : n ≤ 8)
-    (b : Hex.Matrix Int n n)
-    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv b)) :
-    (LLLState.ofBasis b).potential ≤ 2 ^ 1064 := by
+theorem native_initial_potential_le_of_det_bound {n : Nat} (hn : n ≤ 8)
+    (b : Hex.Matrix Int n n) (rowBits : Nat)
+    (detBound : ∀ k (hk : k ≤ n), Hex.GramSchmidt.Int.gramDet b k hk ≤ 2 ^ (rowBits * k)) :
+    (LLLState.ofBasis b).potential ≤ 2 ^ (rowBits * 28) := by
   have hv := HexLLLTheory.LLLState.ofBasis_valid b
   rw [LLLState.potential_eq_gramDetProduct _ hv]
   have fold_eq (f : Fin (n - 1) → Nat) :
@@ -50,13 +50,19 @@ theorem native_initial_potential_le {n : Nat} (hn : n ≤ 8)
       Nat.mul_le_mul (show n - 1 ≤ 7 by omega) (show n - 1 - 1 ≤ 6 by omega)
     omega
   have hprod := Finset.prod_le_prod' (s := Finset.univ)
-    (fun (i : Fin (n - 1)) _ => native_gramDet_bound hn b fits (i.val + 1)
+    (fun (i : Fin (n - 1)) _ => detBound (i.val + 1)
       (Nat.succ_le_of_lt (Nat.lt_of_lt_of_le i.isLt (Nat.sub_le n 1))))
   calc
-    _ ≤ ∏ i : Fin (n - 1), 2 ^ (38 * (i.val + 1)) := hprod
-    _ = 2 ^ (38 * ∑ i : Fin (n - 1), (i.val + 1)) := by
+    _ ≤ ∏ i : Fin (n - 1), 2 ^ (rowBits * (i.val + 1)) := hprod
+    _ = 2 ^ (rowBits * ∑ i : Fin (n - 1), (i.val + 1)) := by
       rw [Finset.prod_pow_eq_pow_sum, Finset.mul_sum]
-    _ ≤ 2 ^ 1064 := Nat.pow_le_pow_right (by decide) (by omega)
+    _ ≤ 2 ^ (rowBits * 28) := Nat.pow_le_pow_right (by decide) (Nat.mul_le_mul_left _ hsum)
+
+theorem native_initial_potential_le {n : Nat} (hn : n ≤ 8)
+    (b : Hex.Matrix Int n n)
+    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv b)) :
+    (LLLState.ofBasis b).potential ≤ 2 ^ 1064 :=
+  native_initial_potential_le_of_det_bound hn b 38 (native_gramDet_bound hn b fits)
 theorem native_initial_potential_bound {n : Nat} (hn : n ≤ 8)
     (b : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv b)) :

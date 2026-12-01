@@ -882,9 +882,9 @@ theorem initial_d_bound {n : Nat} (nle : n ≤ 8) (b : Hex.Matrix Int n n)
     (Nat.pow_le_pow_right (by decide) (by have := j.isLt; omega))
 
 /-- The original small input rows satisfy the common norm invariant. -/
-theorem initial_norm_bound {n : Nat} (nle : n ≤ 8) (b : Hex.Matrix Int n n)
+theorem initial_norm_bound_35 {n : Nat} (nle : n ≤ 8) (b : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv b)) :
-    NormRowsBound (LLLState.ofBasis b) (2 ^ 307) := by
+    NormRowsBound (LLLState.ofBasis b) (2 ^ 35) := by
   intro i
   change (b.row i).normSq ≤ _
   rw [_root_.Vector.normSq, HexMatrixTheory.dotProduct_eq]
@@ -903,7 +903,13 @@ theorem initial_norm_bound {n : Nat} (nle : n ≤ 8) (b : Hex.Matrix Int n n)
     _ = (n : Int) * 2 ^ 32 := by simp
     _ ≤ 8 * 2 ^ 32 := mul_le_mul_of_nonneg_right (by exact_mod_cast nle) (by positivity)
     _ = (2 : Int) ^ 35 := by norm_num
-    _ ≤ 2 ^ 307 := pow_le_pow_right₀ (by norm_num) (by decide)
+
+theorem initial_norm_bound {n : Nat} (nle : n ≤ 8) (b : Hex.Matrix Int n n)
+    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv b)) :
+    NormRowsBound (LLLState.ofBasis b) (2 ^ 307) := by
+  intro i
+  exact (initial_norm_bound_35 nle b fits i).trans
+    (pow_le_pow_right₀ (by norm_num) (by decide))
 
 /-- Initial diagonal slots are positive Gram determinants, while strict-upper
 slots are zero. -/
