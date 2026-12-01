@@ -154,7 +154,7 @@ theorem run_divStage (stage : Stage) (state : State)
     (leftBound : left.natAbs≤2^609) (rightBound : right.natAbs≤2^304)
     (oneStored : StoresInt state (workSlot 282) 1) (positive : 0<right)
     (sp : state.getReg .x2=BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤412011 ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤401906 ∧
       StageCallResult stage state finish dest (left/right) [dest,280,281] := by
   have args:=setupEnd_arguments stage state k i j kreg ireg jreg
   have prep:=setupEnd_effect stage state notPivot
@@ -165,7 +165,7 @@ theorem run_divStage (stage : Stage) (state : State)
     (args.1.trans destEq) (args.2.1.trans leftEq) (args.2.2.1.trans rightEq)
     (setupEnd_stored stage state _ _ leftStored) (setupEnd_stored stage state _ _ rightStored)
     (setupEnd_stored stage state _ _ oneStored) hd hl hr (Ne.symm leftApart) (Ne.symm rightApart) leftBound rightBound (by decide) (by decide) positive preSp
-  change steps ≤ 411998 at cost
+  change steps ≤ 401893 at cost
   refine ⟨finish,(setupInstructions stage).length+steps,(run_setup stage state pc).thenDo run,?_,
     ⟨result.stored,result.pc.trans (setupEnd_return_mask stage state pc),?_⟩⟩
   · have size : (setupInstructions stage).length≤13 := by cases stage <;> decide

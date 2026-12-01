@@ -26,7 +26,7 @@ theorem run_footer (state : State) (negative : Bool) (quotient remainder : List 
     (scratchStack : RegionsDisjoint scratchAddress 4096 (ProgramFrame144.frameBase state) 144)
     (oneStack : RegionsDisjoint oneAddress 4096 (ProgramFrame144.frameBase state) 144) :
     ∃ finish steps outSign output, Runs Program.image state finish steps steps ∧
-      steps ≤ 11090 ∧ finish.pc = BitVec.ofNat 64 (4096 + 4 * 911) ∧
+      steps ≤ 43 * max quotient.length 1 + 125 ∧ finish.pc = BitVec.ofNat 64 (4096 + 4 * 911) ∧
       Stores finish (state.getReg .x16) outSign output ∧
       signedLimbValue outSign output =
         RestoringDivision.signedQuotient negative (limbValue quotient) (limbValue remainder) ∧

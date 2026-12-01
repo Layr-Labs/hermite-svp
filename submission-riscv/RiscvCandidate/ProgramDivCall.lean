@@ -28,7 +28,7 @@ structure CallResult (start finish : State) (negative : Bool)
     OutsideCallStack start address → finish.getMem address = start.getMem address
 
 def divisionCallBudgetWithQuotient (numeratorBits divisorBits quotientBits : Nat) : Nat :=
-  divisionLoopBudget numeratorBits divisorBits quotientBits + 11148
+  divisionLoopBudget numeratorBits divisorBits quotientBits + 43 * (quotientBits / 32 + 1) + 183
 
 def divisionCallBudget (numeratorBits divisorBits : Nat) : Nat :=
   divisionCallBudgetWithQuotient numeratorBits divisorBits numeratorBits
@@ -49,6 +49,9 @@ theorem run_callable (state : State) (negative : Bool) (numerator divisor : List
     run_prefix state negative numerator divisor numeratorBits divisorBits quotientBits pc numeratorStored divisorStored oneStored
       numeratorBound divisorBound quotientBound numRoom denRoom positive layout
   have frame := nestedFrame_of_sp state ready result.sp
+  have quotientLength : quotient.length ≤ quotientBits / 32 + 1 := by
+    apply LimbCapacity.length_le_of_le_pow quotient _ result.quotientStored.2.2.2.2.2.1
+    rwa [result.quotientValue]
   have quotientRoom : quotient.length < 256 := by
     apply LimbCapacity.length_lt_256 quotient result.quotientStored.2.2.2.2.2.1
     rw [result.quotientValue]
@@ -93,6 +96,8 @@ theorem run_callable (state : State) (negative : Bool) (numerator divisor : List
     · change Outside address (ProgramFrame144.frameBase ready) 144
       rw [frame]
       exact fun offset inside => outsideFrame offset (by omega)
+  have footerLength : max quotient.length 1 ≤ quotientBits / 32 + 1 :=
+    max_le quotientLength (by omega)
   have exactDivision :
       signedLimbValue outSign digits =
         signedLimbValue negative numerator / (limbValue divisor : Int) := by

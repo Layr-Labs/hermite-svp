@@ -20,7 +20,7 @@ theorem run_incrementCall (state : State) (quotient : List Nat)
       (ProgramFrame144.frameBase state) 144)
     (scratchStack : RegionsDisjoint scratchAddress 4096 (ProgramFrame144.frameBase state) 144)
     (oneStack : RegionsDisjoint oneAddress 4096 (ProgramFrame144.frameBase state) 144) :
-    ∃ finish steps output, Runs Program.image state finish steps steps ∧ steps ≤ 11082 ∧
+    ∃ finish steps output, Runs Program.image state finish steps steps ∧ steps ≤ 43 * max quotient.length 1 + 117 ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 907) ∧
       Stores finish (state.getReg .x16) false output ∧
       limbValue output = limbValue quotient + 1 ∧ Preserved state finish ∧
@@ -92,8 +92,8 @@ theorem run_incrementCall (state : State) (quotient : List Nat)
   refine ⟨copyEnd copyReady output.length, 4 + addSteps + 3 + (8 + 6 * output.length), output,
     (((run_finishBlock .increment state pc).thenDo addRun).thenDo
       (run_finishBlock .copy added addedPC)).thenDo copiedRun, ?_, ?_, ?_, magnitude, ?_, ?_⟩
-  · have maxBound : max quotient.length [1].length ≤ 255 := by simp; omega
-    have outputBound : output.length ≤ 256 := outputStored.2.2.1
+  · change output.length ≤ max quotient.length 1 + 1 at outputLength
+    change addSteps ≤ 37 * max quotient.length 1 + 96 at addBudget
     omega
   · rw [copyEnd_pc, copyFields.2.2, addedPC]
     rfl
