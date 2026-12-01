@@ -1,17 +1,17 @@
-This RISC-V submission claims **2,930,110,031,219 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
+This RISC-V submission claims **1,238,163,031,219 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
 
 The program uses exact integer LLL with Lovász parameter 7/8 and size-reduction parameter 1/2. `RiscvCandidate/LLLBridge.lean` connects the mathematical algorithm to the challenge's length, nonzero, and lattice-membership requirements. The execution proofs cover input decoding, Gram matrix construction, fraction-free elimination, every reduction and swap, output serialization, and HALT.
 
 `RiscvCandidate/Program.lean` contains the actual 930-word RV64IM image (3,720 bytes), with an assembly comment beside each word. `programs.json` contains the same image and no constant data. The public certificate binds the checked execution to that exact delivered image.
 
-The division proof bounds the scanned bits from the numerator width and the per-bit cost from both operand widths. The outer-loop proof charges an advance at most 240,000,002 cycles and a swap at most 290,000,000 cycles. A trace of the executed loop bounds the number of swaps by 5,523 using the initial LLL potential, and the number of advances by 5,530 using the index changes. `RiscvCandidate/MainSolves.lean` combines the component bounds below.
+The division proof bounds the scanned bits from the numerator width and the per-bit cost from both operand widths. The multiplication proof charges the clearing and normalization passes by the combined operand lengths and the schoolbook rows by the two lengths separately. The outer-loop proof charges an advance at most 101,000,002 cycles and a swap at most 123,000,000 cycles. A trace of the executed loop bounds the number of swaps by 5,523 using the initial LLL potential, and the number of advances by 5,530 using the index changes. `RiscvCandidate/MainSolves.lean` combines the component bounds below.
 
 | Component | Proved cycle bound |
 | --- | ---: |
-| Initialization for dimensions 2 through 8 | 1,240,020,000 |
-| Complete LLL loop | 2,928,870,011,061 |
+| Initialization for dimensions 2 through 8 | 304,020,000 |
+| Complete LLL loop | 1,237,859,011,061 |
 | Output and successful HALT | 158 |
-| Combined bound | 2,930,110,031,219 |
+| Combined bound | 1,238,163,031,219 |
 
 Dimension one takes seven cycles. The claimed bound covers every dimension. These are universal bounds on the fixed executor's modeled cycles; wall-clock benchmark timings are not the score.
 

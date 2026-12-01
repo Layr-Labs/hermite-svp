@@ -28,7 +28,7 @@ theorem run_pivot (state : State) (k j index : Nat) (quotient divisor target : I
     (qBound : quotient.natAbs ≤ 2^4895) (dBound : divisor.natAbs ≤ 2^304)
     (targetBound : target.natAbs ≤ 2^5506) (productBound : (quotient*divisor).natAbs ≤ 2^5506)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1130000 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 40000 ∧
       PivotResult state finish k j (target-quotient*divisor) := by
   have targetIndex := reduceRowWork_lt true k j hk hj
   have target0 : StoresInt state (workSlot (reduceRowWork true k j)) target := by
@@ -52,6 +52,7 @@ theorem run_pivot (state : State) (k j index : Nat) (quotient divisor target : I
   let subStart := pivotSetup .subtract mulEnd
   have subFields := pivotSetup_fields .subtract mulEnd k j index mulPc mulK mulJ mulNext
   have subSetup := pivotSetup_effect .subtract mulEnd
+  change mulCycles ≤ 30020 at mulCost
   have target1 := mulEffect.frame _ (by omega) (by simp; omega) target0
   obtain ⟨subEnd,subSteps,subRun,subCost,subResult⟩ :=
     run_workAddSub subStart 260 (reduceRowWork true k j) 259 target (quotient*divisor) true

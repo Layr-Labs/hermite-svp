@@ -21,7 +21,7 @@ theorem run_swap (state : State) (n k : Nat) (values : Values)
     (detBound : ∀ j,j≤n → (values.determinant j).natAbs≤2^304)
     (pivotPositive : 0<values.determinant k)
     (coefficientBound : ∀ r,r<n → ∀ c,c<r → (values.coefficient r c).natAbs≤2^610) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤50000000 ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤22000000 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*172) ∧
       finish.getReg .x19=BitVec.ofNat 64 (max 1 (k-1)) ∧
       (∀ reg,MainRegister reg → reg≠.x19 → reg≠.x21 → finish.getReg reg=state.getReg reg) ∧

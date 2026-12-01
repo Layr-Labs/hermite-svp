@@ -43,7 +43,7 @@ theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : I
     (previousBound : previous.natAbs≤2^304) (nextBound : next.natAbs≤2^304)
     (BBound : B.natAbs≤2^610) (aBound : a.natAbs≤2^610) (bBound : b.natAbs≤2^610)
     (denBound : den.natAbs≤2^304) (positive : 0<den) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤7796104 ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤3336916 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if i+1<n then 419 else 485)) ∧
       MainSwapRows.Control finish n k (i+1) ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧

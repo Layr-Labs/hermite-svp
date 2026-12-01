@@ -20,7 +20,7 @@ theorem run_arithmetic (state : State) (k : Nat) (next previous coefficient pivo
     (eightStored : StoresInt state (workSlot 285) 8)
     (nextBound : next.natAbs ≤ 2^304) (previousBound : previous.natAbs ≤ 2^304)
     (coefficientBound : coefficient.natAbs ≤ 2^610) (pivotBound : pivot.natAbs ≤ 2^304) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 5609446 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 21068 ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 333) ∧ Control finish k ∧
       StoresInt finish (workSlot 278) (next*previous + coefficient*coefficient) ∧
       StoresInt finish (workSlot 258) ((next*previous + coefficient*coefficient)*8) ∧
@@ -72,6 +72,11 @@ theorem run_arithmetic (state : State) (k : Nat) (next previous coefficient pivo
     run_mulCall .timesSeven s5 k (pivot*pivot) 7 608 3 (by simp [IsMul]) bound
       result5.pc (control.after effect12345.main) result5.stored seven5
       pivotSquareBound (by decide) (by decide)
+  change c1 ≤ 2147 at budget1
+  change c2 ≤ 7617 at budget2
+  change c4 ≤ 1727 at budget4
+  change c5 ≤ 2147 at budget5
+  change c6 ≤ 929 at budget6
   have effect := effect12345.trans result6.effect
   have sumFinal : StoresInt s6 (workSlot 278) (next*previous+coefficient*coefficient) :=
     ((result4.effect.trans result5.effect).trans result6.effect).frame 278 (by decide)

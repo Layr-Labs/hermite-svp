@@ -136,7 +136,7 @@ theorem run_sweepLoop {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (previousStored : StoresInt state (workSlot (determinantIndex k.val)) previous)
     (oneStored : StoresInt state (workSlot 282) 1) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles≤22000000*remaining ∧ SweepResult state finish values k previous := by
+      cycles≤5400000*remaining ∧ SweepResult state finish values k previous := by
   induction remaining generalizing state row with
   | zero =>
     have equal : row=n := by omega
@@ -180,7 +180,7 @@ theorem run_sweep {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (previousStored : StoresInt state (workSlot (determinantIndex k.val)) previous)
     (oneStored : StoresInt state (workSlot 282) 1) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles≤22000000*(n-(k.val+1)) ∧ SweepResult state finish values k previous := by
+      cycles≤5400000*(n-(k.val+1)) ∧ SweepResult state finish values k previous := by
   exact run_sweepLoop hn values k previous bounds previousBound positive (n-(k.val+1)) state (k.val+1)
     (by omega) (by omega) (by simpa [hasRows] using pc) dimension kreg rowreg sp
     (by simpa only [sweepPrefix_start] using stored) previousStored oneStored

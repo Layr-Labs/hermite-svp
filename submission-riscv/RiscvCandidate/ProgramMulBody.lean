@@ -16,7 +16,9 @@ theorem run_nonzero_body (state : State) (leftSign rightSign : Bool)
     (rightDisjoint : SlotsDisjoint (state.getReg .x12) (state.getReg .x10))
     (leftStored : Stores state (state.getReg .x11) leftSign leftDigits)
     (rightStored : Stores state (state.getReg .x12) rightSign rightDigits) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1120540 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤
+      coreCycles leftDigits.length rightDigits.length +
+        8 * (leftDigits.length + rightDigits.length) + 27 ∧
       ProductResult state finish (state.getReg .x10) leftSign rightSign leftDigits rightDigits := by
   obtain ⟨prepareRun, prepared⟩ := run_prepare state leftSign rightSign leftDigits rightDigits
     pc leftPositive rightPositive fit destinationSafe leftSafe rightSafe leftDisjoint rightDisjoint
@@ -32,8 +34,7 @@ theorem run_nonzero_body (state : State) (leftSign rightSign : Bool)
       prepared.leftStored prepared.rightStored prepared.sign prepared.length
   refine ⟨finish, 17 + steps, 17 + cycles, prepareRun.thenDo coreRun, ?_,
     ?_, result.pc, result.sp.trans prepared.sp, ?_⟩
-  · have cap := core_product_cycle_bound leftDigits.length rightDigits.length fit
-    omega
+  · omega
   · simpa only [prepared.destination] using result.stored
   · intro address outside
     rw [result.frame address (by rwa [prepared.destination])]
@@ -52,7 +53,9 @@ theorem run_body (state : State) (leftSign rightSign : Bool)
     (rightDisjoint : SlotsDisjoint (state.getReg .x12) (state.getReg .x10))
     (leftStored : Stores state (state.getReg .x11) leftSign leftDigits)
     (rightStored : Stores state (state.getReg .x12) rightSign rightDigits) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1120540 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤
+      coreCycles leftDigits.length rightDigits.length +
+        8 * (leftDigits.length + rightDigits.length) + 27 ∧
       ProductResult state finish (state.getReg .x10) leftSign rightSign leftDigits rightDigits := by
   by_cases zero : leftDigits = [] ∨ rightDigits = []
   · obtain ⟨finish, steps, run, bound, result⟩ := run_zero_body state leftSign rightSign

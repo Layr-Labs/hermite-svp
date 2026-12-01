@@ -52,7 +52,7 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
       (nativeOuter basis hn processed).index<n → OuterStored state basis hn processed →
       ∃ (finish : State) (instructions cycles swaps : Nat),
         Runs Program.image state finish instructions cycles ∧
-        cycles ≤ 240000002 + 49999998 * swaps ∧
+        cycles ≤ 101000002 + 21999998 * swaps ∧
         ProgressTrace n (nativeOuter basis hn processed).state.potential
           (nativeOuter basis hn processed).index
           (nativeOuter basis hn (processed+1)).state.potential
@@ -62,7 +62,7 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles iterations swaps,
       Runs Program.image state finish instructions cycles ∧
-      cycles ≤ 240000002 * iterations + 49999998 * swaps + 1 ∧
+      cycles ≤ 101000002 * iterations + 21999998 * swaps + 1 ∧
       ProgressTrace n (nativeOuter basis hn processed).state.potential
         (nativeOuter basis hn processed).index
         (nativeOuter basis hn 16808).state.potential n iterations swaps ∧

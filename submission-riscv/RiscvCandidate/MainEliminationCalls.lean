@@ -82,20 +82,21 @@ theorem run_mulStage (stage : Stage) (state : State)
     (rightStored : StoresInt state (workSlot rhs) right)
     (hd : dest<288) (hl : lhs<288) (hr : rhs<288)
     (leftApart : lhs≠dest) (rightApart : rhs≠dest)
-    (leftBound : left.natAbs≤2^610) (rightBound : right.natAbs≤2^610)
+    (leftBound : left.natAbs≤2^304) (rightBound : right.natAbs≤2^304)
     
     (sp : state.getReg .x2=BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles≤1120590 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles≤2148 ∧
       StageCallResult stage state finish dest (left*right) [dest] := by
   have args:=setupEnd_arguments stage state k i j kreg ireg jreg
   have prep:=setupEnd_effect stage state notPivot
   have preSp : (setupEnd stage state).getReg .x2=BitVec.ofNat 64 Program.stackTop :=
     (prep.main .x2 (Or.inl rfl)).trans sp
-  obtain ⟨finish,steps,cycles,run,cost,result⟩:=run_workMul (setupEnd stage state) dest lhs rhs left right 610 610
+  obtain ⟨finish,steps,cycles,run,cost,result⟩:=run_workMul (setupEnd stage state) dest lhs rhs left right 304 304
     (by simpa only [kind,ProgramAddSub.entryIndex,ite_true] using setupEnd_pc stage state pc)
     (args.1.trans destEq) (args.2.1.trans leftEq) (args.2.2.1.trans rightEq)
     (setupEnd_stored stage state _ _ leftStored) (setupEnd_stored stage state _ _ rightStored)
      hd hl hr leftApart rightApart leftBound rightBound (by decide) preSp
+  change cycles ≤ 2135 at cost
   refine ⟨finish,(setupInstructions stage).length+steps,(setupInstructions stage).length+cycles,(run_setup stage state pc).thenDo run,?_,
     ⟨result.stored,result.pc.trans (setupEnd_return_mask stage state pc),?_⟩⟩
   · have size : (setupInstructions stage).length≤13 := by cases stage <;> decide

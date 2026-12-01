@@ -22,6 +22,15 @@ structure CallResult (initial finish : State) (leftSign rightSign : Bool)
 stack frame, both zero paths, all nested digit loops, normalization and return.
 The output must be separate from both operands and the active stack frame.
 The two input slots may coincide. -/
+def multiplicationCallBudget (leftCount rightCount : Nat) : Nat :=
+  coreCycles leftCount rightCount + 8 * (leftCount + rightCount) + 64
+
+theorem multiplicationCallBudget_mono {l r lmax rmax : Nat}
+    (left : l ≤ lmax) (right : r ≤ rmax) :
+    multiplicationCallBudget l r ≤ multiplicationCallBudget lmax rmax := by
+  unfold multiplicationCallBudget coreCycles
+  gcongr
+
 theorem run_mul (state : State) (leftSign rightSign : Bool)
     (leftDigits rightDigits : List Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * Program.mulIndex))
@@ -38,7 +47,7 @@ theorem run_mul (state : State) (leftSign rightSign : Bool)
     (stackRight : RegionsDisjoint (frameBase state) 144 (state.getReg .x12) Program.integerBytes)
     (leftStored : Stores state (state.getReg .x11) leftSign leftDigits)
     (rightStored : Stores state (state.getReg .x12) rightSign rightDigits) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1120577 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ multiplicationCallBudget leftDigits.length rightDigits.length ∧
       CallResult state finish leftSign rightSign leftDigits rightDigits := by
   let start := saveEnd state
   have arguments (reg : Reg) (notSp : reg ≠ .x2) : start.getReg reg = state.getReg reg :=
@@ -77,7 +86,7 @@ theorem run_mul (state : State) (leftSign rightSign : Bool)
   refine ⟨returnEnd middle, 18 + bodySteps + 19, 18 + bodyCycles + 19,
     run_framed state middle 707 779 bodySteps bodyCycles
       (Or.inr (Or.inl rfl)) (Or.inr (Or.inl rfl)) pc result.pc stackSafe intact bodyRun,
-    by omega, ?_, intact_return_pc state middle intact, intact_return_sp state middle intact,
+    by unfold multiplicationCallBudget; omega, ?_, intact_return_pc state middle intact, intact_return_sp state middle intact,
     intact_return_saved state middle intact, ?_⟩
   · obtain ⟨outSign, outDigits, canonical, value, length⟩ := result.stored
     refine ⟨outSign, outDigits, ?_, value, length⟩

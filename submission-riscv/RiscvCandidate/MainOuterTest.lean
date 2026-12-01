@@ -41,7 +41,7 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
     (running : (nativeOuter basis hn processed).index<n)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles≤240000000 ∧ OuterTestResult finish basis hn processed running := by
+      cycles≤101000000 ∧ OuterTestResult finish basis hn processed running := by
   let position := nativeOuter basis hn processed
   let k : Fin n := currentRow position running
   have kpos : 0<k.val := position.index_pos

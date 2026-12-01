@@ -38,7 +38,7 @@ theorem run_reduceCoordinate (coefficients : Bool) (state : State)
     (qBound : quotient.natAbs ≤ 2^4895) (sourceBound : source.natAbs ≤ 2^610)
     (targetBound : target.natAbs ≤ 2^5506) (productBound : (quotient*source).natAbs ≤ 2^5506)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1130000 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 66000 ∧
       ReduceCoordinateResult state finish coefficients k i (target-quotient*source) := by
   have sourceIndex := reduceRowWork_lt coefficients j i hj hi
   have targetIndex := reduceRowWork_lt coefficients k i hk hi
@@ -82,6 +82,7 @@ theorem run_reduceCoordinate (coefficients : Bool) (state : State)
     subFields.2.2.2.1.trans (reduceRowSlot_work coefficients k i)
   have subRight : subStart.getReg .x12 = workSlot 259 :=
     subFields.2.2.2.2.1.trans (temporarySlot_work 3)
+  change mulCycles ≤ 56150 at mulCost
   have target1 := mulEffect.frame (reduceRowWork coefficients k i) (by omega) (by simp; omega) target0
   obtain ⟨subEnd,subSteps,subRun,subCost,subResult⟩ :=
     run_workAddSub subStart 260 (reduceRowWork coefficients k i) 259 target (quotient*source) true

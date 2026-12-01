@@ -99,7 +99,7 @@ theorem run_workMul (state : State) (dest leftIndex rightIndex : Nat)
     (leftBound : left.natAbs ≤ 2^leftBits) (rightBound : right.natAbs ≤ 2^rightBits)
     (capacity : leftBits/32+1 + (rightBits/32+1) ≤ 256)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1120577 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ ProgramMul.multiplicationCallBudget (leftBits/32+1) (rightBits/32+1) ∧
       WorkCallResult state finish dest (left*right) := by
   obtain ⟨finish,steps,cycles,run,cost,result⟩ := run_mul_int state left right leftBits rightBits pc
     (by rwa [lhs]) (by rwa [rhs])

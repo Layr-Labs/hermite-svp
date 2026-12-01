@@ -27,7 +27,7 @@ theorem run_suffix {n : Nat} (basis : Hex.Matrix Int n n) (nle : n ≤ 8)
       state.getReg .x2 = BitVec.ofNat 64 Program.stackTop →
       EliminationStored state basis k → ProgramConstants state →
       ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-        cycles ≤ 155000000*remaining ∧
+        cycles ≤ 38000000*remaining ∧
         finish.pc = BitVec.ofNat 64 (4096+4*172) ∧
         finish.getReg .x18 = BitVec.ofNat 64 n ∧ finish.getReg .x19 = 1#64 ∧
         finish.getReg .x23 = BitVec.ofNat 64 16808 ∧

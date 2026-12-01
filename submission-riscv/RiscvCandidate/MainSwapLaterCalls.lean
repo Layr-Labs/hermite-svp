@@ -37,7 +37,7 @@ theorem run_mulCall (block : Block) (state : State) (n k i : Nat)
     (rightStored : StoresInt state (workSlot (rightIndex block)) right)
     (leftBound : left.natAbs≤2^leftBits) (rightBound : right.natAbs≤2^rightBits)
     (capacity : leftBits/32+1+(rightBits/32+1)≤256) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤1120584 ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ ProgramMul.multiplicationCallBudget (leftBits/32+1) (rightBits/32+1) + 7 ∧
       CallResult state finish block k i (left*right) := by
   have target : callTarget block=707 ∧ ¬IsCopy block ∧ (instructions block).length≤7 := by
     rcases multiply with rfl|rfl|rfl|rfl <;> simp [callTarget,IsCopy,instructions]

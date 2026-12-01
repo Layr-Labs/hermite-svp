@@ -57,7 +57,7 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     (ha : a.natAbs≤2^304) (hb : b.natAbs≤2^304)
     (hc : c.natAbs≤2^304) (hd : d.natAbs≤2^304)
     (hp : previous.natAbs≤2^304) (positive : 0<previous) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles≤3000000 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles≤765000 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*157) ∧
       StoresInt finish (workSlot (gramIndex i j)) ((a*b-c*d)/previous) ∧
       WorkEffect state finish [256,257,258,259,280,281,gramIndex i j] := by
@@ -70,7 +70,7 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     256 (gramIndex k k) (gramIndex i j) a b rfl (by decide) pc kreg ireg jreg
     (temporarySlot_work 0) (gramSlot_index k k) (gramSlot_index i j) aStored bStored
     (by decide) (by omega) (by omega) (by omega) (by omega)
-    (widen (by decide : 304≤610) ha) (widen (by decide : 304≤610) hb) sp
+    ha hb sp
   obtain ⟨s1,t1,c1,run1,cost1,result1⟩:=run_mulStage .productCross s0 k i j
     257 (gramIndex i k) (gramIndex k j) c d rfl (by decide) result0.pc
     (reg_after result0.effect .x19 (by simp [MainRegister]) _ kreg)
@@ -80,7 +80,7 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     (result0.effect.frame _ (by omega) (by simp;omega) cStored)
     (result0.effect.frame _ (by omega) (by simp;omega) dStored)
     (by decide) (by omega) (by omega) (by omega) (by omega)
-    (widen (by decide : 304≤610) hc) (widen (by decide : 304≤610) hd)
+    hc hd
     (reg_after result0.effect .x2 (by simp [MainRegister]) _ sp)
   have effect01:=result0.effect.trans result1.effect
   obtain ⟨s2,t2,run2,cost2,result2⟩:=run_subStage .subtract s1 k i j

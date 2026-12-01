@@ -53,7 +53,7 @@ theorem run_mulCall (block : CallBlock) (state : State) (k : Nat) (left right : 
     (rhs : StoresInt state (workSlot (rightIndex block k)) right)
     (leftBound : left.natAbs ≤ 2^leftBits) (rightBound : right.natAbs ≤ 2^rightBits)
     (capacity : leftBits/32+1 + (rightBits/32+1) ≤ 256) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1120589 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ ProgramMul.multiplicationCallBudget (leftBits/32+1) (rightBits/32+1) + 12 ∧
       CallResult state finish block k (left*right) := by
   have properties := mul_properties block mul k bound
   have indices := call_indices block k bound

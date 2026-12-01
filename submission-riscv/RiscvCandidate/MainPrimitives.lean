@@ -136,7 +136,7 @@ theorem run_mul_int (state : State) (left right : Int) (leftBits rightBits : Nat
     (leftStack : RegionsDisjoint (state.getReg .x11) 4096 (frameBase state) 144)
     (rightStack : RegionsDisjoint (state.getReg .x12) 4096 (frameBase state) 144)
     (destStack : RegionsDisjoint (state.getReg .x10) 4096 (frameBase state) 144) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤1120577 ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ ProgramMul.multiplicationCallBudget (leftBits/32+1) (rightBits/32+1) ∧
       IntegerCallResult state finish (left*right) := by
   obtain ⟨ls,ld,lsStored,lsEq⟩:=leftStored
   obtain ⟨rs,rd,rsStored,rsEq⟩:=rightStored
@@ -144,7 +144,8 @@ theorem run_mul_int (state : State) (left right : Int) (leftBits rightBits : Nat
   have rlen:=LimbCapacity.stored_length_le state _ rs rd rightBits rsStored (by rwa [rsEq])
   obtain ⟨finish,steps,cycles,run,bound,result⟩:=ProgramMul.run_mul state ls rs ld rd pc (by change ld.length+rd.length≤256;omega)
     destSafe leftSafe rightSafe leftApart rightApart stackSafe destStack.symm leftStack.symm rightStack.symm lsStored rsStored
-  refine ⟨finish,steps,cycles,run,bound,⟨?_,result.pc,result.sp,result.saved,result.frame⟩⟩
+  refine ⟨finish,steps,cycles,run,bound.trans
+    (ProgramMul.multiplicationCallBudget_mono llen rlen),⟨?_,result.pc,result.sp,result.saved,result.frame⟩⟩
   obtain ⟨sign,digits,stored,equal,_⟩:=result.stored
   refine ⟨sign,digits,stored,?_⟩
   rwa [lsEq,rsEq] at equal

@@ -58,7 +58,7 @@ theorem reduceRowProgress_step (coefficients : Bool) (start current : State)
     (targetBound : ∀ col, col < limit → (target col).natAbs ≤ 2^5506)
     (productBound : ∀ col, col < limit → (quotient*source col).natAbs ≤ 2^5506)
     (sp : start.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image current finish steps cycles ∧ cycles ≤ 1130002 ∧
+    ∃ finish steps cycles, Runs Program.image current finish steps cycles ∧ cycles ≤ 66002 ∧
       ReduceRowProgress start finish coefficients k j limit (count+1) quotient source target := by
   have currentPc : current.pc = BitVec.ofNat 64 (4096+4*reduceRowIndex coefficients .multiply) := by
     simpa only [before,ite_true] using progress.pc
@@ -141,7 +141,7 @@ theorem run_reduceRowPrefix (coefficients : Bool) (state : State) (k j limit cou
     (targetBound : ∀ col, col < limit → (target col).natAbs ≤ 2^5506)
     (productBound : ∀ col, col < limit → (quotient*source col).natAbs ≤ 2^5506)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1130002*count ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 66002*count ∧
       ReduceRowProgress state finish coefficients k j limit count quotient source target := by
   induction count with
   | zero =>

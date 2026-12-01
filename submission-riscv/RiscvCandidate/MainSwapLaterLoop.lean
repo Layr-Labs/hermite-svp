@@ -42,7 +42,7 @@ theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int)
     (BBound : B.natAbs≤2^610) (denBound : den.natAbs≤2^304) (positive : 0<den)
     (aBound : ∀ i, i < n → k < i → (a i).natAbs≤2^610)
     (bBound : ∀ i, i < n → k < i → (b i).natAbs≤2^610) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤7796104*count ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤3336916*count ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if k+1+count<n then 419 else 485)) ∧
       MainSwapRows.Control finish n k (k+1+count) ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧
@@ -100,7 +100,7 @@ theorem run_loop (state : State) (n k j : Nat) (previous next B den : Int) (a b 
     (aBound : ∀ i, i < n → k < i → (a i).natAbs≤2^610)
     (bBound : ∀ i, i < n → k < i → (b i).natAbs≤2^610) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles≤2+7796104*(n-(k+1)) ∧
+      cycles≤2+3336916*(n-(k+1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧
       MainSwapRows.Control finish n k n ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧
