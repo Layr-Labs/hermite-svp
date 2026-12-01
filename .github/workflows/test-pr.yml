@@ -1,0 +1,81 @@
+name: Test PR
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: blacksmith-16vcpu-ubuntu-2404
+    outputs:
+      benchmark: ${{ steps.scope.outputs.benchmark }}
+    steps:
+      - name: Checkout exact candidate commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Fetch the base and head histories while checkout holds its read-only token.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Determine whether Yukon already owns this run
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+
+          def needs_benchmark(event, same_repository, branch, paths):
+              delegated = (
+                  event == "pull_request"
+                  and same_repository
+                  and branch.startswith("submissions/")
+                  and bool(paths)
+                  and all(path.startswith(b"submission/") for path in paths)
+              )
+              return not delegated
+
+          paths = []
+          if os.environ["EVENT_NAME"] == "pull_request":
+              base, head = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
+              if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base, head)):
+                  raise SystemExit("Expected exact base and head commit hashes.")
+              subprocess.run(["git", "cat-file", "-e", base + "^{commit}"], check=True)
+              subprocess.run(["git", "cat-file", "-e", head + "^{commit}"], check=True)
+              changed = subprocess.check_output([
+                  "git", "diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+                  "--name-only", "-z", base, head, "--",
+              ])
+              paths = [path for path in changed.split(b"\0") if path]
+          run = needs_benchmark(
+              os.environ["EVENT_NAME"],
+              os.environ["HEAD_REPOSITORY"].casefold() == os.environ["REPOSITORY"].casefold(),
+              os.environ["HEAD_REF"], paths,
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write("benchmark=" + str(run).lower() + "\n")
+          print("Full benchmark required." if run else "Submission-only branch: Yukon dispatches verification.")
+          PY
+
+  benchmark:
+    needs: changes
+    if: needs.changes.outputs.benchmark == 'true'
+    # Exercise the same setup, isolated verification, and score upload as Yukon.
+    uses: ./.github/workflows/benchmark.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}

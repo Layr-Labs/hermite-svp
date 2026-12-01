@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "name": "hermite-svp",
+  "description": "Prove a uniform deterministic Hermite-SVP algorithm's worst-case asymptotic runtime bound in the fixed three-tape machine model. Score is the certified rational exponential coefficient; lower is better.",
+  "category": "lean",
+  "mode": "scalar",
+  "direction": "-",
+  "editablePaths": ["submission"],
+  "setupCommand": ["bash", ".yukon/setup.sh"],
+  "benchmarkCommand": ["bash", ".yukon/run.sh"],
+  "scorePath": ".yukon/score.json",
+  "maxSubmissionBytes": 33554432,
+  "runner": {
+    "provider": "github-actions",
+    "workflow": "benchmark.yml",
+    "scoreArtifactName": "hermite-svp-score",
+    "maxConcurrentWorkflows": 1
+  }
+}

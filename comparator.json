@@ -1,0 +1,10 @@
+{
+  "challenge_module": "Challenge",
+  "solution_module": "Main",
+  "theorem_names": [
+    "HermiteSVP.Challenge.certificate",
+    "HermiteSVP.Challenge.program_matches_artifact"
+  ],
+  "definition_names": ["HermiteSVP.Challenge.program"],
+  "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"]
+}

@@ -1,0 +1,11 @@
+.lake/
+.yukon/generated/
+.yukon/work/
+.yukon/tools/
+.yukon/image.json
+.yukon/score.json
+.yukon/accepted.json
+.yukon/artifact/
+__pycache__/
+*.pyc
+.DS_Store
