@@ -41,7 +41,7 @@ theorem ColumnRegisters.sweep {a b : State} (registers : ColumnRegisters a b) : 
   fun reg h _ n21 n24 => registers reg h n21 n24
 
 def PrefixBounds {n : Nat} (initial : LLLState n n) (k : Fin n) : Prop :=
-  ∀ visited : List (Fin k.val), visited.length ≤ 7 → ∀ j : Fin k.val,
+  ∀ visited : List (Fin k.val), visited.length < k.val → ∀ j : Fin k.val,
     ColumnBounds (visited.foldl (reduceColumn k) initial)
       ⟨j.val,Nat.lt_trans j.isLt k.isLt⟩ k
 
@@ -65,7 +65,7 @@ private theorem counter_zero (index : Nat) (inside : index < 8) :
 theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
     (nle : n ≤ 8) (bounds : PrefixBounds initial k)
     (count : Nat) (state : State) (visited : List (Fin k.val))
-    (positive : 0 < count) (inside : count ≤ k.val) (budget : visited.length+count ≤ 7)
+    (positive : 0 < count) (inside : count ≤ k.val) (budget : visited.length+count ≤ k.val)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*176))
     (rn : state.getReg .x18 = BitVec.ofNat 64 n)
     (rk : state.getReg .x19 = BitVec.ofNat 64 k.val)
@@ -74,7 +74,7 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 681003*count ∧
+      cycles ≤ reductionColumnCycleBudget k.val * count ∧
       ReduceSweepResult state finish
         (reductionFold k count inside (visited.foldl (reduceColumn k) initial)) k := by
   induction count generalizing state visited with
@@ -104,7 +104,7 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
       (columnResult.memory.widen (by omega)).trans (ColumnMemory.of_memory k.val 7 tailFields.2.2.2)
     by_cases empty : count = 0
     · subst count
-      refine ⟨tailEnd,columnSteps+1,columnCycles+1,?_,by omega,?_,?_,?_,tailRegs,tailMemory⟩
+      refine ⟨tailEnd,columnSteps+1,columnCycles+1,?_,by simp [reductionColumnCycleBudget]; omega,?_,?_,?_,tailRegs,tailMemory⟩
       · simpa only [tailEnd,decide_true,ite_true] using columnRun.thenDo tailRun
       · simpa only [tailEnd,decide_true,ite_true] using tailFields.1
       · rw [reductionFold_succ]
@@ -125,7 +125,7 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
           ((tailRegs .x19 (by simp [MainRegister]) (by decide) (by decide) (by decide)).trans rk)
           tailFields.2.1 nextStored nextOne
           ((tailRegs .x2 (by simp [MainRegister]) (by decide) (by decide) (by decide)).trans sp)
-      refine ⟨finish,columnSteps+3+restSteps,columnCycles+3+restCycles,?_,by omega,
+      refine ⟨finish,columnSteps+3+restSteps,columnCycles+3+restCycles,?_,by rw [Nat.mul_succ]; unfold reductionColumnCycleBudget at *; omega,
         restResult.pc,?_,restResult.counter,tailRegs.trans restResult.registers,
         tailMemory.trans restResult.memory⟩
       · have runTail : Runs Program.image columnEnd tailEnd 3 3 := by
@@ -140,7 +140,7 @@ theorem native_prefixBounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (independent : basis.independent) (fuel : Nat) (k : Fin n)
     (index : k.val = (nativeOuter basis hn fuel).index) : PrefixBounds (nativeOuter basis hn fuel).state k := by
   intro visited length j
-  obtain ⟨ds,active,earlier⟩ := native_reduction_prefix_bounds hn nle basis fits independent fuel k visited length
+  obtain ⟨ds,active,earlier⟩ := native_reduction_prefix_bounds hn nle basis fits independent fuel k visited (by have := k.isLt; omega)
   have pivot := native_reduction_scaled_bounds hn nle basis fits independent fuel k index visited length j
   exact ⟨active,pivot.1,pivot.2.1,earlier ⟨j.val,Nat.lt_trans j.isLt k.isLt⟩ j.isLt,(ds _).1,pivot.2.2⟩
 
@@ -156,12 +156,12 @@ theorem run_sizeReduce {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (before : NativeStored state (nativeOuter basis hn fuel).state)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 681003 * k.val ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionColumnCycleBudget k.val * k.val ∧
       ReduceSweepResult state finish ((nativeOuter basis hn fuel).state.sizeReduce k.val) k := by
   obtain ⟨finish,steps,cycles,run,cost,result⟩ :=
     run_reduceRemaining (nativeOuter basis hn fuel).state k nle
       (native_prefixBounds hn nle basis fits independent fuel k index)
-      k.val state [] kpos (by omega) (by simp; have := k.isLt; omega)
+      k.val state [] kpos (by omega) (by simp)
       pc rn rk rj before oneStored sp
   exact ⟨finish,steps,cycles,run,cost,
     by simpa only [List.foldl_nil,reductionFold_all] using result⟩

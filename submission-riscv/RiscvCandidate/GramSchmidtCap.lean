@@ -180,18 +180,25 @@ theorem nativeOuter_smallNorms {n : Nat} (basis : Hex.Matrix Int n n)
   exact (nativeLoop_smallNorms position good (2 ^ 35) (2 ^ 38) large gso row fuel).2
 
 
-theorem nativeOuter_smallGramDet {n : Nat} (basis : Hex.Matrix Int n n)
+theorem nativeOuter_gramDet_bound {n : Nat} (basis : Hex.Matrix Int n n)
     (hn : 0 < n) (nle : n ≤ 8)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent) (fuel : Nat) (j : Fin (n + 1)) :
-    (nativeOuter basis hn fuel).state.d.get j ≤ 2 ^ 280 := by
+    (nativeOuter basis hn fuel).state.d.get j ≤ 2 ^ (35 * j.val) := by
   let position : NativePosition n n := ⟨LLLState.ofBasis basis, 1, by omega, hn⟩
   have good : position.Good := ⟨HexLLLTheory.LLLState.ofBasis_valid basis, independent⟩
   have initial : position.state.d.get j ≤ 2 ^ (35 * j.val) := by
     change (LLLState.ofBasis basis).d.get j ≤ _
     rw [(HexLLLTheory.LLLState.ofBasis_valid basis).d_eq]
     exact native_gramDet_hadamard nle basis fits independent j.val (by have := j.isLt; omega)
-  exact (nativeLoop_d_le position good fuel j).trans
-    (initial.trans (Nat.pow_le_pow_right (by decide) (by have := j.isLt; omega)))
+  exact (nativeLoop_d_le position good fuel j).trans initial
+
+theorem nativeOuter_smallGramDet {n : Nat} (basis : Hex.Matrix Int n n)
+    (hn : 0 < n) (nle : n ≤ 8)
+    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
+    (independent : basis.independent) (fuel : Nat) (j : Fin (n + 1)) :
+    (nativeOuter basis hn fuel).state.d.get j ≤ 2 ^ 280 :=
+  (nativeOuter_gramDet_bound basis hn nle fits independent fuel j).trans
+    (Nat.pow_le_pow_right (by decide) (by have := j.isLt; omega))
 
 end HermiteSVP.RiscvCandidate

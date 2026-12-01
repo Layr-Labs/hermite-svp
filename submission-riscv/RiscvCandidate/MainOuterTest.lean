@@ -65,7 +65,7 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
     (running : (nativeOuter basis hn processed).index<n)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles ≤ 681003 * (nativeOuter basis hn processed).index + 16129 ∧ OuterTestResult finish basis hn processed running := by
+      cycles ≤ reductionColumnCycleBudget (nativeOuter basis hn processed).index * (nativeOuter basis hn processed).index + 16129 ∧ OuterTestResult finish basis hn processed running := by
   let position := nativeOuter basis hn processed
   let k : Fin n := currentRow position running
   have kpos : 0<k.val := position.index_pos
@@ -115,7 +115,7 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
     rw [temporarySlot_work] at atInitial ⊢
     apply testEffect.frame _ (by have := index.isLt; omega) _ atInitial
     simp; omega
-  change reduceCycles ≤ 681003 * (nativeOuter basis hn processed).index at reduceCost
+  change reduceCycles ≤ reductionColumnCycleBudget (nativeOuter basis hn processed).index * (nativeOuter basis hn processed).index at reduceCost
   exact ⟨finish,4+reduceSteps+testSteps,4+reduceCycles+testCycles,
     (guard.1.thenDo reduceRun).thenDo testRun,by omega,testPC,
     testDimension.trans reducedDimension,testControl,testFuel.trans reducedFuel,

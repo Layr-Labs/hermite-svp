@@ -1,4 +1,4 @@
-import RiscvCandidate.LLLLoopBound
+import RiscvCandidate.ReductionCycles
 
 /-! Summing the cycle allowances of advances at the successive outer indices. -/
 namespace HermiteSVP.RiscvCandidate
@@ -8,15 +8,15 @@ up to the specified index. -/
 def advancePrefixCost : Nat → Nat
   | 0 => 0
   | 1 => 0
-  | k + 2 => advancePrefixCost (k + 1) + (681003 * (k + 1) + 16131)
+  | k + 2 => advancePrefixCost (k + 1) + (reductionColumnCycleBudget (k + 1) * (k + 1) + 16131)
 
 theorem advancePrefixCost_succ (k : Nat) (positive : 0 < k) :
-    advancePrefixCost (k + 1) = advancePrefixCost k + (681003 * k + 16131) := by
+    advancePrefixCost (k + 1) = advancePrefixCost k + (reductionColumnCycleBudget k * k + 16131) := by
   cases k with
   | zero => omega
   | succ k => rfl
 
-theorem advancePrefixCost_le {n : Nat} (dim : n ≤ 8) : advancePrefixCost n ≤ 19181001 := by
+theorem advancePrefixCost_le {n : Nat} (dim : n ≤ 8) : advancePrefixCost n ≤ 12173941 := by
   interval_cases n <;> decide
 
 end HermiteSVP.RiscvCandidate

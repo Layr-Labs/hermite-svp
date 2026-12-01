@@ -200,78 +200,121 @@ private theorem reductionDivisor_foldl {n m : Nat} (k : Fin n)
     exact congrArg (fun d => d.get ⟨col.val + 1, Nat.succ_lt_succ col.isLt⟩)
       (sizeReduceColumn_d_eq s ⟨pivot.val, Nat.lt_trans pivot.isLt k.isLt⟩ k pivot.isLt)
 
+def reductionInitialBits (k : Nat) : Nat := (38 + 35 * (k - 1) + 1) / 2
+def reductionPrefixBits (k : Nat) : Nat := reductionInitialBits k + 2 * (k - 1)
+def reductionCoefficientBits (k : Nat) : Nat := 35 * k + reductionPrefixBits k
+
 private theorem initial_scaled_bound {n m : Nat} (s : LLLState n m) (k : Fin n)
     (valid : s.Valid) (independent : s.b.independent)
-    (determinants : ∀ i, s.d.get i ≤ 2 ^ 280) (normBound : (s.b.row k).normSq ≤ 2 ^ 38) :
-    RowScaledBound s k (2 ^ 159) := by
+    (determinants : ∀ i : Fin n, i.val < k.val →
+      s.d.get ⟨i.val, Nat.lt_succ_of_lt i.isLt⟩ ≤ 2 ^ (35 * (k.val - 1)))
+    (normBound : (s.b.row k).normSq ≤ 2 ^ 38) :
+    RowScaledBound s k (2 ^ reductionInitialBits k.val) := by
   intro j hj
-  have lower := (gsoNorm_bounds s valid independent (2 ^ 280) determinants j).1
-  have Dpositive : (0 : Rat) < ((2 ^ 280 : Nat) : Rat) := by positivity
-  have unit : (1 : Rat) ≤ ((2 ^ 280 : Nat) : Rat) * gsoNorm s.b j := by
+  let d : Nat := 2 ^ (35 * (k.val - 1))
+  let lo : Fin (n + 1) := ⟨j.val, Nat.lt_succ_of_lt j.isLt⟩
+  let hi : Fin (n + 1) := ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
+  have Dpositive : (0 : Rat) < (d : Rat) := by dsimp [d]; positivity
+  have lower : (1 : Rat) / d ≤ gsoNorm s.b j := by
+    rw [gsoNorm_stored_ratio s valid independent j]
+    have denomPos : (0 : Rat) < s.d.get lo := by
+      exact_mod_cast stored_gram_positive s valid independent lo
+    apply (div_le_div_iff₀ Dpositive denomPos).mpr
+    have loBound : (s.d.get lo : Rat) ≤ d := by exact_mod_cast determinants j hj
+    have hiBound : (1 : Rat) ≤ s.d.get hi := by exact_mod_cast stored_gram_positive s valid independent hi
+    calc
+      1 * (s.d.get lo : Rat) = s.d.get lo := one_mul _
+      _ ≤ d := loBound
+      _ ≤ (s.d.get hi : Rat) * d := by
+        simpa only [one_mul] using mul_le_mul_of_nonneg_right hiBound Dpositive.le
+  have unit : (1 : Rat) ≤ (d : Rat) * gsoNorm s.b j := by
     have h := (div_le_iff₀ Dpositive).mp lower
     simpa only [mul_comm] using h
   have rowBound : (((s.b.row k).normSq : Int) : Rat) ≤ 2 ^ 38 := by exact_mod_cast normBound
   have term := (gso_term_le_row_norm s.b k j).trans rowBound
-  have square : gsoCoeff s.b k j ^ 2 ≤ ((2 ^ 280 : Nat) : Rat) * (2 ^ 38 : Rat) := by
+  have square : gsoCoeff s.b k j ^ 2 ≤ (d : Rat) * (2 ^ 38 : Rat) := by
     calc
-      _ ≤ gsoCoeff s.b k j ^ 2 * (((2 ^ 280 : Nat) : Rat) * gsoNorm s.b j) := by
+      _ ≤ gsoCoeff s.b k j ^ 2 * ((d : Rat) * gsoNorm s.b j) := by
         nth_rw 1 [← mul_one (gsoCoeff s.b k j ^ 2)]
         exact mul_le_mul_of_nonneg_left unit (sq_nonneg _)
-      _ = ((2 ^ 280 : Nat) : Rat) * (gsoCoeff s.b k j ^ 2 * gsoNorm s.b j) := by ring
+      _ = (d : Rat) * (gsoCoeff s.b k j ^ 2 * gsoNorm s.b j) := by ring
       _ ≤ _ := mul_le_mul_of_nonneg_left term Dpositive.le
-  have square' : gsoCoeff s.b k j ^ 2 ≤ (2 ^ 159 : Rat) ^ 2 := by
+  have square' : gsoCoeff s.b k j ^ 2 ≤ (2 ^ reductionInitialBits k.val : Rat) ^ 2 := by
     refine square.trans ?_
+    dsimp [d]
     push_cast
     rw [← pow_add, ← pow_mul]
+    apply pow_le_pow_right₀ (by norm_num)
+    unfold reductionInitialBits
+    omega
   have absCoeff := abs_le_of_sq_le_sq square' (by positivity)
   have eq := HexLLLTheory.lllState_ν_eq_coeffs s valid k.val j.val k.isLt j.isLt hj
   change (((s.ν.getRow k).get j : Int) : Rat) = (reductionDivisor s j : Rat) * gsoCoeff s.b k j at eq
   have dnonneg : (0 : Rat) ≤ reductionDivisor s j := by positivity
-  have bound : |(((s.ν.getRow k).get j : Int) : Rat)| ≤ (reductionDivisor s j : Rat) * 2 ^ 159 := by
+  have bound : |(((s.ν.getRow k).get j : Int) : Rat)| ≤ (reductionDivisor s j : Rat) * 2 ^ reductionInitialBits k.val := by
     rw [eq, abs_mul, abs_of_nonneg dnonneg]
     exact mul_le_mul_of_nonneg_left absCoeff dnonneg
-  have intBound : |(s.ν.getRow k).get j| ≤ (reductionDivisor s j : Int) * 2 ^ 159 := by
+  have intBound : |(s.ν.getRow k).get j| ≤ (reductionDivisor s j : Int) * 2 ^ reductionInitialBits k.val := by
     exact_mod_cast bound
   exact_mod_cast (by simpa only [Int.natCast_natAbs] using intBound :
-    ((s.ν.getRow k).get j).natAbs ≤ (reductionDivisor s j : Int) * 2 ^ 159)
+    ((s.ν.getRow k).get j).natAbs ≤ (reductionDivisor s j : Int) * 2 ^ reductionInitialBits k.val)
 
 theorem native_reduction_scaled_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent) (fuel : Nat) (k : Fin n)
     (index : k.val = (nativeOuter basis hn fuel).index)
-    (visited : List (Fin k.val)) (length : visited.length ≤ 7) (j : Fin k.val) :
+    (visited : List (Fin k.val)) (length : visited.length < k.val) (j : Fin k.val) :
     let state := visited.foldl (reduceColumn k) (nativeOuter basis hn fuel).state
     let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
-    ((state.ν.getRow k).get col).natAbs ≤ 2 ^ 453 ∧
+    ((state.ν.getRow k).get col).natAbs ≤ 2 ^ reductionCoefficientBits k.val ∧
       (columnQuotient state col k).natAbs ≤ 2 ^ 174 ∧
-      reductionDivisor state col ≤ 2 ^ 280 := by
+      reductionDivisor state col ≤ 2 ^ (35 * k.val) := by
   let outer := nativeOuter basis hn fuel
   let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
   have good := nativeOuter_good basis hn independent fuel
-  have determinants := nativeOuter_smallGramDet basis hn nle fits independent fuel
+  have determinants := nativeOuter_gramDet_bound basis hn nle fits independent fuel
   have norms := nativeOuter_smallNorms basis hn nle fits independent fuel
   have pre := nativeOuter_prefixReduced basis hn independent fuel
   rw [← index] at pre
   have earlier := earlierRowsScaled_of_prefix outer.state k good.1 pre
-  have active := initial_scaled_bound outer.state k good.1 good.2 determinants (norms k)
-  have bound := scaled_columns k visited outer.state (2 ^ 159) (by positivity)
+  have active := initial_scaled_bound outer.state k good.1 good.2
+    (fun i hi => (determinants ⟨i.val, Nat.lt_succ_of_lt i.isLt⟩).trans
+      (Nat.pow_le_pow_right (by decide) (by change 35 * i.val ≤ 35 * (k.val - 1); omega))) (norms k)
+  have bound := scaled_columns k visited outer.state (2 ^ reductionInitialBits k.val) (by positivity)
     (fun l => stored_gram_positive _ good.1 good.2 ⟨l.val + 1, Nat.succ_lt_succ l.isLt⟩)
     active earlier col j.isLt
   let state := visited.foldl (reduceColumn k) outer.state
-  have cap : 2 ^ 159 * (4 : Nat) ^ visited.length ≤ 2 ^ 173 := by
-    apply (Nat.mul_le_mul_left (2 ^ 159) (Nat.pow_le_pow_right (by decide) length)).trans
-    decide
+  have cap : 2 ^ reductionInitialBits k.val * (4 : Nat) ^ visited.length ≤
+      2 ^ reductionPrefixBits k.val := by
+    rw [show (4 : Nat) = 2 ^ 2 by decide, ← pow_mul, ← pow_add]
+    apply Nat.pow_le_pow_right (by decide)
+    unfold reductionPrefixBits
+    omega
   have normalized := bound.trans (Nat.mul_le_mul_left (reductionDivisor state col) cap)
-  have dBound : reductionDivisor state col ≤ 2 ^ 280 := by
+  have dBound : reductionDivisor state col ≤ 2 ^ (35 * k.val) := by
     rw [reductionDivisor_foldl k visited outer.state col]
-    exact determinants _
+    exact (determinants ⟨j.val + 1, Nat.succ_lt_succ col.isLt⟩).trans
+      (Nat.pow_le_pow_right (by decide) (by
+        change 35 * (j.val + 1) ≤ 35 * k.val
+        have := j.isLt
+        omega))
   have dPositive : 0 < reductionDivisor state col := by
     rw [reductionDivisor_foldl k visited outer.state col]
     exact stored_gram_positive _ good.1 good.2 _
   have qBound := nearestQuotient_scaled_bound ((state.ν.getRow k).get col)
-    (reductionDivisor state col) (2 ^ 173) dPositive normalized
-  refine ⟨normalized.trans ((Nat.mul_le_mul_right _ dBound).trans (by decide)), ?_, dBound⟩
-  exact qBound.trans (by decide)
+    (reductionDivisor state col) (2 ^ reductionPrefixBits k.val) dPositive normalized
+  refine ⟨normalized.trans ((Nat.mul_le_mul_right _ dBound).trans_eq (by rw [reductionCoefficientBits, pow_add])),
+    qBound.trans ?_, dBound⟩
+  have exponent : reductionPrefixBits k.val + 1 ≤ 174 := by
+    unfold reductionPrefixBits reductionInitialBits
+    have := k.isLt
+    omega
+  calc
+    _ ≤ 2 ^ (reductionPrefixBits k.val) + 2 ^ (reductionPrefixBits k.val) := by
+      have : 0 < (2 : Nat) ^ reductionPrefixBits k.val := by positivity
+      omega
+    _ = 2 ^ (reductionPrefixBits k.val + 1) := by rw [pow_succ]; omega
+    _ ≤ _ := Nat.pow_le_pow_right (by decide) exponent
 
 end HermiteSVP.RiscvCandidate

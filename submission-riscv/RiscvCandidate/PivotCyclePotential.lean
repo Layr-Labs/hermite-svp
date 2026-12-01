@@ -71,11 +71,11 @@ private theorem pivotFuel_initial {k d : Nat} (positive : 0 < k) (small : k ≤ 
 open Hex Hex.Internal
 
 def swapAllowanceAt (k : Nat) : Nat :=
-  681003 * k + 16129 + (661698 + 1603428 * (7 - k)) +
+  reductionColumnCycleBudget k * k + 16129 + (661698 + 1603428 * (7 - k)) +
     (advancePrefixCost k - advancePrefixCost (max (k - 1) 1))
 
 theorem swap_cost_with_prefix {n k : Nat} (positive : 0 < k) (inside : k < n) (dim : n ≤ 8) :
-    681003 * k + 16129 + (661698 + 1603428 * (n - (k + 1))) + advancePrefixCost k ≤
+    reductionColumnCycleBudget k * k + 16129 + (661698 + 1603428 * (n - (k + 1))) + advancePrefixCost k ≤
       swapAllowanceAt k + advancePrefixCost (max (k - 1) 1) := by
   have small : k ≤ 7 := by omega
   have prefixOrder : advancePrefixCost (max (k - 1) 1) ≤ advancePrefixCost k := by
@@ -128,7 +128,7 @@ theorem pivotPotential_swap {n m : Nat} (a b : LLLState n m) (k : Nat)
 
 theorem pivotPotential_initial {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 30890135870 := by
+    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 24259801830 := by
   have stored (i : Fin 7) :
       pivotCharge (LLLState.ofBasis basis) i ≤ swapAllowanceAt (i.val + 1) * (110 * (i.val + 1)) := by
     unfold pivotCharge
