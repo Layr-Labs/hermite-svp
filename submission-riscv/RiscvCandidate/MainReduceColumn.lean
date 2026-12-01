@@ -11,6 +11,7 @@ set_option maxHeartbeats 2000000
 structure ColumnBounds {n : Nat} (s : LLLState n n) (j k : Fin n) : Prop where
   target : ActiveRowBound s k (2^4894)
   pivot : ((s.ν.getRow k).get j).natAbs ≤ 2^624
+  quotient : (columnQuotient s j k).natAbs ≤ 2^321
   source : ActiveRowBound s j (2^610)
   positive : 0 < s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
   determinant : s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩ ≤ 2^304
@@ -37,16 +38,14 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     (doubleStored : StoresInt state (workSlot 256) (2*(s.ν.getRow k).get j))
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1720000 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 932000 ∧
       ReduceColumnResult state finish s j k hjk := by
   let a := (s.ν.getRow k).get j
   let d := s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
   let q := columnQuotient s j k
   have aBound : a.natAbs ≤ 2^4894 := bounds.target.1 j
   have dBound : d ≤ 2^304 := bounds.determinant
-  have temp := column_temporary_bounds a a 0 d bounds.positive aBound aBound
-    (by norm_num) (grow_bound dBound (by decide))
-  have qBound : q.natAbs ≤ 2^4895 := temp.1
+  have qBound : q.natAbs ≤ 2^321 := bounds.quotient
   have doubleBound : (2*a).natAbs ≤ 2^5506 :=
     grow_bound (mul_abs_pow_bound 2 a 1 4894 (by norm_num) aBound) (by decide)
   have numeratorBound : (2*a+(d:Int)).natAbs ≤ 2^626 := by
@@ -104,12 +103,12 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
       quotientResult.stored (afterQ.determinants ⟨j.val+1,by omega⟩)
       (afterQ.coefficients k j (by omega)) sourceBasis targetBasis sourceCoeff targetCoeff
       qBound (by exact dBound) (grow_bound aBound (by decide))
-      (grow_bound (mul_abs_pow_bound q d 4895 304 qBound (by exact dBound)) (by decide))
+      (grow_bound (mul_abs_pow_bound q d 321 304 qBound (by exact dBound)) (by decide))
       sourceB (fun col hc => grow_bound (targetB col hc) (by decide))
-      (fun col hc => grow_bound (mul_abs_pow_bound q _ 4895 610 qBound (sourceB col hc)) (by decide))
+      (fun col hc => grow_bound (mul_abs_pow_bound q _ 321 610 qBound (sourceB col hc)) (by decide))
       (fun col hc => sourceC col (by have := j.isLt; omega))
       (fun col hc => grow_bound (targetC col (by have := j.isLt; omega)) (by decide))
-      (fun col hc => grow_bound (mul_abs_pow_bound q _ 4895 610 qBound
+      (fun col hc => grow_bound (mul_abs_pow_bound q _ 321 610 qBound
         (sourceC col (by have := j.isLt; omega))) (by decide))
       ((qRegs .x2 (by simp [MainRegister])).trans sp)
   refine ⟨finish,quotientSteps+rowSteps,quotientSteps+rowCycles,
@@ -128,7 +127,7 @@ theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
     (before : NativeStored state s) (bounds : ColumnBounds s j k)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1730000 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 942000 ∧
       ReduceColumnResult state finish s j k hjk := by
   let headerEnd := probeHeader state
   have header := probeHeader_fields state j.val pc rj

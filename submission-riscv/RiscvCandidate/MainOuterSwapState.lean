@@ -16,12 +16,13 @@ theorem outerReduced_bounds {n : Nat} (basis : Hex.Matrix Int n n) (hn : 0<n) (n
     let reduced := position.state.sizeReduce k.val
     (∀ i,i≤n → ((NativeSwap.valuesOf reduced).determinant i).natAbs≤2^304) ∧
     0<(NativeSwap.valuesOf reduced).determinant k.val ∧
-    (∀ r,r<n → ∀ c,c<r → ((NativeSwap.valuesOf reduced).coefficient r c).natAbs≤2^610) := by
+    (∀ r,r<n → ∀ c,c<r → ((NativeSwap.valuesOf reduced).coefficient r c).natAbs≤2^610) ∧
+    ((NativeSwap.valuesOf reduced).coefficient k.val (k.val - 1)).natAbs ≤ 2^303 := by
   dsimp only
   let k : Fin n := currentRow (nativeOuter basis hn processed) running
   let reduced := (nativeOuter basis hn processed).state.sizeReduce k.val
   have numeric := native_sizeReduced_bounds hn nle basis fits independent processed k.val
-  refine ⟨?_,?_,?_⟩
+  refine ⟨?_,?_,?_,?_⟩
   · intro i hi
     have fi : i<n+1 := by omega
     rw [show (NativeSwap.valuesOf reduced).determinant i = (reduced.d.get ⟨i,fi⟩ : Int) from
@@ -37,6 +38,12 @@ theorem outerReduced_bounds {n : Nat} (basis : Hex.Matrix Int n n) (hn : 0<n) (n
       (reduced.ν.getRow ⟨r,hr⟩).get ⟨c,cn⟩ from
         NativeSwap.values_coefficient reduced ⟨r,hr⟩ ⟨c,cn⟩]
     exact (numeric.2 ⟨r,hr⟩).1 ⟨c,cn⟩
+  · have equal := NativeSwap.values_coefficient reduced k (previousRow k)
+    change (NativeSwap.valuesOf reduced).coefficient k.val (k.val - 1) =
+      pivotCoefficient reduced k at equal
+    rw [equal]
+    exact native_sizeReduced_pivot_bound basis hn nle fits independent processed k
+      (nativeOuter basis hn processed).index_pos
 
 theorem outer_swapStored {n : Nat} (start finish : State) (basis : Hex.Matrix Int n n)
     (hn : 0<n) (nle : n≤8) (processed : Nat)

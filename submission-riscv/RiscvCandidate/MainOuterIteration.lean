@@ -17,7 +17,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
     ∃ (finish : State) (instructions cycles swaps : Nat),
       Runs Program.image state finish instructions cycles ∧
       cycles + advancePrefixCost (nativeOuter basis hn processed).index ≤
-        24262613 * swaps + advancePrefixCost (nativeOuter basis hn (processed + 1)).index ∧
+        15348790 * swaps + advancePrefixCost (nativeOuter basis hn (processed + 1)).index ∧
       ProgressTrace n (nativeOuter basis hn processed).state.potential
         (nativeOuter basis hn processed).index
         (nativeOuter basis hn (processed+1)).state.potential
@@ -29,7 +29,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
   have kpos : 0<k.val := position.index_pos
   obtain ⟨tested,testSteps,testCycles,testRun,testCost,testResult⟩ :=
     run_outerIterationTest state basis hn nle fits independent processed within running stored
-  change testCycles ≤ 1730003 * k.val + 23645 at testCost
+  change testCycles ≤ 942003 * k.val + 17377 at testCost
   by_cases fails : leftValue reduced k < rightValue reduced k
   · have pc : tested.pc = BitVec.ofNat 64 (4096+4*339) := by
       have condition : leftValue ((nativeOuter basis hn processed).state.sizeReduce
@@ -37,7 +37,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
           rightValue ((nativeOuter basis hn processed).state.sizeReduce
           (nativeOuter basis hn processed).index) (currentRow _ running) := fails
       simpa only [condition,ite_true] using testResult.pc
-    obtain ⟨determinantBound,pivotPositive,coefficientBound⟩ :=
+    obtain ⟨determinantBound,pivotPositive,coefficientBound,pivotCoefficientBound⟩ :=
       outerReduced_bounds basis hn nle fits independent processed running
     obtain ⟨finish,swapSteps,swapCycles,swapRun,swapCost,swapPc,swapIndex,swapRegs,swapOutput⟩ :=
       MainSwap.run_swap tested n k.val (NativeSwap.valuesOf reduced) kpos k.isLt nle pc
@@ -45,7 +45,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
         (by
           rw [NativeSwap.numerator_values]
           exact testResult.numerator)
-        (constants_one testResult.constants) determinantBound pivotPositive coefficientBound
+        (constants_one testResult.constants) determinantBound pivotPositive coefficientBound pivotCoefficientBound
     have next := nativeNext_swap position running fails
     have successor := nativeOuter_succ basis hn processed _ next
     obtain ⟨_, _, progress⟩ :=
@@ -61,7 +61,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
         swapPc swapIndex swapRegs swapOutput⟩
     · rw [successor]
       change testCycles + swapCycles + advancePrefixCost k.val ≤
-        24262613 * 1 + advancePrefixCost (max (k.val - 1) 1)
+        15348790 * 1 + advancePrefixCost (max (k.val - 1) 1)
       have indexCost := swap_index_cost kpos k.isLt nle
       omega
     · rw [successor]
@@ -72,7 +72,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
     refine ⟨advanceEnd tested,testSteps+2,testCycles+2,0,testRun.thenDo run,?_,?_,stored⟩
     · rw [successor]
       change testCycles + 2 + advancePrefixCost k.val ≤
-        24262613 * 0 + advancePrefixCost (k.val + 1)
+        15348790 * 0 + advancePrefixCost (k.val + 1)
       rw [advancePrefixCost_succ _ kpos]
       omega
     · rw [successor]

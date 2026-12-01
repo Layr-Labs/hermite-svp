@@ -42,25 +42,25 @@ up to the specified index. -/
 def advancePrefixCost : Nat → Nat
   | 0 => 0
   | 1 => 0
-  | k + 2 => advancePrefixCost (k + 1) + (1730003 * (k + 1) + 23647)
+  | k + 2 => advancePrefixCost (k + 1) + (942003 * (k + 1) + 17379)
 
 theorem advancePrefixCost_succ (k : Nat) (positive : 0 < k) :
-    advancePrefixCost (k + 1) = advancePrefixCost k + (1730003 * k + 23647) := by
+    advancePrefixCost (k + 1) = advancePrefixCost k + (942003 * k + 17379) := by
   cases k with
   | zero => omega
   | succ k => rfl
 
 theorem swap_index_cost {n k : Nat} (positive : 0 < k) (inside : k < n) (dim : n ≤ 8) :
-    1730003 * k + 23645 + (1725282 + 3336916 * (n - (k + 1))) + advancePrefixCost k ≤
-      24262613 + advancePrefixCost (max (k - 1) 1) := by
+    942003 * k + 17377 + (782274 + 2267856 * (n - (k + 1))) + advancePrefixCost k ≤
+      15348790 + advancePrefixCost (max (k - 1) 1) := by
   have small : k ≤ 7 := by omega
-  have fixed : 1730003 * k + 23645 + (1725282 + 3336916 * (8 - (k + 1))) +
-      advancePrefixCost k ≤ 24262613 + advancePrefixCost (max (k - 1) 1) := by
+  have fixed : 942003 * k + 17377 + (782274 + 2267856 * (8 - (k + 1))) +
+      advancePrefixCost k ≤ 15348790 + advancePrefixCost (max (k - 1) 1) := by
     interval_cases k <;> decide
   have rows := Nat.sub_le_sub_right dim (k + 1)
   omega
 
-theorem advancePrefixCost_le {n : Nat} (dim : n ≤ 8) : advancePrefixCost n ≤ 48605613 := by
+theorem advancePrefixCost_le {n : Nat} (dim : n ≤ 8) : advancePrefixCost n ≤ 26497737 := by
   interval_cases n <;> decide
 
 end HermiteSVP.RiscvCandidate

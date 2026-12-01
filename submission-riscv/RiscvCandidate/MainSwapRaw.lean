@@ -20,15 +20,16 @@ theorem run_swap (state : State) (n k : Nat) (values : Values)
     (oneStored : StoresInt state (workSlot 282) 1)
     (detBound : ∀ j,j≤n → (values.determinant j).natAbs≤2^304)
     (pivotPositive : 0<values.determinant k)
-    (coefficientBound : ∀ r,r<n → ∀ c,c<r → (values.coefficient r c).natAbs≤2^610) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ 1725282 + 3336916 * (n - (k + 1)) ∧
+    (coefficientBound : ∀ r,r<n → ∀ c,c<r → (values.coefficient r c).natAbs≤2^610)
+    (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2^303) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ 782274 + 2267856 * (n - (k + 1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*172) ∧
       finish.getReg .x19=BitVec.ofNat 64 (max 1 (k-1)) ∧
       (∀ reg,MainRegister reg → reg≠.x19 → reg≠.x21 → finish.getReg reg=state.getReg reg) ∧
       OutputStored state finish n k values := by
   obtain ⟨middle,steps,cycles,run,budget,middlePc,middleControl,main,output⟩ :=
     run_body state n k values positiveIndex hk hn pc control dimension input numStored oneStored
-      detBound pivotPositive coefficientBound
+      detBound pivotPositive coefficientBound pivotCoefficientBound
   have test : (middle.getReg .x19=1#64) ↔ decide (k=1)=true := by
     rw [middleControl.index,MainLovasz.one_word k (by omega)]
     simp

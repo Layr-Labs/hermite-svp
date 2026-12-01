@@ -38,17 +38,16 @@ theorem run_front (state : State) (n k : Nat) (values : Values)
     (oneStored : StoresInt state (workSlot 282) 1)
     (detBound : ∀j,j≤n → (values.determinant j).natAbs≤2^304)
     (pivotPositive : 0<values.determinant k)
-    (coefficientBound : (values.coefficient k (k-1)).natAbs≤2^610) :
-    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps≤1725276 ∧
+    (coefficientBound : (values.coefficient k (k-1)).natAbs≤2^303) :
+    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps≤782268 ∧
       FrontResult state finish n k values := by
   have bound : k<8 := by omega
-  have numeratorBound : (numerator values k).natAbs≤2^1221 := by
-    have value := (swap_numerator_bound (values.determinant (k+1)) (values.determinant (k-1))
-      (values.coefficient k (k-1)) (values.coefficient k (k-1))
-      (detBound _ (by omega))
-      ((detBound _ (by omega)).trans (Nat.pow_le_pow_right (by decide) (by omega)))
-      coefficientBound coefficientBound).1
-    exact value
+  have numeratorBound : (numerator values k).natAbs ≤ 2^609 := by
+    unfold numerator
+    apply add_abs_pow_bound _ _ 608
+    · exact mul_abs_pow_bound _ _ 304 304 (detBound _ (by omega)) (detBound _ (by omega))
+    · exact (mul_abs_pow_bound _ _ 303 303 coefficientBound coefficientBound).trans
+        (Nat.pow_le_pow_right (by decide) (by decide))
   obtain ⟨s1,t1,run1,budget1,pc1,control1,pivot1,den1,B1,effect1⟩ :=
     MainLovasz.run_pivotUpdate state k (numerator values k) (values.determinant k)
       (values.coefficient k (k-1)) bound control pc numStored (input.determinant _ (by omega))

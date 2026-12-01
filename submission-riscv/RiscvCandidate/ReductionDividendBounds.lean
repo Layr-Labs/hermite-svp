@@ -236,14 +236,16 @@ private theorem initial_scaled_bound {n m : Nat} (s : LLLState n m) (k : Fin n)
   exact_mod_cast (by simpa only [Int.natCast_natAbs] using intBound :
     ((s.ν.getRow k).get j).natAbs ≤ (reductionDivisor s j : Int) * 2 ^ 306)
 
-theorem native_reduction_scaled_bound {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
+theorem native_reduction_scaled_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent) (fuel : Nat) (k : Fin n)
     (index : k.val = (nativeOuter basis hn fuel).index)
     (visited : List (Fin k.val)) (length : visited.length ≤ 7) (j : Fin k.val) :
     let state := visited.foldl (reduceColumn k) (nativeOuter basis hn fuel).state
-    ((state.ν.getRow k).get ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩).natAbs ≤ 2 ^ 624 := by
+    let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
+    ((state.ν.getRow k).get col).natAbs ≤ 2 ^ 624 ∧
+      (columnQuotient state col k).natAbs ≤ 2 ^ 321 := by
   let outer := nativeOuter basis hn fuel
   let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
   have good := nativeOuter_good basis hn independent fuel
@@ -255,13 +257,20 @@ theorem native_reduction_scaled_bound {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
   have bound := scaled_columns k visited outer.state (2 ^ 306) (by positivity)
     (fun l => stored_gram_positive _ good.1 good.2 ⟨l.val + 1, Nat.succ_lt_succ l.isLt⟩)
     active earlier col j.isLt
-  rw [reductionDivisor_foldl k visited outer.state col] at bound
-  have dBound : reductionDivisor outer.state col ≤ 2 ^ 304 := caps.1 _
-  dsimp only
-  refine bound.trans ((Nat.mul_le_mul_right _ dBound).trans ?_)
-  calc
-    _ ≤ 2 ^ 304 * (2 ^ 306 * 4 ^ 7) :=
-      Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by decide) length))
-    _ = 2 ^ 624 := by decide
+  let state := visited.foldl (reduceColumn k) outer.state
+  have cap : 2 ^ 306 * (4 : Nat) ^ visited.length ≤ 2 ^ 320 := by
+    apply (Nat.mul_le_mul_left (2 ^ 306) (Nat.pow_le_pow_right (by decide) length)).trans
+    decide
+  have normalized := bound.trans (Nat.mul_le_mul_left (reductionDivisor state col) cap)
+  have dBound : reductionDivisor state col ≤ 2 ^ 304 := by
+    rw [reductionDivisor_foldl k visited outer.state col]
+    exact caps.1 _
+  have dPositive : 0 < reductionDivisor state col := by
+    rw [reductionDivisor_foldl k visited outer.state col]
+    exact stored_gram_positive _ good.1 good.2 _
+  have qBound := nearestQuotient_scaled_bound ((state.ν.getRow k).get col)
+    (reductionDivisor state col) (2 ^ 320) dPositive normalized
+  refine ⟨normalized.trans ((Nat.mul_le_mul_right _ dBound).trans (by decide)), ?_⟩
+  exact qBound.trans (by decide)
 
 end HermiteSVP.RiscvCandidate

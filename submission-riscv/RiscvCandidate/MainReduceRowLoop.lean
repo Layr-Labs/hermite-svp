@@ -53,12 +53,12 @@ theorem reduceRowProgress_step (coefficients : Bool) (start current : State)
     (rk : start.getReg .x19 = BitVec.ofNat 64 k)
     (rj : start.getReg .x20 = BitVec.ofNat 64 j)
     (limitReg : start.getReg (reduceRowLimitReg coefficients) = BitVec.ofNat 64 limit)
-    (qBound : quotient.natAbs ≤ 2^4895)
+    (qBound : quotient.natAbs ≤ 2^321)
     (sourceBound : ∀ col, col < limit → (source col).natAbs ≤ 2^610)
     (targetBound : ∀ col, col < limit → (target col).natAbs ≤ 2^5506)
     (productBound : ∀ col, col < limit → (quotient*source col).natAbs ≤ 2^5506)
     (sp : start.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image current finish steps cycles ∧ cycles ≤ 66002 ∧
+    ∃ finish steps cycles, Runs Program.image current finish steps cycles ∧ cycles ≤ 14202 ∧
       ReduceRowProgress start finish coefficients k j limit (count+1) quotient source target := by
   have currentPc : current.pc = BitVec.ofNat 64 (4096+4*reduceRowIndex coefficients .multiply) := by
     simpa only [before,ite_true] using progress.pc
@@ -136,12 +136,12 @@ theorem run_reduceRowPrefix (coefficients : Bool) (state : State) (k j limit cou
     (qStored : StoresInt state (temporarySlot 16) quotient)
     (sourceStored : ∀ col, col < limit → StoresInt state (reduceRowSlot coefficients j col) (source col))
     (targetStored : ∀ col, col < limit → StoresInt state (reduceRowSlot coefficients k col) (target col))
-    (qBound : quotient.natAbs ≤ 2^4895)
+    (qBound : quotient.natAbs ≤ 2^321)
     (sourceBound : ∀ col, col < limit → (source col).natAbs ≤ 2^610)
     (targetBound : ∀ col, col < limit → (target col).natAbs ≤ 2^5506)
     (productBound : ∀ col, col < limit → (quotient*source col).natAbs ≤ 2^5506)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 66002*count ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 14202*count ∧
       ReduceRowProgress state finish coefficients k j limit count quotient source target := by
   induction count with
   | zero =>

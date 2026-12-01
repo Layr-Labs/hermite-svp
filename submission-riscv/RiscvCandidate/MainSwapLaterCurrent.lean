@@ -16,15 +16,15 @@ theorem run_current (state : State) (n k i : Nat) (d a B b den : Int)
     (denStored : StoresInt state (workSlot 273) den)
     (oneStored : StoresInt state (workSlot 282) 1)
     (dBound : d.natAbs≤2^304) (aBound : a.natAbs≤2^610)
-    (BBound : B.natAbs≤2^610) (bBound : b.natAbs≤2^610)
+    (BBound : B.natAbs≤2^303) (bBound : b.natAbs≤2^610)
     (denBound : den.natAbs≤2^304) (positive : 0<den) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤1665355 ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤1130825 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*469) ∧ MainSwapRows.Control finish n k i ∧
       StoresInt finish (workSlot 259) ((d*a-B*b)/den) ∧
       WorkEffect state finish [256,257,258,259,280,281] := by
   have product1 := mul_abs_pow_bound d a 304 610 dBound aBound
-  have product2 := mul_abs_pow_bound B b 610 610 BBound bBound
-  have numerator := (swap_numerator_bound d a B b dBound aBound BBound bBound).2
+  have product2 := mul_abs_pow_bound B b 303 610 BBound bBound
+  have numerator := (later_numerator_bound d a B b dBound aBound BBound bBound).2
   have firstBound : (d*a).natAbs≤2^5506 :=
     product1.trans (Nat.pow_le_pow_right (by decide) (by omega))
   have secondBound : (B*b).natAbs≤2^5506 :=
@@ -37,7 +37,7 @@ theorem run_current (state : State) (n k i : Nat) (d a B b den : Int)
   have b1 : StoresInt s1 (workSlot 275) b :=
     result1.effect.frame _ (by decide) (by simp [destination]) bStored
   obtain ⟨s2,t2,c2,run2,budget2,result2⟩ :=
-    run_mulCall .mulCoefficientCurrent s1 n k i B b 610 610 (by simp [IsMul]) hk hi
+    run_mulCall .mulCoefficientCurrent s1 n k i B b 303 610 (by simp [IsMul]) hk hi
       result1.pc (control.after result1.effect.main) B1 b1 BBound bBound (by decide)
   have effect12 := result1.effect.trans result2.effect
   have first2 : StoresInt s2 (workSlot 256) (d*a) :=
@@ -56,7 +56,7 @@ theorem run_current (state : State) (n k i : Nat) (d a B b den : Int)
       result3.pc (control.after effect123.main) num3 den3 one3
       numerator denBound positive
   change c1 ≤ 3962 at budget1
-  change c2 ≤ 7612 at budget2
+  change c2 ≤ 3962 at budget2
   have effect := effect123.trans effect4
   refine ⟨s4,t1+t2+t3+t4,c1+c2+t3+t4,((run1.thenDo run2).thenDo run3).thenDo run4,
     by omega,pc4,control.after effect.main,result4,?_⟩

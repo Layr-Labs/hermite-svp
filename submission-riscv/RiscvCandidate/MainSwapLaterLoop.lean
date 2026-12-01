@@ -39,10 +39,10 @@ theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int)
     (stable : StableStored state k previous next B den)
     (stored : PrefixStored state n k (k+1) previous next B den a b)
     (previousBound : previous.natAbs≤2^304) (nextBound : next.natAbs≤2^304)
-    (BBound : B.natAbs≤2^610) (denBound : den.natAbs≤2^304) (positive : 0<den)
+    (BBound : B.natAbs≤2^303) (denBound : den.natAbs≤2^304) (positive : 0<den)
     (aBound : ∀ i, i < n → k < i → (a i).natAbs≤2^610)
     (bBound : ∀ i, i < n → k < i → (b i).natAbs≤2^610) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤3336916*count ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤2267856*count ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if k+1+count<n then 419 else 485)) ∧
       MainSwapRows.Control finish n k (k+1+count) ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧
@@ -96,11 +96,11 @@ theorem run_loop (state : State) (n k j : Nat) (previous next B den : Int) (a b 
       StoresInt state (workSlot (64+8*i+(k-1))) (b i) ∧
       StoresInt state (workSlot (64+8*i+k)) (a i))
     (previousBound : previous.natAbs≤2^304) (nextBound : next.natAbs≤2^304)
-    (BBound : B.natAbs≤2^610) (denBound : den.natAbs≤2^304) (positive : 0<den)
+    (BBound : B.natAbs≤2^303) (denBound : den.natAbs≤2^304) (positive : 0<den)
     (aBound : ∀ i, i < n → k < i → (a i).natAbs≤2^610)
     (bBound : ∀ i, i < n → k < i → (b i).natAbs≤2^610) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles≤2+3336916*(n-(k+1)) ∧
+      cycles≤2+2267856*(n-(k+1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧
       MainSwapRows.Control finish n k n ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧

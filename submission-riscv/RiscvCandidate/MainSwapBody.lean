@@ -16,20 +16,21 @@ theorem run_body (state : State) (n k : Nat) (values : Values)
     (oneStored : StoresInt state (workSlot 282) 1)
     (detBound : ∀ j,j≤n → (values.determinant j).natAbs≤2^304)
     (pivotPositive : 0<values.determinant k)
-    (coefficientBound : ∀ r,r<n → ∀ c,c<r → (values.coefficient r c).natAbs≤2^610) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ 1725278 + 3336916 * (n - (k + 1)) ∧
+    (coefficientBound : ∀ r,r<n → ∀ c,c<r → (values.coefficient r c).natAbs≤2^610)
+    (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2^303) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ 782270 + 2267856 * (n - (k + 1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧ MainSwapRows.Control finish n k n ∧
       MainSwapRows.MainExceptColumn state finish ∧ OutputStored state finish n k values := by
   have bound : k<8 := by omega
   obtain ⟨middle,frontSteps,frontRun,frontBudget,front⟩ :=
     run_front state n k values positiveIndex hk hn pc control dimension input numStored oneStored
-      detBound pivotPositive (coefficientBound k hk (k-1) (by omega))
+      detBound pivotPositive pivotCoefficientBound
   obtain ⟨finish,steps,cycles,run,budget,finishPc,finishControl,main,stable,later,memory⟩ :=
     MainSwapLater.run_loop middle n k (k-1) (values.determinant (k-1))
       (values.determinant (k+1)) (values.coefficient k (k-1)) (values.determinant k)
       (fun r => values.coefficient r k) (fun r => values.coefficient r (k-1))
       positiveIndex hk hn front.pc front.control front.stable front.later
-      (detBound _ (by omega)) (detBound _ (by omega)) (coefficientBound k hk (k-1) (by omega))
+      (detBound _ (by omega)) (detBound _ (by omega)) pivotCoefficientBound
       (detBound _ (by omega)) pivotPositive
       (fun r hr lower => coefficientBound r hr k lower)
       (fun r hr lower => coefficientBound r hr (k-1) (by omega))
