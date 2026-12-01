@@ -90,15 +90,15 @@ theorem run_addCall (block : Block) (state : State) (n k i : Nat) (left right : 
   · simpa using prepare.trans result.effect
 
 theorem later_numerator_bound (d a B b : Int)
-    (hd : d.natAbs ≤ 2 ^ 304) (ha : a.natAbs ≤ 2 ^ 610)
-    (hB : B.natAbs ≤ 2 ^ 303) (hb : b.natAbs ≤ 2 ^ 610) :
-    (d * a + B * b).natAbs ≤ 2 ^ 915 ∧ (d * a - B * b).natAbs ≤ 2 ^ 915 := by
-  have first := mul_abs_pow_bound d a 304 610 hd ha
-  have second := (mul_abs_pow_bound B b 303 610 hB hb).trans
-    (Nat.pow_le_pow_right (by decide) (by decide : 303 + 610 ≤ 914))
-  refine ⟨add_abs_pow_bound _ _ 914 first second, ?_⟩
+    (hd : d.natAbs ≤ 2 ^ 280) (ha : a.natAbs ≤ 2 ^ 439)
+    (hB : B.natAbs ≤ 2 ^ 279) (hb : b.natAbs ≤ 2 ^ 439) :
+    (d * a + B * b).natAbs ≤ 2 ^ 720 ∧ (d * a - B * b).natAbs ≤ 2 ^ 720 := by
+  have first := mul_abs_pow_bound d a 280 439 hd ha
+  have second := (mul_abs_pow_bound B b 279 439 hB hb).trans
+    (Nat.pow_le_pow_right (by decide) (by decide : 279 + 439 ≤ 719))
+  refine ⟨add_abs_pow_bound _ _ 719 first second, ?_⟩
   simpa only [sub_eq_add_neg, Int.natAbs_neg] using
-    add_abs_pow_bound (d * a) (-(B * b)) 914 first (by simpa using second)
+    add_abs_pow_bound (d * a) (-(B * b)) 719 first (by simpa using second)
 
 theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int)
     (divide : IsDivision block) (hk : k<8) (hi : i<8)
@@ -107,8 +107,8 @@ theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int
     (numeratorStored : StoresInt state (workSlot (leftIndex block k i)) num)
     (denominatorStored : StoresInt state (workSlot (rightIndex block)) den)
     (oneStored : StoresInt state (workSlot 282) 1)
-    (numBound : num.natAbs≤2^915) (denBound : den.natAbs≤2^304) (positive : 0<den) :
-    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps≤1116400 ∧
+    (numBound : num.natAbs≤2^720) (denBound : den.natAbs≤2^280) (positive : 0<den) :
+    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps≤786896 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*returnIndex block) ∧
       StoresInt finish (workSlot (destination block k i)) (num/den) ∧
       WorkEffect state finish [destination block k i,280,281] := by
@@ -120,14 +120,14 @@ theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int
   have prepare:=callEnd_effect block state
   obtain ⟨finish,steps,run,budget,result⟩ :=
     run_workDiv (callEnd block state) (destination block k i) (leftIndex block k i)
-      (rightIndex block) num den 915 304 (by simpa only [target.1] using fields.1)
+      (rightIndex block) num den 720 280 (by simpa only [target.1] using fields.1)
       args.1 args.2.1 (args.2.2 target.2.1)
       (prepare.frame _ (by omega) (by simp) numeratorStored)
       (prepare.frame _ (by omega) (by simp) denominatorStored)
       (prepare.frame _ (by decide) (by simp) oneStored)
       ids.1 ids.2.1 ids.2.2.1 (Ne.symm ids.2.2.2.1) (Ne.symm ids.2.2.2.2)
       numBound denBound (by decide) (by decide) positive (control.after prepare.main).stack
-  change steps ≤ 1116396 at budget
+  change steps ≤ 786892 at budget
   refine ⟨finish,(instructions block).length+steps,(run_setup block state pc).thenDo run,
     by have h:=target.2.2; omega,?_,result.stored,?_⟩
   · rw [result.pc,fields.2]; exact return_aligned block

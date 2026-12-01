@@ -40,10 +40,10 @@ theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : I
     (stable : StableStored state k previous next B den)
     (aStored : StoresInt state (workSlot (64+8*i+k)) a)
     (bStored : StoresInt state (workSlot (64+8*i+(k-1))) b)
-    (previousBound : previous.natAbs≤2^304) (nextBound : next.natAbs≤2^304)
-    (BBound : B.natAbs≤2^303) (aBound : a.natAbs≤2^610) (bBound : b.natAbs≤2^610)
-    (denBound : den.natAbs≤2^304) (positive : 0<den) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤2267856 ∧
+    (previousBound : previous.natAbs≤2^280) (nextBound : next.natAbs≤2^280)
+    (BBound : B.natAbs≤2^279) (aBound : a.natAbs≤2^439) (bBound : b.natAbs≤2^439)
+    (denBound : den.natAbs≤2^280) (positive : 0<den) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤1603428 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if i+1<n then 419 else 485)) ∧
       MainSwapRows.Control finish n k (i+1) ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧

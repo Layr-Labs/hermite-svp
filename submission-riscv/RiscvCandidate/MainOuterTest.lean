@@ -34,18 +34,26 @@ theorem constants_deltaDenominator {state : State} (constants : ProgramConstants
     StoresInt state (workSlot 285) 96 := by
   simpa [temporarySlot_work,initialConstant] using constants 3
 
+theorem native_sizeReduced_gramDet_bound {n : Nat} (basis : Hex.Matrix Int n n)
+    (hn : 0 < n) (nle : n ≤ 8)
+    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
+    (independent : basis.independent) (processed k : Nat) (i : Fin (n+1)) :
+    ((nativeOuter basis hn processed).state.sizeReduce k).d.get i ≤ 2 ^ 280 := by
+  rw [LLLState.sizeReduce_d]
+  exact nativeOuter_smallGramDet basis hn nle fits independent processed i
+
 theorem native_sizeReduced_pivot_bound {n : Nat} (basis : Hex.Matrix Int n n)
     (hn : 0 < n) (nle : n ≤ 8)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent) (processed : Nat) (k : Fin n) (positive : 0 < k.val) :
-    (pivotCoefficient ((nativeOuter basis hn processed).state.sizeReduce k.val) k).natAbs ≤ 2 ^ 303 := by
+    (pivotCoefficient ((nativeOuter basis hn processed).state.sizeReduce k.val) k).natAbs ≤ 2 ^ 279 := by
   let before := nativeOuter basis hn processed
   have good := nativeOuter_good basis hn independent processed
   have raw := LLLState.sizeReduce_ν_bound before.state k.val k.isLt good.1 good.2
     (k.val - 1) (by omega)
-  have determinant := (nativeLoop_full_bounds hn nle basis fits independent processed).1
+  have determinant := nativeOuter_smallGramDet basis hn nle fits independent processed
     ⟨k.val - 1 + 1, Nat.succ_lt_succ (previousRow k).isLt⟩
-  have width : 2 ^ 304 = 2 * (2 : Nat) ^ 303 := by decide
+  have width : 2 ^ 280 = 2 * (2 : Nat) ^ 279 := by decide
   rw [width] at determinant
   change 2 * (pivotCoefficient (before.state.sizeReduce k.val) k).natAbs ≤ _ at raw
   exact Nat.le_of_mul_le_mul_left (raw.trans determinant) (by decide)
@@ -57,7 +65,7 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
     (running : (nativeOuter basis hn processed).index<n)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles ≤ 681003 * (nativeOuter basis hn processed).index + 17377 ∧ OuterTestResult finish basis hn processed running := by
+      cycles ≤ 681003 * (nativeOuter basis hn processed).index + 16129 ∧ OuterTestResult finish basis hn processed running := by
   let position := nativeOuter basis hn processed
   let k : Fin n := currentRow position running
   have kpos : 0<k.val := position.index_pos
@@ -88,11 +96,10 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
   have reducedFuel := (reduceResult.registers .x23 (by simp [MainRegister])
     (by decide) (by decide) (by decide)).trans guardFuel
   have reducedConstants := reduceResult.memory.constants (by have := k.isLt; omega) guardConstants
-  have numeric := native_sizeReduced_bounds hn nle basis fits independent processed k.val
   obtain ⟨finish,testSteps,testCycles,testRun,testCost,testPC,testControl,testNative,testNumerator,testEffect⟩ :=
     run_lovasz reducedEnd (position.state.sizeReduce k.val) k kpos nle reduceResult.pc reducedIndex
       reducedStack reduceResult.native (constants_deltaNumerator reducedConstants) (constants_deltaDenominator reducedConstants)
-      (fun i => (numeric.1 i).2) (native_sizeReduced_pivot_bound basis hn nle fits independent processed k kpos)
+      (native_sizeReduced_gramDet_bound basis hn nle fits independent processed k.val) (native_sizeReduced_pivot_bound basis hn nle fits independent processed k kpos)
   have initial := initialEnd_fields reducedEnd k.val kpos reduceResult.pc reducedIndex reducedStack
   have testDimension : finish.getReg .x18 = reducedEnd.getReg .x18 :=
     (testEffect.main .x18 (by simp [MainRegister])).trans

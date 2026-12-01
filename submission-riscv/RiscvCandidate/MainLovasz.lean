@@ -67,9 +67,9 @@ theorem run_lovasz {n : Nat} (state : State) (native : LLLState n n) (k : Fin n)
     (stored : NativeStored state native)
     (deltaNumerator : StoresInt state (workSlot 284) 77)
     (deltaDenominator : StoresInt state (workSlot 285) 96)
-    (determinants : ∀ j, native.d.get j ≤ 2^304)
-    (coefficientBound : (pivotCoefficient native k).natAbs ≤ 2^303) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 17373 ∧
+    (determinants : ∀ j, native.d.get j ≤ 2^280)
+    (coefficientBound : (pivotCoefficient native k).natAbs ≤ 2^279) :
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 16125 ∧
       finish.pc = BitVec.ofNat 64
         (4096 + 4 * if leftValue native k < rightValue native k then 339 else 337) ∧
       Control finish k.val ∧ NativeStored finish native ∧

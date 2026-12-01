@@ -14,11 +14,11 @@ theorem run_body (state : State) (n k : Nat) (values : Values)
     (input : InputStored state n values)
     (numStored : StoresInt state (workSlot 278) (numerator values k))
     (oneStored : StoresInt state (workSlot 282) 1)
-    (detBound : ∀ j,j≤n → (values.determinant j).natAbs≤2^304)
+    (detBound : ∀ j,j≤n → (values.determinant j).natAbs≤2^280)
     (pivotPositive : 0<values.determinant k)
-    (coefficientBound : ∀ r,r<n → ∀ c,c<r → (values.coefficient r c).natAbs≤2^610)
-    (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2^303) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ 782270 + 2267856 * (n - (k + 1)) ∧
+    (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs≤2^439)
+    (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2^279) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ 661694 + 1603428 * (n - (k + 1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧ MainSwapRows.Control finish n k n ∧
       MainSwapRows.MainExceptColumn state finish ∧ OutputStored state finish n k values := by
   have bound : k<8 := by omega
@@ -32,8 +32,8 @@ theorem run_body (state : State) (n k : Nat) (values : Values)
       positiveIndex hk hn front.pc front.control front.stable front.later
       (detBound _ (by omega)) (detBound _ (by omega)) pivotCoefficientBound
       (detBound _ (by omega)) pivotPositive
-      (fun r hr lower => coefficientBound r hr k lower)
-      (fun r hr lower => coefficientBound r hr (k-1) (by omega))
+      (fun r hr lower => coefficientBound r hr lower k lower)
+      (fun r hr lower => coefficientBound r hr lower (k-1) (by omega))
   refine ⟨finish,frontSteps+steps,frontSteps+cycles,frontRun.thenDo run,?_,finishPc,
     finishControl,front.main.trans main,⟨?_,?_,?_,?_,?_,?_⟩⟩
   · omega

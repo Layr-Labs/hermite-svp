@@ -15,8 +15,8 @@ theorem run_pivotUpdate (state : State) (k : Nat) (num den coefficient : Int)
     (denominatorStored : StoresInt state (workSlot (192+k)) den)
     (coefficientStored : StoresInt state (workSlot (64+8*k+(k-1))) coefficient)
     (oneStored : StoresInt state (workSlot 282) 1)
-    (numBound : num.natAbs ≤ 2^609) (denBound : den.natAbs ≤ 2^304) (positive : 0 < den) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 708940 ∧
+    (numBound : num.natAbs ≤ 2^561) (denBound : den.natAbs ≤ 2^280) (positive : 0 < den) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 588364 ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 360) ∧ Control finish k ∧
       StoresInt finish (workSlot (192+k)) (num/den) ∧
       StoresInt finish (workSlot 273) den ∧ StoresInt finish (workSlot 274) coefficient ∧
