@@ -35,10 +35,10 @@ theorem run_reduceCoordinate (coefficients : Bool) (state : State)
     (qStored : StoresInt state (temporarySlot 16) quotient)
     (sourceStored : StoresInt state (reduceRowSlot coefficients j i) source)
     (targetStored : StoresInt state (reduceRowSlot coefficients k i) target)
-    (qBound : quotient.natAbs ≤ 2^174) (sourceBound : source.natAbs ≤ 2^610)
+    (qBound : quotient.natAbs ≤ 2^35) (sourceBound : source.natAbs ≤ 2^610)
     (targetBound : target.natAbs ≤ 2^5506) (productBound : (quotient*source).natAbs ≤ 2^5506)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 12400 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 11000 ∧
       ReduceCoordinateResult state finish coefficients k i (target-quotient*source) := by
   have sourceIndex := reduceRowWork_lt coefficients j i hj hi
   have targetIndex := reduceRowWork_lt coefficients k i hk hi
@@ -58,7 +58,7 @@ theorem run_reduceCoordinate (coefficients : Bool) (state : State)
   have target0 : StoresInt state (workSlot (reduceRowWork coefficients k i)) target := by
     simpa only [reduceRowSlot_work] using targetStored
   obtain ⟨mulEnd,mulSteps,mulCycles,mulRun,mulCost,mulResult⟩ :=
-    run_workMul mulStart 259 272 (reduceRowWork coefficients j i) quotient source 174 610
+    run_workMul mulStart 259 272 (reduceRowWork coefficients j i) quotient source 35 610
       mulFields.1 mulDestination mulLeft mulRight
       (mulSetup.frame 272 (by decide) (by simp) quotient0)
       (mulSetup.frame _ (by omega) (by simp) source0)
@@ -82,7 +82,7 @@ theorem run_reduceCoordinate (coefficients : Bool) (state : State)
     subFields.2.2.2.1.trans (reduceRowSlot_work coefficients k i)
   have subRight : subStart.getReg .x12 = workSlot 259 :=
     subFields.2.2.2.2.1.trans (temporarySlot_work 3)
-  change mulCycles ≤ 2495 at mulCost
+  change mulCycles ≤ 1035 at mulCost
   have target1 := mulEffect.frame (reduceRowWork coefficients k i) (by omega) (by simp; omega) target0
   obtain ⟨subEnd,subSteps,subRun,subCost,subResult⟩ :=
     run_workAddSub subStart 260 (reduceRowWork coefficients k i) 259 target (quotient*source) true

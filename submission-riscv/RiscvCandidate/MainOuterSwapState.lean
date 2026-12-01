@@ -6,7 +6,7 @@ import RiscvCandidate.SwapCycles
 namespace HermiteSVP.RiscvCandidate.MainExecution
 open Riscv RiscvZkvm.Rv64 Hex.Internal MainLovasz
 set_option maxRecDepth 10000
-set_option maxHeartbeats 1500000
+set_option maxHeartbeats 3500000
 
 private theorem native_sizeReduced_gramDet_width {n : Nat} (basis : Hex.Matrix Int n n)
     (hn : 0 < n) (nle : n ≤ 8)
@@ -27,8 +27,6 @@ private theorem native_sizeReduced_laterCoefficient_width {n : Nat}
   let reduced := s.sizeReduce k
   let lo : Fin (n+1) := ⟨c.val, Nat.lt_succ_of_lt c.isLt⟩
   let hi : Fin (n+1) := ⟨c.val+1, Nat.succ_lt_succ c.isLt⟩
-  let D : Nat := 2 ^ gramDetBits c.val
-  let boundBits : Nat := (38 + gramDetBits c.val + 1) / 2
   have good := nativeOuter_good basis hn independent processed
   have valid := LLLState.sizeReduce_valid s k good.1
   have reducedIndependent := LLLState.sizeReduce_independent s k good.2 good.1 valid
@@ -36,50 +34,40 @@ private theorem native_sizeReduced_laterCoefficient_width {n : Nat}
     rw [sizeReduce_b_row_ne s k r (by omega)]
     exact nativeOuter_smallNorms basis hn nle fits independent processed r
   have normRat : ((reduced.b.row r).normSq : Rat) ≤ 2 ^ 38 := by exact_mod_cast norm
-  have dlo : (reduced.d.get lo : Rat) ≤ D := by
+  have dlo : (reduced.d.get lo : Rat) ≤ 2 ^ gramDetBits c.val := by
     exact_mod_cast native_sizeReduced_gramDet_width basis hn nle fits independent processed k lo
-  have dhi : (1 : Rat) ≤ reduced.d.get hi := by
-    exact_mod_cast stored_gram_positive reduced valid reducedIndependent hi
-  have dPositive : (0 : Rat) < D := by dsimp [D]; positivity
-  have unit : (1 : Rat) ≤ (D : Rat) * gsoNorm reduced.b c := by
-    have lowerBound : (1 : Rat) / D ≤ gsoNorm reduced.b c := by
-      rw [gsoNorm_stored_ratio reduced valid reducedIndependent c]
-      have lopos : (0 : Rat) < reduced.d.get lo := by
-        exact_mod_cast stored_gram_positive reduced valid reducedIndependent lo
-      apply (div_le_div_iff₀ dPositive lopos).mpr
-      calc
-        1 * (reduced.d.get lo : Rat) = reduced.d.get lo := one_mul _
-        _ ≤ D := dlo
-        _ ≤ (reduced.d.get hi : Rat) * (D : Rat) := by
-          simpa only [one_mul] using mul_le_mul_of_nonneg_right dhi dPositive.le
-    simpa only [mul_comm] using (div_le_iff₀ dPositive).mp lowerBound
+  have dhi : (reduced.d.get hi : Rat) ≤ 2 ^ gramDetBits (c.val + 1) := by
+    exact_mod_cast native_sizeReduced_gramDet_width basis hn nle fits independent processed k hi
+  have loPositive : (0 : Rat) < reduced.d.get lo := by
+    exact_mod_cast stored_gram_positive reduced valid reducedIndependent lo
+  have hiNonneg : (0 : Rat) ≤ reduced.d.get hi := by
+    exact_mod_cast (stored_gram_positive reduced valid reducedIndependent hi).le
+  have twoNonneg : (0 : Rat) ≤ 2 := by decide
   let μ := gsoCoeff reduced.b r c
-  have term := (gso_term_le_row_norm reduced.b r c).trans normRat
-  have sqBound : μ ^ 2 ≤ (2 ^ boundBits : Rat) ^ 2 := by
-    calc
-      _ ≤ μ ^ 2 * ((D : Rat) * gsoNorm reduced.b c) := by
-        nth_rw 1 [← mul_one (μ ^ 2)]
-        exact mul_le_mul_of_nonneg_left unit (sq_nonneg _)
-      _ = (D : Rat) * (μ ^ 2 * gsoNorm reduced.b c) := by ring
-      _ ≤ (D : Rat) * 2 ^ 38 := mul_le_mul_of_nonneg_left term dPositive.le
-      _ ≤ _ := by
-        dsimp only [D, boundBits]
-        push_cast
-        rw [← pow_add, ← pow_mul]
-        exact pow_le_pow_right₀ (by norm_num) (by omega)
-  have coeff := abs_le_of_sq_le_sq sqBound (by positivity)
+  have term : μ^2 * ((reduced.d.get hi : Rat) / (reduced.d.get lo : Rat)) ≤ 2 ^ 38 := by
+    rw [← gsoNorm_stored_ratio reduced valid reducedIndependent c]
+    exact (gso_term_le_row_norm reduced.b r c).trans normRat
+  have scaledTerm : μ^2 * (reduced.d.get hi : Rat) ≤ (2 : Rat)^38 * (reduced.d.get lo : Rat) := by
+    apply (div_le_iff₀ loPositive).mp
+    simpa only [mul_div_assoc] using term
   have eq := HexLLLTheory.lllState_ν_eq_coeffs reduced valid r.val c.val r.isLt c.isLt lower
   change (((reduced.ν.getRow r).get c : Int) : Rat) = (reduced.d.get hi : Rat) * μ at eq
-  have numericHi : (reduced.d.get hi : Rat) ≤ 2 ^ gramDetBits (c.val + 1) := by
-    exact_mod_cast native_sizeReduced_gramDet_width basis hn nle fits independent processed k hi
-  have mag : |(((reduced.ν.getRow r).get c : Int) : Rat)| ≤ 2 ^ swapCoefficientBits c.val := by
-    rw [eq, abs_mul, abs_of_nonneg (by positivity : (0 : Rat) ≤ reduced.d.get hi),
-      swapCoefficientBits, pow_add]
-    exact mul_le_mul numericHi coeff (abs_nonneg _) (by positivity)
-  have integer : |(reduced.ν.getRow r).get c| ≤ (2 : Int) ^ swapCoefficientBits c.val := by
-    exact_mod_cast mag
-  rw [← Int.natCast_natAbs] at integer
-  exact_mod_cast integer
+  have square : ((((reduced.ν.getRow r).get c : Int) : Rat))^2 ≤ (2 : Rat)^(70*c.val+73) := by
+    calc
+      _ = (reduced.d.get hi : Rat) * (μ^2 * (reduced.d.get hi : Rat)) := by rw [eq]; ring
+      _ ≤ (reduced.d.get hi : Rat) * ((2 : Rat)^38 * (reduced.d.get lo : Rat)) :=
+        mul_le_mul_of_nonneg_left scaledTerm hiNonneg
+      _ ≤ (2 : Rat)^gramDetBits (c.val+1) * ((2 : Rat)^38 * (2 : Rat)^gramDetBits c.val) := by
+        have powNonneg : (0 : Rat) ≤ 2^38 := pow_nonneg twoNonneg _
+        exact mul_le_mul dhi (mul_le_mul_of_nonneg_left dlo powNonneg)
+          (mul_nonneg powNonneg loPositive.le) (pow_nonneg twoNonneg _)
+      _ = _ := by
+        have exponent : gramDetBits (c.val+1) + (38 + gramDetBits c.val) = 70*c.val+73 := by
+          unfold gramDetBits
+          omega
+        rw [← pow_add, ← pow_add, exponent]
+  exact natAbs_le_pow_of_sq_le _ (70*c.val+73) (swapCoefficientBits c.val)
+    (by unfold swapCoefficientBits gramDetBits; omega) (by exact_mod_cast square)
 
 private theorem native_sizeReduced_pivot_width {n : Nat} (basis : Hex.Matrix Int n n)
     (hn : 0 < n) (nle : n ≤ 8)

@@ -128,7 +128,7 @@ theorem pivotPotential_swap {n m : Nat} (a b : LLLState n m) (k : Nat)
 
 theorem pivotPotential_initial {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 16775891110 := by
+    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 13776393510 := by
   have stored (i : Fin 7) :
       pivotCharge (LLLState.ofBasis basis) i ≤ swapAllowanceAt (i.val + 1) * (110 * (i.val + 1)) := by
     unfold pivotCharge

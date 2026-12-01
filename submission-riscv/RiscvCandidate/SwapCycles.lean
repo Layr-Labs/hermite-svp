@@ -8,7 +8,7 @@ def gramDetBits (i : Nat) : Nat := 35 * i
 def swapPivotCoefficientBits (k : Nat) : Nat := gramDetBits k - 1
 
 def swapCoefficientBits (column : Nat) : Nat :=
-  gramDetBits (column + 1) + (38 + gramDetBits column + 1) / 2
+  gramDetBits column + 37
 
 def swapPivotNumeratorBits (k : Nat) : Nat := 70 * k + 1
 
