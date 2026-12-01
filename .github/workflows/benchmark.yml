@@ -8,6 +8,11 @@ on:
         description: Exact candidate commit to verify
         required: false
         type: string
+      contract_only:
+        description: Validate a challenge PR that contains no submission
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,14 +54,17 @@ jobs:
         run: bash .yukon/setup.sh
 
       - name: Benchmark proof and asymptotic exponent
+        if: ${{ !inputs.contract_only }}
         run: bash .yukon/run.sh
 
       - name: Prepare score artifact
+        if: ${{ !inputs.contract_only }}
         run: |
           mkdir -p .yukon/artifact/.yukon
           cp .yukon/score.json .yukon/accepted.json .yukon/artifact/.yukon/
 
       - name: Upload score
+        if: ${{ !inputs.contract_only }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: hermite-svp-score

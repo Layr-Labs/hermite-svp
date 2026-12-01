@@ -5,10 +5,11 @@ dimension, and improve its **worst-case exponential runtime coefficient**.
 Submissions contain a finite machine program and a Lean proof about that exact
 program. The score is a nonnegative rational number **c; lower is better**.
 
-The formalization, including the machine model, is in
-[HermiteSVP.lean](HermiteSVP.lean). This branch contains the challenge and an
-**unproved submission template**. The template's `2/1` claim is a placeholder;
-no baseline exponent or score has been established.
+The complete mathematical statement is in
+[theorem/Challenge.lean](theorem/Challenge.lean), with the executor in
+[theorem/Machine.lean](theorem/Machine.lean).
+This branch contains **the challenge only**. No algorithm submission, baseline
+exponent, or score is included.
 
 ## What must be proved?
 
@@ -142,8 +143,8 @@ exact numerator and denominator remain in the score metadata.
 
 Here `next: null` halts; otherwise `next` is a valid zero-based state index.
 `write` supplies the three symbols. Movements are numbered `left = 0`,
-`stay = 1`, and `right = 2`. The supplied one-state program only illustrates
-this format and does not solve the challenge.
+`stay = 1`, and `right = 2`. This example rule only illustrates the format;
+a complete state needs all 27 rules.
 
 The verifier generates an immutable `HermiteSVP.Artifact.program` from this
 manifest. The submission must prove both:
@@ -169,7 +170,8 @@ lake build
 python3 -m unittest discover -s .yukon -p 'test_*.py'
 ```
 
-For local proof development, generate the artifact and compile the submission:
+Once you add a submission, generate its artifact and compile it for local proof
+development:
 
 ```sh
 python3 .yukon/generate_artifact.py
@@ -178,8 +180,9 @@ lake build Main
 
 Regenerate after changing `programs.json`. The local generated module is
 ignored by Git and is never trusted by official verification.
-Compiling the starter successfully will still report its intentional `sorry`.
 A successful Lake build is not an accepted challenge certificate.
+The verifier's reference template contains an intentional `sorry` to specify the
+required theorem; submissions must supply a complete proof.
 
 Official verification runs on an unprivileged Linux x86-64 account with Docker,
 Bubblewrap, Git, and Zstandard:
@@ -208,12 +211,17 @@ dispatched commit. It uses `blacksmith-16vcpu-ubuntu-2404`, runs setup and the
 full benchmark, and uploads an artifact containing the exact path
 `.yukon/score.json` plus its acceptance receipt.
 
-`test-pr.yml` calls that same full workflow for ordinary PRs and manual tests,
-passing the exact PR head. Submission-only PRs on Yukon's same-repository
+`test-pr.yml` calls that same workflow for ordinary PRs and manual tests,
+passing the exact PR head. When the entire `submission/` path is absent, it
+runs setup and the contract/verifier tests without producing a score. As soon as
+any submission is present, it requires the full proof-and-score flow; an
+incomplete submission fails. Production Yukon dispatches always require a
+verified submission.
+
+Submission-only PRs on Yukon's same-repository
 `submissions/*` branches leave scoring to Yukon's dispatch to avoid duplicate
-runs. Contract changes, forks, and other branches still run the full PR flow.
-The unproved template is expected to fail certificate verification until a
-complete submission is supplied.
+runs. Contract changes, forks, and other branches still run the applicable PR
+checks. A baseline submission can be added on a later branch.
 
 Publishing/importing the challenge and installing its GitHub App are separate
 repository administration steps. Yukon owns official submission scoring and

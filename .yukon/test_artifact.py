@@ -28,7 +28,7 @@ class ArtifactTests(unittest.TestCase):
         self.assertEqual(artifact.packed_rules[0] % 4097, 0)
         self.assertEqual(artifact.packed_rules[-1] % 4097, 2)
         self.assertIn("def program : HermiteSVP.Program", artifact.lean_source())
-        self.assertIn("import HermiteSVP", artifact.lean_source())
+        self.assertIn("import Challenge", artifact.lean_source())
 
     def test_every_delivered_field_is_bound(self):
         original = program()

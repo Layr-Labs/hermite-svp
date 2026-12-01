@@ -17,6 +17,7 @@ their licenses remain with those repositories. Lean, its Comparator, and
 lean4export are downloaded or built at the versions in `.yukon/verify.py` and
 `.yukon/Dockerfile`; their licenses remain with their upstream projects.
 
-The protected machine and lattice contract is in `HermiteSVP.lean`.
+The protected mathematical statement is in `theorem/Challenge.lean`, and the
+machine executor is in `theorem/Machine.lean`.
 Generated artifact modules contain validated submission data and fixed decoding
 definitions; they are not independently supplied dependencies.

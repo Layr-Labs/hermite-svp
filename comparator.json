@@ -1,5 +1,5 @@
 {
-  "challenge_module": "Challenge",
+  "challenge_module": "Reference",
   "solution_module": "Main",
   "theorem_names": [
     "HermiteSVP.Challenge.certificate",

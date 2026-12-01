@@ -16,6 +16,7 @@ jobs:
     runs-on: blacksmith-16vcpu-ubuntu-2404
     outputs:
       benchmark: ${{ steps.scope.outputs.benchmark }}
+      contract_only: ${{ steps.scope.outputs.contract_only }}
     steps:
       - name: Checkout exact candidate commit
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -50,6 +51,10 @@ jobs:
               )
               return not delegated
 
+          def only_contract_available(submission_path="submission"):
+              # A partial directory, file, or broken symlink must face the full verifier.
+              return not os.path.lexists(submission_path)
+
           paths = []
           if os.environ["EVENT_NAME"] == "pull_request":
               base, head = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
@@ -69,13 +74,20 @@ jobs:
           )
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write("benchmark=" + str(run).lower() + "\n")
-          print("Full benchmark required." if run else "Submission-only branch: Yukon dispatches verification.")
+              output.write("contract_only=" + str(only_contract_available()).lower() + "\n")
+          if not run:
+              print("Submission-only branch: Yukon dispatches verification.")
+          elif only_contract_available():
+              print("No submission: validate the protected contract and verifier without a score.")
+          else:
+              print("Submission present: full benchmark required.")
           PY
 
   benchmark:
     needs: changes
     if: needs.changes.outputs.benchmark == 'true'
-    # Exercise the same setup, isolated verification, and score upload as Yukon.
+    # A challenge-only PR checks setup and the contract; any submission gets the full flow.
     uses: ./.github/workflows/benchmark.yml
     with:
       ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      contract_only: ${{ needs.changes.outputs.contract_only == 'true' }}

@@ -65,6 +65,19 @@ class ClaimTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verifier.specialize_reference(template, claim)
 
+    def test_reference_template_uses_the_protected_contract(self):
+        path = Path(__file__).parent / "Reference.lean.in"
+        template = path.read_text()
+        self.assertIn("import Challenge", template)
+        self.assertIn("import Artifact", template)
+        self.assertIn("theorem certificate : Certificate program exponent", template)
+        specialized = verifier.specialize_reference(template, {"numerator": 29, "denominator": 100})
+        self.assertEqual(specialized, template.replace(
+            ":= 2 -- yukon:exponent-numerator", ":= 29 -- yukon:exponent-numerator"
+        ).replace(
+            ":= 1 -- yukon:exponent-denominator", ":= 100 -- yukon:exponent-denominator"
+        ))
+
     def test_rounding_never_improves_the_proved_exponent(self):
         for numerator, denominator in [(0, 1), (29, 100), (1, 3), (10**18, 10**18 - 1)]:
             claim = {"numerator": numerator, "denominator": denominator}
@@ -119,17 +132,22 @@ class ContractAndContainerTests(unittest.TestCase):
         })
         self.assertEqual(set(config["permitted_axioms"]), {"propext", "Quot.sound", "Classical.choice"})
         self.assertNotIn("sorryAx", config["permitted_axioms"])
+        self.assertEqual(config["challenge_module"], "Reference")
+        self.assertEqual(config["solution_module"], "Main")
 
     def test_reference_isolated_from_candidate_and_artifact_read_only(self):
         with patch.object(verifier.subprocess, "run") as run:
             run.return_value = subprocess.CompletedProcess([], 0)
-            verifier.container(IMAGE, ["lake", "build", "+Challenge:olean"],
-                               theorem="/reference", artifact="/delivered",
+            verifier.container(IMAGE, ["lake", "build", "+Reference:olean"],
+                               reference="/reference", artifact="/delivered",
                                build="/reference-build", writable_build=True)
         command = run.call_args_list[0].args[0]
-        self.assertIn("type=bind,src=/reference,dst=/workspace/theorem,readonly", command)
+        self.assertIn(
+            "type=bind,src=/reference,dst=/workspace/.yukon/reference-generated,readonly", command,
+        )
         self.assertIn("type=bind,src=/delivered,dst=/workspace/.yukon/generated,readonly", command)
         self.assertFalse(any("dst=/workspace/submission" in value for value in command))
+        self.assertFalse(any("dst=/workspace/theorem" in value for value in command))
         self.assertIn("--network=none", command)
         self.assertIn("--read-only", command)
         self.assertIn("--cap-drop=ALL", command)
@@ -184,9 +202,9 @@ class AcceptanceTests(unittest.TestCase):
                 if command[0] == "cat":
                     stage = "template"
                 elif command[0] == "lake":
-                    stage = "reference-build" if "+Challenge:olean" in command else "build"
+                    stage = "reference-build" if "+Reference:olean" in command else "build"
                 else:
-                    stage = "reference-export" if command[-1] == "Challenge" else "export"
+                    stage = "reference-export" if command[-1] == "Reference" else "export"
                 stages.append(stage)
                 if stage == failure:
                     raise subprocess.CalledProcessError(1, command)
@@ -200,10 +218,10 @@ class AcceptanceTests(unittest.TestCase):
                 self.assertEqual(shared_artifact, artifact_file)
                 if stage.startswith("reference-"):
                     self.assertNotIn("source", kwargs)
-                    self.assertEqual((kwargs["theorem"] / "Challenge.lean").read_text(), expected)
+                    self.assertEqual((kwargs["reference"] / "Reference.lean").read_text(), expected)
                     reference_build = kwargs["build"]
                 else:
-                    self.assertNotIn("theorem", kwargs)
+                    self.assertNotIn("reference", kwargs)
                     self.assertNotEqual(kwargs["build"], reference_build)
                     self.assertEqual(verifier.read_claim(kwargs["source"] / "claim.json"), claim)
                 if "stdout" in kwargs:

@@ -54,7 +54,7 @@ def triple(value, label):
     return value[0] + 3 * value[1] + 9 * value[2]
 
 
-DECODER_SOURCE = """import HermiteSVP
+DECODER_SOURCE = """import Challenge
 
 /-! Generated from validated submission/programs.json by the trusted verifier.
 Symbol codes: 0 blank, 1 zero, 2 one. Move codes: 0 left, 1 stay, 2 right.

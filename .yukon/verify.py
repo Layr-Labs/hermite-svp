@@ -30,7 +30,7 @@ FIXED_FILES = (
     ".yukon/Dockerfile", ".yukon/verify.py", ".yukon/export.py",
     ".yukon/artifact.py", ".yukon/generate_artifact.py", ".yukon/export-primitives.txt",
     "lean-toolchain", "lakefile.toml", "lake-manifest.json",
-    "HermiteSVP.lean", "comparator.json", "benchmark.json",
+    ".yukon/Reference.lean.in", "comparator.json", "benchmark.json", "LICENSE", "THIRD_PARTY_NOTICES.md",
     ".yukon/setup.sh", ".yukon/run.sh",
 )
 TIMEOUT = 900
@@ -170,7 +170,7 @@ def install_judge():
         os.replace(Path(temporary) / JUDGE.name, JUDGE)
 
 
-def container(image, command, source=None, theorem=None, artifact=None, build=None,
+def container(image, command, source=None, reference=None, artifact=None, build=None,
               writable_build=False, stdout=None):
     name = f"hermite-verifier-{uuid.uuid4().hex}"
     args = [
@@ -183,8 +183,9 @@ def container(image, command, source=None, theorem=None, artifact=None, build=No
     ]
     if source is not None:
         args += ["--mount", f"type=bind,src={source},dst=/workspace/submission,readonly"]
-    if theorem is not None:
-        args += ["--mount", f"type=bind,src={theorem},dst=/workspace/theorem,readonly"]
+    if reference is not None:
+        args += ["--mount",
+                 f"type=bind,src={reference},dst=/workspace/.yukon/reference-generated,readonly"]
     if artifact is not None:
         args += ["--mount", f"type=bind,src={artifact},dst=/workspace/.yukon/generated,readonly"]
     if build is not None:
@@ -216,8 +217,8 @@ def setup():
         )
         image = iid.read_text().strip()
         container(image, ["lake", "--no-build", "build",
-                          "+Mathlib:olean", "+HermiteSVP:olean",
-                          "+ContractTests:olean", "+Challenge:olean"])
+                          "+Mathlib:olean", "+Challenge:olean",
+                          "+ContractTests:olean", "+Reference:olean"])
         state_path.write_text(json.dumps({"image": image, "fingerprint": fingerprint()}) + "\n")
 
 
@@ -265,22 +266,22 @@ def verify():
         # Only the immutable image supplies trusted theorem text. The reference
         # sees the generated table but never candidate Lean or candidate oleans.
         template = container(
-            image, ["cat", "/workspace/theorem/Challenge.lean"], stdout=subprocess.PIPE,
+            image, ["cat", "/opt/Reference.lean.in"], stdout=subprocess.PIPE,
         ).stdout.decode("utf-8")
-        reference = specialize_reference(template, claim)
-        theorem = directory / "theorem"
-        theorem.mkdir()
-        (theorem / "Challenge.lean").write_text(reference)
+        reference_text = specialize_reference(template, claim)
+        reference = directory / "reference"
+        reference.mkdir()
+        (reference / "Reference.lean").write_text(reference_text)
         reference_build = directory / "reference-build"
         reference_build.mkdir()
         build = directory / "build"
         build.mkdir()
         challenge_export = directory / "challenge.export"
         solution_export = directory / "solution.export"
-        container(image, ["lake", "build", "+Challenge:olean"], theorem=theorem,
+        container(image, ["lake", "build", "+Reference:olean"], reference=reference,
                   artifact=artifact, build=reference_build, writable_build=True)
         with challenge_export.open("wb") as output:
-            container(image, ["python3", "/opt/export.py", "Challenge"], theorem=theorem,
+            container(image, ["python3", "/opt/export.py", "Reference"], reference=reference,
                       artifact=artifact, build=reference_build, stdout=output)
         container(image, ["lake", "build", "+Main:olean"],
                   source=source, artifact=artifact, build=build, writable_build=True)
@@ -302,7 +303,7 @@ def verify():
             "program_states": delivered.states,
             "artifact_source_sha256": hashlib.sha256(artifact_source.encode()).hexdigest(),
             "trusted_sha256": state["fingerprint"],
-            "reference_source_sha256": hashlib.sha256(reference.encode()).hexdigest(),
+            "reference_source_sha256": hashlib.sha256(reference_text.encode()).hexdigest(),
             "challenge_export_sha256": file_sha256(challenge_export),
             "solution_export_sha256": file_sha256(solution_export),
             "comparator_version": JUDGE_VERSION,

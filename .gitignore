@@ -1,5 +1,6 @@
 .lake/
 .yukon/generated/
+.yukon/reference-generated/
 .yukon/work/
 .yukon/tools/
 .yukon/image.json

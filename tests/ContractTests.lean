@@ -1,4 +1,4 @@
-import HermiteSVP
+import Challenge
 
 /-! Kernel-checked regressions for the public encoding, machine, and lattice
 contract. These are small examples and invariants, not a baseline submission. -/

@@ -1,5 +1,5 @@
 name = "hermite_svp"
-defaultTargets = ["HermiteSVP", "ContractTests"]
+defaultTargets = ["Challenge", "ContractTests"]
 
 [leanOptions]
 autoImplicit = false
@@ -10,8 +10,9 @@ git = "https://github.com/leanprover-community/mathlib4"
 rev = "0df444a360eaa60ab8c11dca51a86af692955474"
 
 [[lean_lib]]
-name = "HermiteSVP"
-roots = ["HermiteSVP"]
+name = "Machine"
+srcDir = "theorem"
+roots = ["Machine"]
 
 [[lean_lib]]
 name = "ContractTests"
@@ -27,6 +28,11 @@ roots = ["Artifact"]
 name = "Challenge"
 srcDir = "theorem"
 roots = ["Challenge"]
+
+[[lean_lib]]
+name = "Reference"
+srcDir = ".yukon/reference-generated"
+roots = ["Reference"]
 
 [[lean_lib]]
 name = "Main"
