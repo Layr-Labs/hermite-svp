@@ -1,0 +1,159 @@
+import RiscvCandidate.ProgramDivCallExit
+import RiscvCandidate.ProgramDivEntry
+
+namespace HermiteSVP.RiscvCandidate.ProgramDiv
+
+open Riscv RiscvZkvm.Rv64 ProgramLayout ProgramMemory ProgramDivBody
+
+set_option maxRecDepth 20000
+set_option maxHeartbeats 1000000
+
+theorem CallLayout.entryLayout (state : State) (layout : CallLayout state) :
+    LoopLayout (divisionEntryEnd state) := by
+  have frame := nestedFrame_of_sp state (divisionEntryEnd state) (divisionEntryEnd_sp state)
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩,
+    ?_, ?_, ?_, ?_, ?_⟩
+  · rw [divisionEntryEnd_q]; exact layout.safe .quotient
+  · exact layout.safe .remainder
+  · exact layout.safe .scratch
+  · rw [divisionEntryEnd_d]; exact layout.safe .divisor
+  · rw [divisionEntryEnd_q]; exact layout.separate .quotient .remainder trivial (by decide)
+  · rw [divisionEntryEnd_q]; exact layout.separate .quotient .scratch trivial (by decide)
+  · rw [divisionEntryEnd_q, divisionEntryEnd_d]
+    exact layout.separate .quotient .divisor trivial (by decide)
+  · exact layout.separate .remainder .scratch trivial (by decide)
+  · rw [divisionEntryEnd_d]; exact (layout.separate .remainder .divisor trivial (by decide)).symm
+  · rw [divisionEntryEnd_d]; exact (layout.separate .scratch .divisor trivial (by decide)).symm
+  · rw [frame]; exact layout.innerSafe state
+  · rw [divisionEntryEnd_q, frame]; exact layout.innerSeparate state .quotient
+  · rw [frame]; exact layout.innerSeparate state .remainder
+  · rw [frame]; exact layout.innerSeparate state .scratch
+  · rw [divisionEntryEnd_d, frame]; exact layout.innerSeparate state .divisor
+  · rw [divisionEntryEnd_n]; exact layout.safe .numerator
+  · rw [divisionEntryEnd_n, divisionEntryEnd_q]
+    exact (layout.separate .quotient .numerator trivial (by decide)).symm
+  · rw [divisionEntryEnd_n]; exact (layout.separate .remainder .numerator trivial (by decide)).symm
+  · rw [divisionEntryEnd_n]; exact (layout.separate .scratch .numerator trivial (by decide)).symm
+  · rw [divisionEntryEnd_n, frame]; exact layout.innerSeparate state .numerator
+
+structure PrefixResult (start finish : State) (negative : Bool)
+    (numerator divisor outputQ outputR : List Nat) : Prop where
+  pc : finish.pc = BitVec.ofNat 64 (4096 + 4 * 896)
+  quotientStored : Stores finish (start.getReg .x10) false outputQ
+  remainderStored : Stores finish remainderAddress false outputR
+  numeratorStored : Stores finish (start.getReg .x11) negative numerator
+  divisorStored : Stores finish (start.getReg .x12) false divisor
+  oneStored : Stores finish oneAddress false [1]
+  quotientValue : limbValue outputQ = limbValue numerator / limbValue divisor
+  remainderValue : limbValue outputR = limbValue numerator % limbValue divisor
+  sp : finish.getReg .x2 = ProgramFrame144.frameBase start
+  q : finish.getReg .x16 = start.getReg .x10
+  n : finish.getReg .x17 = start.getReg .x11
+  d : finish.getReg .x18 = start.getReg .x12
+  sign : finish.getReg .x19 = if negative then 1 else 0
+  intact : ProgramFrame144.Intact start finish
+  memory : ∀ address, OutsideSlot address (start.getReg .x10) →
+    OutsideSlot address remainderAddress → OutsideSlot address scratchAddress →
+    OutsideCallStack start address → finish.getMem address = start.getMem address
+
+theorem run_prefix (state : State) (negative : Bool) (numerator divisor : List Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 836))
+    (numeratorStored : Stores state (state.getReg .x11) negative numerator)
+    (divisorStored : Stores state (state.getReg .x12) false divisor)
+    (oneStored : Stores state oneAddress false [1])
+    (numeratorBound : limbValue numerator ≤ 2 ^ 5506)
+    (divisorBound : limbValue divisor ≤ 2 ^ 5506) (positive : 0 < limbValue divisor)
+    (layout : CallLayout state) :
+    ∃ finish steps outputQ outputR, Runs Program.image state finish steps steps ∧
+      steps ≤ 110720039 ∧ PrefixResult state finish negative numerator divisor outputQ outputR := by
+  have frame := layout.outerSafe state
+  have entryRun := run_entry state divisor pc divisorStored positive
+    (layout.safe .quotient) (layout.safe .numerator) (layout.safe .divisor)
+    (layout.safe .remainder) frame (layout.outerSeparate state .divisor)
+  have entryPC := divisionEntryEnd_pc state divisor pc divisorStored positive
+    (layout.safe .divisor) frame (layout.outerSeparate state .divisor)
+  have entryN : Stores (divisionEntryEnd state)
+      ((divisionEntryEnd state).getReg .x17) negative numerator := by
+    rw [divisionEntryEnd_n]
+    exact divisionEntryEnd_source state _ negative numerator numeratorStored
+      (layout.safe .numerator) (layout.safe .quotient) (layout.safe .remainder) frame
+      (layout.separate .quotient .numerator trivial (by decide)).symm
+      (layout.separate .remainder .numerator trivial (by decide)).symm
+      (layout.outerSeparate state .numerator)
+  have entryD : Stores (divisionEntryEnd state)
+      ((divisionEntryEnd state).getReg .x18) false divisor := by
+    rw [divisionEntryEnd_d]
+    exact divisionEntryEnd_source state _ false divisor divisorStored
+      (layout.safe .divisor) (layout.safe .quotient) (layout.safe .remainder) frame
+      (layout.separate .quotient .divisor trivial (by decide)).symm
+      (layout.separate .remainder .divisor trivial (by decide)).symm
+      (layout.outerSeparate state .divisor)
+  have entryQ : Stores (divisionEntryEnd state)
+      ((divisionEntryEnd state).getReg .x16) false [] := by
+    rw [divisionEntryEnd_q]
+    exact divisionEntryEnd_quotient state
+  obtain ⟨looped, loopSteps, outputQ, outputR, loopRun, loopCost, result⟩ :=
+    run_divisionLoop (divisionEntryEnd state) negative numerator divisor entryPC entryN entryQ
+      (divisionEntryEnd_remainder state) entryD
+      (divisionEntryEnd_counter state negative numerator numeratorStored
+        (layout.safe .numerator) frame (layout.outerSeparate state .numerator))
+      numeratorBound divisorBound positive (layout.entryLayout state)
+  have loopFrame : ProgramFrame144.frameBase (divisionEntryEnd state) = callFrameBase state :=
+    nestedFrame_of_sp state _ (divisionEntryEnd_sp state)
+  have registers (reg : Reg) (member : reg ∈ [Reg.x2, .x16, .x17, .x18, .x19]) :
+      (exitEnd looped).getReg reg = (divisionEntryEnd state).getReg reg :=
+    (exitEnd_registers looped reg).trans (result.registers reg member)
+  have memory (address : Word) (outsideQ : OutsideSlot address (state.getReg .x10))
+      (outsideR : OutsideSlot address remainderAddress)
+      (outsideS : OutsideSlot address scratchAddress) (outsideFrame : OutsideCallStack state address) :
+      (exitEnd looped).getMem address = state.getMem address := by
+    have loopOutsideQ : OutsideSlot address ((divisionEntryEnd state).getReg .x16) := by
+      rw [divisionEntryEnd_q]
+      exact outsideQ
+    have loopOutsideStack : OutsideStack (divisionEntryEnd state) address := by
+      change Outside address (ProgramFrame144.frameBase (divisionEntryEnd state)) 144
+      rw [loopFrame]
+      exact fun offset inside => outsideFrame offset (by omega)
+    have entryOutside : ∀ i < 17,
+        address ≠ wordAddress (ProgramFrame144.frameBase state) (8 * i) := by
+      intro i hi
+      rw [outerFrame_address]
+      exact outsideFrame (144 + 8 * i) (by omega)
+    rw [exitEnd_memory, result.memory address loopOutsideQ outsideR outsideS loopOutsideStack,
+      divisionEntryEnd_memory state address outsideQ outsideR entryOutside]
+  have entryIntact := divisionEntryEnd_intact state (layout.safe .quotient)
+    (layout.safe .remainder) frame (layout.outerSeparate state .quotient)
+    (layout.outerSeparate state .remainder)
+  have intact : ProgramFrame144.Intact state (exitEnd looped) := by
+    refine ⟨(registers .x2 (by simp)).trans (divisionEntryEnd_sp state), ?_⟩
+    intro i
+    rw [exitEnd_memory, result.memory _ ?_ ?_ ?_ ?_]
+    · exact entryIntact.2 i
+    · rw [divisionEntryEnd_q]
+      exact layout.savedOutsideSlot state .quotient i
+    · exact layout.savedOutsideSlot state .remainder i
+    · exact layout.savedOutsideSlot state .scratch i
+    · change Outside _ (ProgramFrame144.frameBase (divisionEntryEnd state)) 144
+      rw [loopFrame]
+      exact layout.savedOutsideInner state i
+  refine ⟨exitEnd looped, 38 + loopSteps + 1, outputQ, outputR,
+    (entryRun.thenDo loopRun).thenDo (run_exit looped result.pc), by omega, ?_⟩
+  refine ⟨exitEnd_pc looped result.pc result.counter, ?_,
+    exitEnd_stores looped _ false outputR result.remainderStored, ?_, ?_, ?_,
+    result.quotientValue, result.remainderValue,
+    (registers .x2 (by simp)).trans (divisionEntryEnd_sp state),
+    (registers .x16 (by simp)).trans (divisionEntryEnd_q state),
+    (registers .x17 (by simp)).trans (divisionEntryEnd_n state),
+    (registers .x18 (by simp)).trans (divisionEntryEnd_d state), ?_, intact, memory⟩
+  · rw [← divisionEntryEnd_q state]
+    exact exitEnd_stores looped _ false outputQ result.quotientStored
+  · exact layout.sourceStored state _ .numerator (by simp [CallSlot.written])
+      negative numerator numeratorStored memory
+  · exact layout.sourceStored state _ .divisor (by simp [CallSlot.written])
+      false divisor divisorStored memory
+  · exact layout.sourceStored state _ .one (by simp [CallSlot.written])
+      false [1] oneStored memory
+  · exact (registers .x19 (by simp)).trans (divisionEntryEnd_sign state negative numerator
+      numeratorStored (layout.safe .numerator) frame (layout.outerSeparate state .numerator))
+
+end HermiteSVP.RiscvCandidate.ProgramDiv

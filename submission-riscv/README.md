@@ -1,0 +1,58 @@
+This initial RISC-V submission claims **85,000,000,000,000 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
+
+The program uses exact integer LLL with Lovász parameter 7/8 and size-reduction parameter 1/2. `RiscvCandidate/LLLBridge.lean` connects the mathematical algorithm to the challenge's length, nonzero, and lattice-membership requirements. The execution proofs cover input decoding, Gram matrix construction, fraction-free elimination, every reduction and swap, output serialization, and HALT.
+
+`RiscvCandidate/Program.lean` contains the actual 930-word RV64IM image (3,720 bytes), with an assembly comment beside each word. `programs.json` contains the same image and no constant data. The public certificate binds the checked execution to that exact delivered image.
+
+The cycle claim deliberately uses loose bounds suitable for an initial baseline. `RiscvCandidate/MainSolves.lean` combines these bounds:
+
+| Component | Proved cycle bound |
+| --- | ---: |
+| Initialization for dimensions 2 through 8 | 80,000,020,000 |
+| Complete LLL loop | 84,040,000,000,001 |
+| Output and successful HALT | 158 |
+| Combined bound | 84,120,000,020,159 |
+
+Dimension one takes seven cycles. The larger claim of 85 trillion covers every dimension. These are universal bounds on the fixed executor's modeled cycles; wall-clock benchmark timings are not the score.
+
+Each integer occupies a 4096-byte slot. The first word is a sign bit, the second is the used limb count, and the remaining used words store little-endian 32-bit limbs. The capacity is 256 limbs, or 8192 magnitude bits. Zero has sign zero and length zero. Arithmetic results use separate temporary slots before being copied into the basis or coefficient arrays. Capacity violations, invalid division, and exhaustion of the 16808-iteration LLL cap halt with failure.
+
+The arithmetic calling convention uses `x10` for the destination, `x11` and `x12` for operands, and `x1` for the return address. Registers `x5` through `x15` may change; registers `x16` through `x31` are preserved. The program sets the stack top to `0x3000000`. Basis rows begin at `0x100000`, coefficients at `0x140000`, the initial Gram matrix at `0x180000`, determinants at `0x1c0000`, and temporary integers at `0x200000`. Matrices use a fixed row stride of eight integer slots. The input basis is transposed into this row representation.
+
+To generate the delivered-program module, check the complete proof, and validate the submission files, run from the repository root:
+
+```sh
+python3 .yukon/generate_artifact.py --track riscv
+lake build +RiscvMain:olean
+python3 .yukon/verify.py check-submission --track riscv
+```
+
+The official score is written only after the Linux verifier and Comparator accept the submission:
+
+```sh
+bash .yukon/setup.sh --track riscv
+bash .yukon/run.sh --track riscv
+```
+
+To replay the included smoke cases through the protected Lean executor:
+
+```sh
+lake build RiscvCandidate.Program
+lake env lean --run submission-riscv/RiscvCandidate/ProgramSmoke.lean
+```
+
+To regenerate `programs.json` exactly from the checked-in Lean word list, run this from the repository root:
+
+```python
+import json
+import re
+from pathlib import Path
+
+root = Path("submission-riscv")
+source = (root / "RiscvCandidate/Program.lean").read_text()
+body = source.split("def code : List (BitVec 32) := [", 1)[1].split("\n]", 1)[0]
+code = [int(word, 16) for word in re.findall(r"^\s*(0x[0-9a-f]+)", body, re.M)]
+(root / "programs.json").write_text(json.dumps({"code": code, "data": []}) + "\n")
+```
+
+The `Hex*` modules vendor the mathematical LLL development from `kim-em/hex-dev`; each source preserves its revision and Apache-2.0 attribution. Execution-composition helpers also retain attribution to `Layr-Labs/commit.golf`. The certificate uses only Lean's permitted `propext`, `Classical.choice`, and `Quot.sound` axioms.

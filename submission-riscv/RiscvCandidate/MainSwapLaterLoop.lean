@@ -1,0 +1,133 @@
+import RiscvCandidate.MainSwapLaterIteration
+
+namespace HermiteSVP.RiscvCandidate.MainSwapLater
+
+open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout MainExecution
+open MainSwapRows (MainExceptColumn)
+set_option maxRecDepth 10000
+set_option maxHeartbeats 1500000
+
+def PrefixStored (state : State) (n k stop : Nat)
+    (previous next B den : Int) (a b : Nat → Int) : Prop :=
+  ∀ i, i < n → k < i →
+    StoresInt state (workSlot (64+8*i+(k-1)))
+      (if i<stop then (previous*a i+B*b i)/den else b i) ∧
+    StoresInt state (workSlot (64+8*i+k))
+      (if i<stop then (next*b i-B*a i)/den else a i)
+
+def temporaryIndices : List Nat := [256,257,258,259,275,276,277,280,281]
+def Untouched (k stop slot : Nat) : Prop :=
+  slot∉temporaryIndices ∧ ∀ i, k < i → i<stop → slot≠64+8*i+(k-1) ∧ slot≠64+8*i+k
+
+theorem different_row (k i r : Nat) (positive : 0<k) (hk : k<8) (hi : i<8) (hr : r<8)
+    (different : i≠r) :
+    64+8*i+(k-1) ∉ rowWritten k r ∧ 64+8*i+k ∉ rowWritten k r := by
+  constructor <;> simp [rowWritten] <;> omega
+
+theorem untouched_row {k stop slot : Nat} (untouched : Untouched k (stop+1) slot)
+    (later : k<stop) : slot∉rowWritten k stop := by
+  have last := untouched.2 stop later (by omega)
+  have tmp := untouched.1
+  simp only [temporaryIndices,List.mem_cons,List.not_mem_nil,or_false,not_or] at tmp
+  simp only [rowWritten,List.mem_cons,List.not_mem_nil,or_false,not_or]
+  tauto
+
+theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int) (a b : Nat → Int)
+    (positiveIndex : 0<k) (hk : k<n) (hn : n≤8) (within : k+1+count≤n)
+    (pc : state.pc=BitVec.ofNat 64 (4096+4*(if k+1<n then 419 else 485)))
+    (control : MainSwapRows.Control state n k (k+1))
+    (stable : StableStored state k previous next B den)
+    (stored : PrefixStored state n k (k+1) previous next B den a b)
+    (previousBound : previous.natAbs≤2^304) (nextBound : next.natAbs≤2^304)
+    (BBound : B.natAbs≤2^610) (denBound : den.natAbs≤2^304) (positive : 0<den)
+    (aBound : ∀ i, i < n → k < i → (a i).natAbs≤2^610)
+    (bBound : ∀ i, i < n → k < i → (b i).natAbs≤2^610) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤225965552*count ∧
+      finish.pc=BitVec.ofNat 64 (4096+4*(if k+1+count<n then 419 else 485)) ∧
+      MainSwapRows.Control finish n k (k+1+count) ∧ MainExceptColumn state finish ∧
+      StableStored finish k previous next B den ∧
+      PrefixStored finish n k (k+1+count) previous next B den a b ∧
+      (∀ slot, slot<288 → Untouched k (k+1+count) slot → SlotMemoryEq state finish (workSlot slot)) := by
+  induction count with
+  | zero =>
+    exact ⟨state,0,0,Runs.zero _ _,by omega,pc,control,MainExceptColumn.refl state,
+      stable,stored,fun _ _ _ => SlotMemoryEq.refl _ _⟩
+  | succ count ih =>
+    have before : k+1+count<n := by omega
+    have later : k<k+1+count := by omega
+    obtain ⟨middle,steps,cycles,run,budget,middlePc,middleControl,main,middleStable,middleStored,memory⟩ :=
+      ih (by omega)
+    have current := middleStored (k+1+count) before later
+    simp only [lt_self_iff_false,↓reduceIte] at current
+    obtain ⟨finish,nextSteps,nextCycles,nextRun,nextBudget,nextPc,nextControl,nextMain,
+        nextStable,bResult,aResult,nextMemory⟩ :=
+      run_iteration middle n k (k+1+count) previous next B (a (k+1+count)) (b (k+1+count)) den
+        positiveIndex (by omega) (by omega) hn
+        (by simpa only [if_pos before] using middlePc) middleControl middleStable current.2 current.1
+        previousBound nextBound BBound (aBound _ before later) (bBound _ before later) denBound positive
+    refine ⟨finish,steps+nextSteps,cycles+nextCycles,run.thenDo nextRun,by omega,?_,?_,
+      main.trans nextMain,nextStable,?_,?_⟩
+    · simpa only [Nat.add_assoc] using nextPc
+    · simpa only [Nat.add_assoc] using nextControl
+    · intro r hr rLater
+      by_cases equal : r=k+1+count
+      · subst r
+        simp only [show k+1+count<k+1+(count+1) by omega,↓reduceIte]
+        exact ⟨bResult,aResult⟩
+      · have separate := different_row k r (k+1+count) positiveIndex (by omega) (by omega) (by omega) equal
+        have old := middleStored r hr rLater
+        have framedB := old.1.frame (nextMemory _ (by omega) separate.1)
+        have framedA := old.2.frame (nextMemory _ (by omega) separate.2)
+        have sameTest : r<k+1+(count+1) ↔ r<k+1+count := by omega
+        simpa only [sameTest] using And.intro framedB framedA
+    · intro slot inside untouched
+      have prior : Untouched k (k+1+count) slot :=
+        ⟨untouched.1,fun r lower upper => untouched.2 r lower (by omega)⟩
+      have last : slot∉rowWritten k (k+1+count) :=
+        untouched_row (by simpa only [Nat.add_assoc] using untouched) later
+      exact (memory slot inside prior).trans (nextMemory slot inside last)
+
+theorem run_loop (state : State) (n k j : Nat) (previous next B den : Int) (a b : Nat → Int)
+    (positiveIndex : 0<k) (hk : k<n) (hn : n≤8)
+    (pc : state.pc=BitVec.ofNat 64 (4096+4*417))
+    (control : MainSwapRows.Control state n k j)
+    (stable : StableStored state k previous next B den)
+    (stored : ∀ i, i < n → k < i →
+      StoresInt state (workSlot (64+8*i+(k-1))) (b i) ∧
+      StoresInt state (workSlot (64+8*i+k)) (a i))
+    (previousBound : previous.natAbs≤2^304) (nextBound : next.natAbs≤2^304)
+    (BBound : B.natAbs≤2^610) (denBound : den.natAbs≤2^304) (positive : 0<den)
+    (aBound : ∀ i, i < n → k < i → (a i).natAbs≤2^610)
+    (bBound : ∀ i, i < n → k < i → (b i).natAbs≤2^610) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
+      cycles≤2+225965552*(n-(k+1)) ∧
+      finish.pc=BitVec.ofNat 64 (4096+4*485) ∧
+      MainSwapRows.Control finish n k n ∧ MainExceptColumn state finish ∧
+      StableStored finish k previous next B den ∧
+      (∀ i, i < n → k < i →
+        StoresInt finish (workSlot (64+8*i+(k-1))) ((previous*a i+B*b i)/den) ∧
+        StoresInt finish (workSlot (64+8*i+k)) ((next*b i-B*a i)/den)) ∧
+      (∀ slot, slot<288 → Untouched k n slot → SlotMemoryEq state finish (workSlot slot)) := by
+  have beginRun := run_entry state pc
+  have fields := entryEnd_fields state n k j pc control (by omega) hn
+  have initialStored : PrefixStored (entryEnd state) n k (k+1) previous next B den a b := by
+    intro r hr later
+    simp only [show ¬r<k+1 by omega,↓reduceIte]
+    exact ⟨(stored r hr later).1.frame (fun _ _ => fields.2.2.2 _),
+      (stored r hr later).2.frame (fun _ _ => fields.2.2.2 _)⟩
+  obtain ⟨finish,steps,cycles,run,budget,finishPc,finishControl,main,finishStable,finishStored,memory⟩ :=
+    run_prefix (entryEnd state) n k (n-(k+1)) previous next B den a b positiveIndex hk hn
+      (by omega) fields.1 fields.2.1 (stable.frame fields.2.2.2) initialStored
+      previousBound nextBound BBound denBound positive aBound bBound
+  have total : k+1+(n-(k+1))=n := by omega
+  rw [total] at finishPc finishControl finishStored memory
+  refine ⟨finish,2+steps,2+cycles,beginRun.thenDo run,by omega,?_,finishControl,
+    fields.2.2.1.trans main,finishStable,?_,?_⟩
+  · simpa only [lt_self_iff_false,↓reduceIte] using finishPc
+  · intro r hr later
+    simpa only [if_pos hr] using finishStored r hr later
+  · intro slot inside untouched
+    exact (show SlotMemoryEq state (entryEnd state) (workSlot slot) from
+      fun _ _ => fields.2.2.2 _).trans (memory slot inside untouched)
+
+end HermiteSVP.RiscvCandidate.MainSwapLater

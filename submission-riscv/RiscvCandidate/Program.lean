@@ -1,0 +1,1066 @@
+import RiscvMachine
+import RiscvCandidate.LimbShift
+import Challenge
+
+/-!
+Concrete RV64IM LLL baseline image. Every arithmetic operation is implemented
+with ordinary instructions. The sign/length/32-bit-limb representation and
+fixed scratch addresses are defined below. Overflow, invalid
+division, or exhausted outer-loop fuel produce a nonzero HALT status.
+This image alone is not a submission certificate: its complete refinement
+and worst-case cycle proof remain separate obligations.
+-/
+
+namespace HermiteSVP.RiscvCandidate.Program
+
+open Riscv
+
+set_option maxRecDepth 20000
+set_option maxHeartbeats 4000000
+
+def limbCapacity : Nat := 256
+def integerBytes : Nat := 4096
+def basisBase : Nat := 0x100000
+def coefficientsBase : Nat := 0x140000
+def gramBase : Nat := 0x180000
+def determinantsBase : Nat := 0x1c0000
+def temporaryBase : Nat := 0x200000
+def stackTop : Nat := 0x3000000
+
+/-- The exact decoded instruction image; comments give the assembly source. -/
+def code : List (BitVec 32) := [
+  -- entry:
+  0x00100293, -- addi x5,x0,1
+  0x00560463, -- beq x12,x5,dimension_one
+  0x0180006f, -- jal x0,main
+  -- dimension_one:
+  0x00853303, -- ld x6,8(x10)
+  0x0065b023, -- sd x6,0(x11)
+  0x00100293, -- addi x5,x0,1
+  0x00000513, -- addi x10,x0,0
+  0x00000073, -- ecall
+  -- main:
+  0x03000137, -- lui x2,12288
+  0x00060913, -- addi x18,x12,0
+  0x0021a537, -- lui x10,538
+  0x00100593, -- addi x11,x0,1
+  0x029000ef, -- jal x1,set_word
+  0x0021b537, -- lui x10,539
+  0x00200593, -- addi x11,x0,2
+  0x01d000ef, -- jal x1,set_word
+  0x0021c537, -- lui x10,540
+  0x00700593, -- addi x11,x0,7
+  0x011000ef, -- jal x1,set_word
+  0x0021d537, -- lui x10,541
+  0x00800593, -- addi x11,x0,8
+  0x005000ef, -- jal x1,set_word
+  0x00000993, -- addi x19,x0,0
+  -- input_row:
+  0x00000a13, -- addi x20,x0,0
+  -- input_col:
+  0x032a02b3, -- mul x5,x20,x18
+  0x013282b3, -- add x5,x5,x19
+  0x00329293, -- slli x5,x5,3
+  0x00010337, -- lui x6,16
+  0x00830313, -- addi x6,x6,8
+  0x006282b3, -- add x5,x5,x6
+  0x0002b583, -- ld x11,x5,0
+  0x00399513, -- slli x10,x19,3
+  0x01450533, -- add x10,x10,x20
+  0x00c51513, -- slli x10,x10,12
+  0x001007b7, -- lui x15,256
+  0x00f50533, -- add x10,x10,x15
+  0x7c8000ef, -- jal x1,set_word
+  0x001a0a13, -- addi x20,x20,1
+  0xfd2a64e3, -- bltu x20,x18,input_col
+  0x00198993, -- addi x19,x19,1
+  0xfb29eee3, -- bltu x19,x18,input_row
+  0x00000993, -- addi x19,x0,0
+  -- gram_row:
+  0x00000a13, -- addi x20,x0,0
+  -- gram_col:
+  0x00000a93, -- addi x21,x0,0
+  0x00000b13, -- addi x22,x0,0
+  -- gram_dot:
+  0x00399293, -- slli x5,x19,3
+  0x015282b3, -- add x5,x5,x21
+  0x00c29293, -- slli x5,x5,12
+  0x001007b7, -- lui x15,256
+  0x00f282b3, -- add x5,x5,x15
+  0x0102b303, -- ld x6,x5,16
+  0x0002b383, -- ld x7,x5,0
+  0x00038463, -- beq x7,x0,gram_left_positive
+  0x40600333, -- sub x6,x0,x6
+  -- gram_left_positive:
+  0x003a1293, -- slli x5,x20,3
+  0x015282b3, -- add x5,x5,x21
+  0x00c29293, -- slli x5,x5,12
+  0x001007b7, -- lui x15,256
+  0x00f282b3, -- add x5,x5,x15
+  0x0102b383, -- ld x7,x5,16
+  0x0002b403, -- ld x8,x5,0
+  0x00040463, -- beq x8,x0,gram_right_positive
+  0x407003b3, -- sub x7,x0,x7
+  -- gram_right_positive:
+  0x02730333, -- mul x6,x6,x7
+  0x006b0b33, -- add x22,x22,x6
+  0x001a8a93, -- addi x21,x21,1
+  0xfb2ae6e3, -- bltu x21,x18,gram_dot
+  0x00399513, -- slli x10,x19,3
+  0x01450533, -- add x10,x10,x20
+  0x00c51513, -- slli x10,x10,12
+  0x001807b7, -- lui x15,384
+  0x00f50533, -- add x10,x10,x15
+  0x000b0593, -- addi x11,x22,0
+  0x734000ef, -- jal x1,set_word
+  0x001a0a13, -- addi x20,x20,1
+  0xf92a60e3, -- bltu x20,x18,gram_col
+  0x00198993, -- addi x19,x19,1
+  0xf729eae3, -- bltu x19,x18,gram_row
+  0x001c0537, -- lui x10,448
+  0x0021a5b7, -- lui x11,538
+  0x6e0000ef, -- jal x1,copy
+  0x00000993, -- addi x19,x0,0
+  -- gso_step:
+  0x00198a13, -- addi x20,x19,1
+  0x00ca1513, -- slli x10,x20,12
+  0x001c07b7, -- lui x15,448
+  0x00f50533, -- add x10,x10,x15
+  0x00399593, -- slli x11,x19,3
+  0x013585b3, -- add x11,x11,x19
+  0x00c59593, -- slli x11,x11,12
+  0x001807b7, -- lui x15,384
+  0x00f585b3, -- add x11,x11,x15
+  0x6b4000ef, -- jal x1,copy
+  0x00ca1293, -- slli x5,x20,12
+  0x001c07b7, -- lui x15,448
+  0x00f282b3, -- add x5,x5,x15
+  0x0082b303, -- ld x6,x5,8
+  0x68030463, -- beq x6,x0,failure
+  0x0002b303, -- ld x6,x5,0
+  0x68031063, -- bne x6,x0,failure
+  0x00098a13, -- addi x20,x19,0
+  -- gso_copy_column:
+  0x003a1513, -- slli x10,x20,3
+  0x01350533, -- add x10,x10,x19
+  0x00c51513, -- slli x10,x10,12
+  0x001407b7, -- lui x15,320
+  0x00f50533, -- add x10,x10,x15
+  0x003a1593, -- slli x11,x20,3
+  0x013585b3, -- add x11,x11,x19
+  0x00c59593, -- slli x11,x11,12
+  0x001807b7, -- lui x15,384
+  0x00f585b3, -- add x11,x11,x15
+  0x668000ef, -- jal x1,copy
+  0x001a0a13, -- addi x20,x20,1
+  0xfd2a68e3, -- bltu x20,x18,gso_copy_column
+  0x00198a13, -- addi x20,x19,1
+  0x0d2a7e63, -- bgeu x20,x18,gso_done
+  -- gso_update_row:
+  0x00198a93, -- addi x21,x19,1
+  -- gso_update_col:
+  0x00200537, -- lui x10,512
+  0x00399593, -- slli x11,x19,3
+  0x013585b3, -- add x11,x11,x19
+  0x00c59593, -- slli x11,x11,12
+  0x001807b7, -- lui x15,384
+  0x00f585b3, -- add x11,x11,x15
+  0x003a1613, -- slli x12,x20,3
+  0x01560633, -- add x12,x12,x21
+  0x00c61613, -- slli x12,x12,12
+  0x001807b7, -- lui x15,384
+  0x00f60633, -- add x12,x12,x15
+  0x111000ef, -- jal x1,mul
+  0x00201537, -- lui x10,513
+  0x003a1593, -- slli x11,x20,3
+  0x013585b3, -- add x11,x11,x19
+  0x00c59593, -- slli x11,x11,12
+  0x001807b7, -- lui x15,384
+  0x00f585b3, -- add x11,x11,x15
+  0x00399613, -- slli x12,x19,3
+  0x01560633, -- add x12,x12,x21
+  0x00c61613, -- slli x12,x12,12
+  0x001807b7, -- lui x15,384
+  0x00f60633, -- add x12,x12,x15
+  0x0e1000ef, -- jal x1,mul
+  0x00202537, -- lui x10,514
+  0x002005b7, -- lui x11,512
+  0x00201637, -- lui x12,513
+  0x6f4000ef, -- jal x1,sub
+  0x00203537, -- lui x10,515
+  0x002025b7, -- lui x11,514
+  0x00c99613, -- slli x12,x19,12
+  0x001c07b7, -- lui x15,448
+  0x00f60633, -- add x12,x12,x15
+  0x2bd000ef, -- jal x1,div
+  0x003a1513, -- slli x10,x20,3
+  0x01550533, -- add x10,x10,x21
+  0x00c51513, -- slli x10,x10,12
+  0x001807b7, -- lui x15,384
+  0x00f50533, -- add x10,x10,x15
+  0x002035b7, -- lui x11,515
+  0x5b0000ef, -- jal x1,copy
+  0x001a8a93, -- addi x21,x21,1
+  0xf52aece3, -- bltu x21,x18,gso_update_col
+  0x003a1513, -- slli x10,x20,3
+  0x01350533, -- add x10,x10,x19
+  0x00c51513, -- slli x10,x10,12
+  0x001807b7, -- lui x15,384
+  0x00f50533, -- add x10,x10,x15
+  0x584000ef, -- jal x1,zero
+  0x001a0a13, -- addi x20,x20,1
+  0xf32a6ae3, -- bltu x20,x18,gso_update_row
+  0x00198993, -- addi x19,x19,1
+  0xea9ff06f, -- jal x0,gso_step
+  -- gso_done:
+  0x00100993, -- addi x19,x0,1
+  0x00004bb7, -- lui x23,4
+  0x1a8b8b93, -- addi x23,x23,424
+  -- lll_outer:
+  0x4f29fa63, -- bgeu x19,x18,output
+  0x540b8a63, -- beq x23,x0,failure
+  0xfffb8b93, -- addi x23,x23,-1
+  0xfff98a13, -- addi x20,x19,-1
+  -- reduce_column:
+  0x001a0c13, -- addi x24,x20,1
+  0x00200537, -- lui x10,512
+  0x00399593, -- slli x11,x19,3
+  0x014585b3, -- add x11,x11,x20
+  0x00c59593, -- slli x11,x11,12
+  0x001407b7, -- lui x15,320
+  0x00f585b3, -- add x11,x11,x15
+  0x00399613, -- slli x12,x19,3
+  0x01460633, -- add x12,x12,x20
+  0x00c61613, -- slli x12,x12,12
+  0x001407b7, -- lui x15,320
+  0x00f60633, -- add x12,x12,x15
+  0x638000ef, -- jal x1,add
+  0x002005b7, -- lui x11,512
+  0x00cc1613, -- slli x12,x24,12
+  0x001c07b7, -- lui x15,448
+  0x00f60633, -- add x12,x12,x15
+  0x5d4000ef, -- jal x1,compare_abs
+  0x00100293, -- addi x5,x0,1
+  0x16551a63, -- bne x10,x5,reduce_next
+  0x00201537, -- lui x10,513
+  0x002005b7, -- lui x11,512
+  0x00cc1613, -- slli x12,x24,12
+  0x001c07b7, -- lui x15,448
+  0x00f60633, -- add x12,x12,x15
+  0x604000ef, -- jal x1,add
+  0x00202537, -- lui x10,514
+  0x00cc1593, -- slli x11,x24,12
+  0x001c07b7, -- lui x15,448
+  0x00f585b3, -- add x11,x11,x15
+  0x00cc1613, -- slli x12,x24,12
+  0x001c07b7, -- lui x15,448
+  0x00f60633, -- add x12,x12,x15
+  0x5e4000ef, -- jal x1,add
+  0x00210537, -- lui x10,528
+  0x002015b7, -- lui x11,513
+  0x00202637, -- lui x12,514
+  0x1bd000ef, -- jal x1,div
+  0x00000a93, -- addi x21,x0,0
+  -- reduce_basis:
+  0x00203537, -- lui x10,515
+  0x002105b7, -- lui x11,528
+  0x003a1613, -- slli x12,x20,3
+  0x01560633, -- add x12,x12,x21
+  0x00c61613, -- slli x12,x12,12
+  0x001007b7, -- lui x15,256
+  0x00f60633, -- add x12,x12,x15
+  0x794000ef, -- jal x1,mul
+  0x00204537, -- lui x10,516
+  0x00399593, -- slli x11,x19,3
+  0x015585b3, -- add x11,x11,x21
+  0x00c59593, -- slli x11,x11,12
+  0x001007b7, -- lui x15,256
+  0x00f585b3, -- add x11,x11,x15
+  0x00203637, -- lui x12,515
+  0x598000ef, -- jal x1,sub
+  0x00399513, -- slli x10,x19,3
+  0x01550533, -- add x10,x10,x21
+  0x00c51513, -- slli x10,x10,12
+  0x001007b7, -- lui x15,256
+  0x00f50533, -- add x10,x10,x15
+  0x002045b7, -- lui x11,516
+  0x46c000ef, -- jal x1,copy
+  0x001a8a93, -- addi x21,x21,1
+  0xfb2ae0e3, -- bltu x21,x18,reduce_basis
+  0x00000a93, -- addi x21,x0,0
+  0x060a0463, -- beq x20,x0,reduce_pivot
+  -- reduce_nu:
+  0x00203537, -- lui x10,515
+  0x002105b7, -- lui x11,528
+  0x003a1613, -- slli x12,x20,3
+  0x01560633, -- add x12,x12,x21
+  0x00c61613, -- slli x12,x12,12
+  0x001407b7, -- lui x15,320
+  0x00f60633, -- add x12,x12,x15
+  0x728000ef, -- jal x1,mul
+  0x00204537, -- lui x10,516
+  0x00399593, -- slli x11,x19,3
+  0x015585b3, -- add x11,x11,x21
+  0x00c59593, -- slli x11,x11,12
+  0x001407b7, -- lui x15,320
+  0x00f585b3, -- add x11,x11,x15
+  0x00203637, -- lui x12,515
+  0x52c000ef, -- jal x1,sub
+  0x00399513, -- slli x10,x19,3
+  0x01550533, -- add x10,x10,x21
+  0x00c51513, -- slli x10,x10,12
+  0x001407b7, -- lui x15,320
+  0x00f50533, -- add x10,x10,x15
+  0x002045b7, -- lui x11,516
+  0x400000ef, -- jal x1,copy
+  0x001a8a93, -- addi x21,x21,1
+  0xfb4ae0e3, -- bltu x21,x20,reduce_nu
+  -- reduce_pivot:
+  0x00203537, -- lui x10,515
+  0x002105b7, -- lui x11,528
+  0x00cc1613, -- slli x12,x24,12
+  0x001c07b7, -- lui x15,448
+  0x00f60633, -- add x12,x12,x15
+  0x6cc000ef, -- jal x1,mul
+  0x00204537, -- lui x10,516
+  0x00399593, -- slli x11,x19,3
+  0x014585b3, -- add x11,x11,x20
+  0x00c59593, -- slli x11,x11,12
+  0x001407b7, -- lui x15,320
+  0x00f585b3, -- add x11,x11,x15
+  0x00203637, -- lui x12,515
+  0x4d0000ef, -- jal x1,sub
+  0x00399513, -- slli x10,x19,3
+  0x01450533, -- add x10,x10,x20
+  0x00c51513, -- slli x10,x10,12
+  0x001407b7, -- lui x15,320
+  0x00f50533, -- add x10,x10,x15
+  0x002045b7, -- lui x11,516
+  0x3a4000ef, -- jal x1,copy
+  -- reduce_next:
+  0x000a0663, -- beq x20,x0,lovasz
+  0xfffa0a13, -- addi x20,x20,-1
+  0xe39ff06f, -- jal x0,reduce_column
+  -- lovasz:
+  0xfff98a13, -- addi x20,x19,-1
+  0x00198c13, -- addi x24,x19,1
+  0x00200537, -- lui x10,512
+  0x00cc1593, -- slli x11,x24,12
+  0x001c07b7, -- lui x15,448
+  0x00f585b3, -- add x11,x11,x15
+  0x00ca1613, -- slli x12,x20,12
+  0x001c07b7, -- lui x15,448
+  0x00f60633, -- add x12,x12,x15
+  0x65c000ef, -- jal x1,mul
+  0x00201537, -- lui x10,513
+  0x00399593, -- slli x11,x19,3
+  0x014585b3, -- add x11,x11,x20
+  0x00c59593, -- slli x11,x11,12
+  0x001407b7, -- lui x15,320
+  0x00f585b3, -- add x11,x11,x15
+  0x00399613, -- slli x12,x19,3
+  0x01460633, -- add x12,x12,x20
+  0x00c61613, -- slli x12,x12,12
+  0x001407b7, -- lui x15,320
+  0x00f60633, -- add x12,x12,x15
+  0x62c000ef, -- jal x1,mul
+  0x00216537, -- lui x10,534
+  0x002005b7, -- lui x11,512
+  0x00201637, -- lui x12,513
+  0x438000ef, -- jal x1,add
+  0x00202537, -- lui x10,514
+  0x002165b7, -- lui x11,534
+  0x0021d637, -- lui x12,541
+  0x60c000ef, -- jal x1,mul
+  0x00200537, -- lui x10,512
+  0x00c99593, -- slli x11,x19,12
+  0x001c07b7, -- lui x15,448
+  0x00f585b3, -- add x11,x11,x15
+  0x00c99613, -- slli x12,x19,12
+  0x001c07b7, -- lui x15,448
+  0x00f60633, -- add x12,x12,x15
+  0x5ec000ef, -- jal x1,mul
+  0x00203537, -- lui x10,515
+  0x002005b7, -- lui x11,512
+  0x0021c637, -- lui x12,540
+  0x5dc000ef, -- jal x1,mul
+  0x002025b7, -- lui x11,514
+  0x00203637, -- lui x12,515
+  0x39c000ef, -- jal x1,compare_abs
+  0x00054663, -- blt x10,x0,swap
+  0x00198993, -- addi x19,x19,1
+  0xd69ff06f, -- jal x0,lll_outer
+  -- swap:
+  0x00211537, -- lui x10,529
+  0x00c99593, -- slli x11,x19,12
+  0x001c07b7, -- lui x15,448
+  0x00f585b3, -- add x11,x11,x15
+  0x2c4000ef, -- jal x1,copy
+  0x00212537, -- lui x10,530
+  0x00399593, -- slli x11,x19,3
+  0x014585b3, -- add x11,x11,x20
+  0x00c59593, -- slli x11,x11,12
+  0x001407b7, -- lui x15,320
+  0x00f585b3, -- add x11,x11,x15
+  0x2a8000ef, -- jal x1,copy
+  0x00200537, -- lui x10,512
+  0x002165b7, -- lui x11,534
+  0x00211637, -- lui x12,529
+  0x788000ef, -- jal x1,div
+  0x00c99513, -- slli x10,x19,12
+  0x001c07b7, -- lui x15,448
+  0x00f50533, -- add x10,x10,x15
+  0x002005b7, -- lui x11,512
+  0x284000ef, -- jal x1,copy
+  0x00000a93, -- addi x21,x0,0
+  -- swap_basis:
+  0x00209537, -- lui x10,521
+  0x00399593, -- slli x11,x19,3
+  0x015585b3, -- add x11,x11,x21
+  0x00c59593, -- slli x11,x11,12
+  0x001007b7, -- lui x15,256
+  0x00f585b3, -- add x11,x11,x15
+  0x264000ef, -- jal x1,copy
+  0x00399513, -- slli x10,x19,3
+  0x01550533, -- add x10,x10,x21
+  0x00c51513, -- slli x10,x10,12
+  0x001007b7, -- lui x15,256
+  0x00f50533, -- add x10,x10,x15
+  0x003a1593, -- slli x11,x20,3
+  0x015585b3, -- add x11,x11,x21
+  0x00c59593, -- slli x11,x11,12
+  0x001007b7, -- lui x15,256
+  0x00f585b3, -- add x11,x11,x15
+  0x238000ef, -- jal x1,copy
+  0x003a1513, -- slli x10,x20,3
+  0x01550533, -- add x10,x10,x21
+  0x00c51513, -- slli x10,x10,12
+  0x001007b7, -- lui x15,256
+  0x00f50533, -- add x10,x10,x15
+  0x002095b7, -- lui x11,521
+  0x21c000ef, -- jal x1,copy
+  0x001a8a93, -- addi x21,x21,1
+  0xf92aece3, -- bltu x21,x18,swap_basis
+  0x00000a93, -- addi x21,x0,0
+  0x060a0863, -- beq x20,x0,swap_later_start
+  -- swap_prefix:
+  0x00209537, -- lui x10,521
+  0x00399593, -- slli x11,x19,3
+  0x015585b3, -- add x11,x11,x21
+  0x00c59593, -- slli x11,x11,12
+  0x001407b7, -- lui x15,320
+  0x00f585b3, -- add x11,x11,x15
+  0x1f0000ef, -- jal x1,copy
+  0x00399513, -- slli x10,x19,3
+  0x01550533, -- add x10,x10,x21
+  0x00c51513, -- slli x10,x10,12
+  0x001407b7, -- lui x15,320
+  0x00f50533, -- add x10,x10,x15
+  0x003a1593, -- slli x11,x20,3
+  0x015585b3, -- add x11,x11,x21
+  0x00c59593, -- slli x11,x11,12
+  0x001407b7, -- lui x15,320
+  0x00f585b3, -- add x11,x11,x15
+  0x1c4000ef, -- jal x1,copy
+  0x003a1513, -- slli x10,x20,3
+  0x01550533, -- add x10,x10,x21
+  0x00c51513, -- slli x10,x10,12
+  0x001407b7, -- lui x15,320
+  0x00f50533, -- add x10,x10,x15
+  0x002095b7, -- lui x11,521
+  0x1a8000ef, -- jal x1,copy
+  0x001a8a93, -- addi x21,x21,1
+  0xf94aece3, -- bltu x21,x20,swap_prefix
+  -- swap_later_start:
+  0x00198a93, -- addi x21,x19,1
+  0x112af663, -- bgeu x21,x18,swap_done
+  -- swap_later:
+  0x00213537, -- lui x10,531
+  0x003a9593, -- slli x11,x21,3
+  0x013585b3, -- add x11,x11,x19
+  0x00c59593, -- slli x11,x11,12
+  0x001407b7, -- lui x15,320
+  0x00f585b3, -- add x11,x11,x15
+  0x17c000ef, -- jal x1,copy
+  0x00214537, -- lui x10,532
+  0x003a9593, -- slli x11,x21,3
+  0x014585b3, -- add x11,x11,x20
+  0x00c59593, -- slli x11,x11,12
+  0x001407b7, -- lui x15,320
+  0x00f585b3, -- add x11,x11,x15
+  0x160000ef, -- jal x1,copy
+  0x00200537, -- lui x10,512
+  0x00ca1593, -- slli x11,x20,12
+  0x001c07b7, -- lui x15,448
+  0x00f585b3, -- add x11,x11,x15
+  0x00213637, -- lui x12,531
+  0x434000ef, -- jal x1,mul
+  0x00201537, -- lui x10,513
+  0x002125b7, -- lui x11,530
+  0x00214637, -- lui x12,532
+  0x424000ef, -- jal x1,mul
+  0x00202537, -- lui x10,514
+  0x002005b7, -- lui x11,512
+  0x00201637, -- lui x12,513
+  0x230000ef, -- jal x1,add
+  0x00215537, -- lui x10,533
+  0x002025b7, -- lui x11,514
+  0x00211637, -- lui x12,529
+  0x608000ef, -- jal x1,div
+  0x00200537, -- lui x10,512
+  0x00cc1593, -- slli x11,x24,12
+  0x001c07b7, -- lui x15,448
+  0x00f585b3, -- add x11,x11,x15
+  0x00214637, -- lui x12,532
+  0x3ec000ef, -- jal x1,mul
+  0x00201537, -- lui x10,513
+  0x002125b7, -- lui x11,530
+  0x00213637, -- lui x12,531
+  0x3dc000ef, -- jal x1,mul
+  0x00202537, -- lui x10,514
+  0x002005b7, -- lui x11,512
+  0x00201637, -- lui x12,513
+  0x1f0000ef, -- jal x1,sub
+  0x00203537, -- lui x10,515
+  0x002025b7, -- lui x11,514
+  0x00211637, -- lui x12,529
+  0x5c0000ef, -- jal x1,div
+  0x003a9513, -- slli x10,x21,3
+  0x01450533, -- add x10,x10,x20
+  0x00c51513, -- slli x10,x10,12
+  0x001407b7, -- lui x15,320
+  0x00f50533, -- add x10,x10,x15
+  0x002155b7, -- lui x11,533
+  0x0b4000ef, -- jal x1,copy
+  0x003a9513, -- slli x10,x21,3
+  0x01350533, -- add x10,x10,x19
+  0x00c51513, -- slli x10,x10,12
+  0x001407b7, -- lui x15,320
+  0x00f50533, -- add x10,x10,x15
+  0x002035b7, -- lui x11,515
+  0x098000ef, -- jal x1,copy
+  0x001a8a93, -- addi x21,x21,1
+  0xef2aeee3, -- bltu x21,x18,swap_later
+  -- swap_done:
+  0x00100293, -- addi x5,x0,1
+  0xb0598ce3, -- beq x19,x5,lll_outer
+  0xfff98993, -- addi x19,x19,-1
+  0xb11ff06f, -- jal x0,lll_outer
+  -- output:
+  0x00000993, -- addi x19,x0,0
+  0x00000a13, -- addi x20,x0,0
+  0x00020ab7, -- lui x21,32
+  -- output_loop:
+  0x003a1293, -- slli x5,x20,3
+  0x013282b3, -- add x5,x5,x19
+  0x00c29293, -- slli x5,x5,12
+  0x001007b7, -- lui x15,256
+  0x00f282b3, -- add x5,x5,x15
+  0x0082b303, -- ld x6,x5,8
+  0x00100393, -- addi x7,x0,1
+  0x0263ee63, -- bltu x7,x6,failure
+  0x00000313, -- addi x6,x0,0
+  0x0082b383, -- ld x7,x5,8
+  0x00038a63, -- beq x7,x0,output_zero
+  0x0102b303, -- ld x6,x5,16
+  0x0002b383, -- ld x7,x5,0
+  0x00038463, -- beq x7,x0,output_zero
+  0x40600333, -- sub x6,x0,x6
+  -- output_zero:
+  0x006ab023, -- sd x6,0(x21)
+  0x008a8a93, -- addi x21,x21,8
+  0x00198993, -- addi x19,x19,1
+  0xfb29ece3, -- bltu x19,x18,output_loop
+  0x00000513, -- addi x10,x0,0
+  0x00100293, -- addi x5,x0,1
+  0x00000073, -- ecall
+  -- failure:
+  0x00100513, -- addi x10,x0,1
+  0x00100293, -- addi x5,x0,1
+  0x00000073, -- ecall
+  -- zero:
+  0x00053023, -- sd x0,0(x10)
+  0x00053423, -- sd x0,8(x10)
+  0x00008067, -- jalr x0,x1,0
+  -- copy:
+  0x0005b283, -- ld x5,x11,0
+  0x0085b303, -- ld x6,x11,8
+  0x00553023, -- sd x5,0(x10)
+  0x00653423, -- sd x6,8(x10)
+  0x01050513, -- addi x10,x10,16
+  0x01058593, -- addi x11,x11,16
+  0x00030e63, -- beq x6,x0,copy_done
+  -- copy_loop:
+  0x0005b283, -- ld x5,x11,0
+  0x00553023, -- sd x5,0(x10)
+  0x00850513, -- addi x10,x10,8
+  0x00858593, -- addi x11,x11,8
+  0xfff30313, -- addi x6,x6,-1
+  0xfe0316e3, -- bne x6,x0,copy_loop
+  -- copy_done:
+  0x00008067, -- jalr x0,x1,0
+  -- set_word:
+  0x00000293, -- addi x5,x0,0
+  0x0005d663, -- bge x11,x0,set_word_positive
+  0x00100293, -- addi x5,x0,1
+  0x40b005b3, -- sub x11,x0,x11
+  -- set_word_positive:
+  0x00553023, -- sd x5,0(x10)
+  0x02059313, -- slli x6,x11,32
+  0x02035313, -- srli x6,x6,32
+  0x00653823, -- sd x6,16(x10)
+  0x0205d393, -- srli x7,x11,32
+  0x00753c23, -- sd x7,24(x10)
+  0x00200293, -- addi x5,x0,2
+  0x00039a63, -- bne x7,x0,set_word_store_len
+  0x00100293, -- addi x5,x0,1
+  0x00031663, -- bne x6,x0,set_word_store_len
+  0x00000293, -- addi x5,x0,0
+  0x00053023, -- sd x0,0(x10)
+  -- set_word_store_len:
+  0x00553423, -- sd x5,8(x10)
+  0x00008067, -- jalr x0,x1,0
+  -- normalize:
+  0x00853283, -- ld x5,x10,8
+  0x10000313, -- addi x6,x0,256
+  0xf65360e3, -- bltu x6,x5,failure
+  -- normalize_loop:
+  0x02028063, -- beq x5,x0,normalize_zero
+  0xfff28313, -- addi x6,x5,-1
+  0x00331313, -- slli x6,x6,3
+  0x00a30333, -- add x6,x6,x10
+  0x01033383, -- ld x7,x6,16
+  0x00039863, -- bne x7,x0,normalize_done
+  0xfff28293, -- addi x5,x5,-1
+  0xfe5ff06f, -- jal x0,normalize_loop
+  -- normalize_zero:
+  0x00053023, -- sd x0,0(x10)
+  -- normalize_done:
+  0x00553423, -- sd x5,8(x10)
+  0x00008067, -- jalr x0,x1,0
+  -- compare_abs:
+  0x0085b283, -- ld x5,x11,8
+  0x00863303, -- ld x6,x12,8
+  0x0262e863, -- bltu x5,x6,compare_less
+  0x02536a63, -- bltu x6,x5,compare_greater
+  -- compare_loop:
+  0x02028c63, -- beq x5,x0,compare_equal
+  0xfff28293, -- addi x5,x5,-1
+  0x00329313, -- slli x6,x5,3
+  0x006583b3, -- add x7,x11,x6
+  0x0103b383, -- ld x7,x7,16
+  0x00660433, -- add x8,x12,x6
+  0x01043403, -- ld x8,x8,16
+  0x0083e663, -- bltu x7,x8,compare_less
+  0x00746863, -- bltu x8,x7,compare_greater
+  0xfddff06f, -- jal x0,compare_loop
+  -- compare_less:
+  0xfff00513, -- addi x10,x0,-1
+  0x00008067, -- jalr x0,x1,0
+  -- compare_greater:
+  0x00100513, -- addi x10,x0,1
+  0x00008067, -- jalr x0,x1,0
+  -- compare_equal:
+  0x00000513, -- addi x10,x0,0
+  0x00008067, -- jalr x0,x1,0
+  -- add:
+  0x00000693, -- addi x13,x0,0
+  0x00c0006f, -- jal x0,signed_add
+  -- sub:
+  0x00100693, -- addi x13,x0,1
+  0x0040006f, -- jal x0,signed_add
+  -- signed_add:
+  0xf7010113, -- addi x2,x2,-144
+  0x00113023, -- sd x1,0(x2)
+  0x01013423, -- sd x16,8(x2)
+  0x01113823, -- sd x17,16(x2)
+  0x01213c23, -- sd x18,24(x2)
+  0x03313023, -- sd x19,32(x2)
+  0x03413423, -- sd x20,40(x2)
+  0x03513823, -- sd x21,48(x2)
+  0x03613c23, -- sd x22,56(x2)
+  0x05713023, -- sd x23,64(x2)
+  0x05813423, -- sd x24,72(x2)
+  0x05913823, -- sd x25,80(x2)
+  0x05a13c23, -- sd x26,88(x2)
+  0x07b13023, -- sd x27,96(x2)
+  0x07c13423, -- sd x28,104(x2)
+  0x07d13823, -- sd x29,112(x2)
+  0x07e13c23, -- sd x30,120(x2)
+  0x09f13023, -- sd x31,128(x2)
+  0x00050813, -- addi x16,x10,0
+  0x00058893, -- addi x17,x11,0
+  0x00060913, -- addi x18,x12,0
+  0x0008b983, -- ld x19,x17,0
+  0x00093a03, -- ld x20,x18,0
+  0x00da4a33, -- xor x20,x20,x13
+  0x09498463, -- beq x19,x20,add_magnitudes
+  0xf3dff0ef, -- jal x1,compare_abs
+  0x10050c63, -- beq x10,x0,signed_add_zero
+  0x00055a63, -- bge x10,x0,subtract_magnitudes
+  0x00088293, -- addi x5,x17,0
+  0x00090893, -- addi x17,x18,0
+  0x00028913, -- addi x18,x5,0
+  0x000a0993, -- addi x19,x20,0
+  -- subtract_magnitudes:
+  0x0088ba03, -- ld x20,x17,8
+  0x00893a83, -- ld x21,x18,8
+  0x00000b13, -- addi x22,x0,0
+  0x00000b93, -- addi x23,x0,0
+  -- sub_digit:
+  0x054b7263, -- bgeu x22,x20,sub_digits_done
+  0x003b1293, -- slli x5,x22,3
+  0x00588333, -- add x6,x17,x5
+  0x01033303, -- ld x6,x6,16
+  0x00000393, -- addi x7,x0,0
+  0x015b7663, -- bgeu x22,x21,sub_rhs_zero
+  0x005903b3, -- add x7,x18,x5
+  0x0103b383, -- ld x7,x7,16
+  -- sub_rhs_zero:
+  0x017383b3, -- add x7,x7,x23
+  0x40730433, -- sub x8,x6,x7
+  0x00733bb3, -- sltu x23,x6,x7
+  0x02041413, -- slli x8,x8,32
+  0x02045413, -- srli x8,x8,32
+  0x005802b3, -- add x5,x16,x5
+  0x0082b823, -- sd x8,16(x5)
+  0x001b0b13, -- addi x22,x22,1
+  0xfc1ff06f, -- jal x0,sub_digit
+  -- sub_digits_done:
+  0x01383023, -- sd x19,0(x16)
+  0x01483423, -- sd x20,8(x16)
+  0x00080513, -- addi x10,x16,0
+  0xe89ff0ef, -- jal x1,normalize
+  0x0a40006f, -- jal x0,signed_add_done
+  -- add_magnitudes:
+  0x0088ba03, -- ld x20,x17,8
+  0x00893a83, -- ld x21,x18,8
+  0x000a0c13, -- addi x24,x20,0
+  0x015a7463, -- bgeu x20,x21,add_max_known
+  0x000a8c13, -- addi x24,x21,0
+  -- add_max_known:
+  0x00000b13, -- addi x22,x0,0
+  0x00000b93, -- addi x23,x0,0
+  -- add_digit:
+  0x058b7663, -- bgeu x22,x24,add_digits_done
+  0x003b1293, -- slli x5,x22,3
+  0x00000313, -- addi x6,x0,0
+  0x00000393, -- addi x7,x0,0
+  0x014b7663, -- bgeu x22,x20,add_lhs_zero
+  0x00588333, -- add x6,x17,x5
+  0x01033303, -- ld x6,x6,16
+  -- add_lhs_zero:
+  0x015b7663, -- bgeu x22,x21,add_rhs_zero
+  0x005903b3, -- add x7,x18,x5
+  0x0103b383, -- ld x7,x7,16
+  -- add_rhs_zero:
+  0x00730433, -- add x8,x6,x7
+  0x01740433, -- add x8,x8,x23
+  0x02045b93, -- srli x23,x8,32
+  0x02041413, -- slli x8,x8,32
+  0x02045413, -- srli x8,x8,32
+  0x005802b3, -- add x5,x16,x5
+  0x0082b823, -- sd x8,16(x5)
+  0x001b0b13, -- addi x22,x22,1
+  0xfb9ff06f, -- jal x0,add_digit
+  -- add_digits_done:
+  0x000b8e63, -- beq x23,x0,add_store_len
+  0x10000293, -- addi x5,x0,256
+  0xd65c7ce3, -- bgeu x24,x5,failure
+  0x003c1293, -- slli x5,x24,3
+  0x005802b3, -- add x5,x16,x5
+  0x0172b823, -- sd x23,16(x5)
+  0x001c0c13, -- addi x24,x24,1
+  -- add_store_len:
+  0x01383023, -- sd x19,0(x16)
+  0x01883423, -- sd x24,8(x16)
+  0x00080513, -- addi x10,x16,0
+  0xdf1ff0ef, -- jal x1,normalize
+  0x00c0006f, -- jal x0,signed_add_done
+  -- signed_add_zero:
+  0x00080513, -- addi x10,x16,0
+  0xd59ff0ef, -- jal x1,zero
+  -- signed_add_done:
+  0x00013083, -- ld x1,x2,0
+  0x00813803, -- ld x16,x2,8
+  0x01013883, -- ld x17,x2,16
+  0x01813903, -- ld x18,x2,24
+  0x02013983, -- ld x19,x2,32
+  0x02813a03, -- ld x20,x2,40
+  0x03013a83, -- ld x21,x2,48
+  0x03813b03, -- ld x22,x2,56
+  0x04013b83, -- ld x23,x2,64
+  0x04813c03, -- ld x24,x2,72
+  0x05013c83, -- ld x25,x2,80
+  0x05813d03, -- ld x26,x2,88
+  0x06013d83, -- ld x27,x2,96
+  0x06813e03, -- ld x28,x2,104
+  0x07013e83, -- ld x29,x2,112
+  0x07813f03, -- ld x30,x2,120
+  0x08013f83, -- ld x31,x2,128
+  0x09010113, -- addi x2,x2,144
+  0x00008067, -- jalr x0,x1,0
+  -- mul:
+  0xf7010113, -- addi x2,x2,-144
+  0x00113023, -- sd x1,0(x2)
+  0x01013423, -- sd x16,8(x2)
+  0x01113823, -- sd x17,16(x2)
+  0x01213c23, -- sd x18,24(x2)
+  0x03313023, -- sd x19,32(x2)
+  0x03413423, -- sd x20,40(x2)
+  0x03513823, -- sd x21,48(x2)
+  0x03613c23, -- sd x22,56(x2)
+  0x05713023, -- sd x23,64(x2)
+  0x05813423, -- sd x24,72(x2)
+  0x05913823, -- sd x25,80(x2)
+  0x05a13c23, -- sd x26,88(x2)
+  0x07b13023, -- sd x27,96(x2)
+  0x07c13423, -- sd x28,104(x2)
+  0x07d13823, -- sd x29,112(x2)
+  0x07e13c23, -- sd x30,120(x2)
+  0x09f13023, -- sd x31,128(x2)
+  0x00050813, -- addi x16,x10,0
+  0x00058893, -- addi x17,x11,0
+  0x00060913, -- addi x18,x12,0
+  0x0088b983, -- ld x19,x17,8
+  0x00893a03, -- ld x20,x18,8
+  0x0a098e63, -- beq x19,x0,mul_zero
+  0x0a0a0c63, -- beq x20,x0,mul_zero
+  0x01498ab3, -- add x21,x19,x20
+  0x10000293, -- addi x5,x0,256
+  0xc952e8e3, -- bltu x5,x21,failure
+  0x01583423, -- sd x21,8(x16)
+  0x0008b283, -- ld x5,x17,0
+  0x00093303, -- ld x6,x18,0
+  0x0062c2b3, -- xor x5,x5,x6
+  0x00583023, -- sd x5,0(x16)
+  0x01080293, -- addi x5,x16,16
+  0x000a8313, -- addi x6,x21,0
+  -- mul_clear:
+  0x0002b023, -- sd x0,0(x5)
+  0x00828293, -- addi x5,x5,8
+  0xfff30313, -- addi x6,x6,-1
+  0xfe031ae3, -- bne x6,x0,mul_clear
+  0x00000a93, -- addi x21,x0,0
+  -- mul_row:
+  0x003a9293, -- slli x5,x21,3
+  0x00588333, -- add x6,x17,x5
+  0x01033283, -- ld x5,x6,16
+  0x00000493, -- addi x9,x0,0
+  0x01090613, -- addi x12,x18,16
+  0x003a9713, -- slli x14,x21,3
+  0x01070733, -- add x14,x14,x16
+  0x01070713, -- addi x14,x14,16
+  0x000a0793, -- addi x15,x20,0
+  -- limb_row_block:
+  0x02078e63, -- checked limbRowCode[0]
+  0x00063303, -- checked limbRowCode[1]
+  0x00073383, -- checked limbRowCode[2]
+  0x02628433, -- checked limbRowCode[3]
+  0x00740433, -- checked limbRowCode[4]
+  0x00940433, -- checked limbRowCode[5]
+  0x02041513, -- checked limbRowCode[6]
+  0x02055513, -- checked limbRowCode[7]
+  0x02045593, -- checked limbRowCode[8]
+  0x00a73023, -- checked limbRowCode[9]
+  0x00058493, -- checked limbRowCode[10]
+  0x00860613, -- checked limbRowCode[11]
+  0x00870713, -- checked limbRowCode[12]
+  0xfff78793, -- checked limbRowCode[13]
+  0xfc0796e3, -- checked limbRowCode[14]
+  0x00973023, -- checked limbRowCode[15]
+  0x001a8a93, -- addi x21,x21,1
+  0xf93aece3, -- bltu x21,x19,mul_row
+  0x00080513, -- addi x10,x16,0
+  0xc85ff0ef, -- jal x1,normalize
+  0x00c0006f, -- jal x0,mul_done
+  -- mul_zero:
+  0x00080513, -- addi x10,x16,0
+  0xbedff0ef, -- jal x1,zero
+  -- mul_done:
+  0x00013083, -- ld x1,x2,0
+  0x00813803, -- ld x16,x2,8
+  0x01013883, -- ld x17,x2,16
+  0x01813903, -- ld x18,x2,24
+  0x02013983, -- ld x19,x2,32
+  0x02813a03, -- ld x20,x2,40
+  0x03013a83, -- ld x21,x2,48
+  0x03813b03, -- ld x22,x2,56
+  0x04013b83, -- ld x23,x2,64
+  0x04813c03, -- ld x24,x2,72
+  0x05013c83, -- ld x25,x2,80
+  0x05813d03, -- ld x26,x2,88
+  0x06013d83, -- ld x27,x2,96
+  0x06813e03, -- ld x28,x2,104
+  0x07013e83, -- ld x29,x2,112
+  0x07813f03, -- ld x30,x2,120
+  0x08013f83, -- ld x31,x2,128
+  0x09010113, -- addi x2,x2,144
+  0x00008067, -- jalr x0,x1,0
+  -- shift_one:
+  0xfd010113, -- addi x2,x2,-48
+  0x00113023, -- sd x1,0(x2)
+  0x01013423, -- sd x16,8(x2)
+  0x01113823, -- sd x17,16(x2)
+  0x01213c23, -- sd x18,24(x2)
+  0x03313023, -- sd x19,32(x2)
+  0x03413423, -- sd x20,40(x2)
+  0x00050813, -- addi x16,x10,0
+  0x00058313, -- addi x6,x11,0
+  0x00883883, -- ld x17,x16,8
+  0x00000913, -- addi x18,x0,0
+  0x01080993, -- addi x19,x16,16
+  -- shift_digit:
+  0x03197863, -- bgeu x18,x17,shift_digits_done
+  0x0009b283, -- ld x5,x19,0
+  -- limb_shift_block:
+  0x00129393, -- checked limbShiftCode[0]
+  0x006383b3, -- checked limbShiftCode[1]
+  0x02039513, -- checked limbShiftCode[2]
+  0x02055513, -- checked limbShiftCode[3]
+  0x0203d593, -- checked limbShiftCode[4]
+  0x00a9b023, -- sd x10,0(x19)
+  0x00058313, -- addi x6,x11,0
+  0x00898993, -- addi x19,x19,8
+  0x00190913, -- addi x18,x18,1
+  0xfd5ff06f, -- jal x0,shift_digit
+  -- shift_digits_done:
+  0x00030c63, -- beq x6,x0,shift_done
+  0x10000293, -- addi x5,x0,256
+  0xb258f4e3, -- bgeu x17,x5,failure
+  0x0069b023, -- sd x6,0(x19)
+  0x00188893, -- addi x17,x17,1
+  0x01183423, -- sd x17,8(x16)
+  -- shift_done:
+  0x00013083, -- ld x1,x2,0
+  0x00813803, -- ld x16,x2,8
+  0x01013883, -- ld x17,x2,16
+  0x01813903, -- ld x18,x2,24
+  0x02013983, -- ld x19,x2,32
+  0x02813a03, -- ld x20,x2,40
+  0x03010113, -- addi x2,x2,48
+  0x00008067, -- jalr x0,x1,0
+  -- div:
+  0xf7010113, -- addi x2,x2,-144
+  0x00113023, -- sd x1,0(x2)
+  0x01013423, -- sd x16,8(x2)
+  0x01113823, -- sd x17,16(x2)
+  0x01213c23, -- sd x18,24(x2)
+  0x03313023, -- sd x19,32(x2)
+  0x03413423, -- sd x20,40(x2)
+  0x03513823, -- sd x21,48(x2)
+  0x03613c23, -- sd x22,56(x2)
+  0x05713023, -- sd x23,64(x2)
+  0x05813423, -- sd x24,72(x2)
+  0x05913823, -- sd x25,80(x2)
+  0x05a13c23, -- sd x26,88(x2)
+  0x07b13023, -- sd x27,96(x2)
+  0x07c13423, -- sd x28,104(x2)
+  0x07d13823, -- sd x29,112(x2)
+  0x07e13c23, -- sd x30,120(x2)
+  0x09f13023, -- sd x31,128(x2)
+  0x00050813, -- addi x16,x10,0
+  0x00058893, -- addi x17,x11,0
+  0x00060913, -- addi x18,x12,0
+  0x0008b983, -- ld x19,x17,0
+  0x0088ba03, -- ld x20,x17,8
+  0x005a1a13, -- slli x20,x20,5
+  0x00893283, -- ld x5,x18,8
+  0xa8028ae3, -- beq x5,x0,failure
+  0x00093283, -- ld x5,x18,0
+  0xa80296e3, -- bne x5,x0,failure
+  0x00080513, -- addi x10,x16,0
+  0xa91ff0ef, -- jal x1,zero
+  0x00218537, -- lui x10,536
+  0xa89ff0ef, -- jal x1,zero
+  -- div_bit:
+  0x060a0863, -- beq x20,x0,div_unsigned_done
+  0xfffa0a13, -- addi x20,x20,-1
+  0x005a5293, -- srli x5,x20,5
+  0x00329293, -- slli x5,x5,3
+  0x005882b3, -- add x5,x17,x5
+  0x0102b283, -- ld x5,x5,16
+  0x01fa7313, -- andi x6,x20,31
+  0x0062d5b3, -- srl x11,x5,x6
+  0x0015f593, -- andi x11,x11,1
+  0x00218537, -- lui x10,536
+  0xec1ff0ef, -- jal x1,shift_one
+  0x002185b7, -- lui x11,536
+  0x00090613, -- addi x12,x18,0
+  0xb15ff0ef, -- jal x1,compare_abs
+  0x00000a93, -- addi x21,x0,0
+  0x02054263, -- blt x10,x0,div_quotient_bit
+  0x00219537, -- lui x10,537
+  0x002185b7, -- lui x11,536
+  0x00090613, -- addi x12,x18,0
+  0xb55ff0ef, -- jal x1,sub
+  0x00218537, -- lui x10,536
+  0x002195b7, -- lui x11,537
+  0xa39ff0ef, -- jal x1,copy
+  0x00100a93, -- addi x21,x0,1
+  -- div_quotient_bit:
+  0x00080513, -- addi x10,x16,0
+  0x000a8593, -- addi x11,x21,0
+  0xe81ff0ef, -- jal x1,shift_one
+  0xf95ff06f, -- jal x0,div_bit
+  -- div_unsigned_done:
+  0x02098e63, -- beq x19,x0,div_done
+  0x002182b7, -- lui x5,536
+  0x0082b283, -- ld x5,x5,8
+  0x02028063, -- beq x5,x0,div_negative_sign
+  0x00219537, -- lui x10,537
+  0x00080593, -- addi x11,x16,0
+  0x0021a637, -- lui x12,538
+  0xb0dff0ef, -- jal x1,add
+  0x00080513, -- addi x10,x16,0
+  0x002195b7, -- lui x11,537
+  0x9f9ff0ef, -- jal x1,copy
+  -- div_negative_sign:
+  0x00883283, -- ld x5,x16,8
+  0x00028663, -- beq x5,x0,div_done
+  0x00100293, -- addi x5,x0,1
+  0x00583023, -- sd x5,0(x16)
+  -- div_done:
+  0x00013083, -- ld x1,x2,0
+  0x00813803, -- ld x16,x2,8
+  0x01013883, -- ld x17,x2,16
+  0x01813903, -- ld x18,x2,24
+  0x02013983, -- ld x19,x2,32
+  0x02813a03, -- ld x20,x2,40
+  0x03013a83, -- ld x21,x2,48
+  0x03813b03, -- ld x22,x2,56
+  0x04013b83, -- ld x23,x2,64
+  0x04813c03, -- ld x24,x2,72
+  0x05013c83, -- ld x25,x2,80
+  0x05813d03, -- ld x26,x2,88
+  0x06013d83, -- ld x27,x2,96
+  0x06813e03, -- ld x28,x2,104
+  0x07013e83, -- ld x29,x2,112
+  0x07813f03, -- ld x30,x2,120
+  0x08013f83, -- ld x31,x2,128
+  0x09010113, -- addi x2,x2,144
+  0x00008067 -- jalr x0,x1,0
+]
+
+def image : Image := ⟨code, []⟩
+
+def dimension_oneIndex : Nat := 3
+def mainIndex : Nat := 8
+def lll_outerIndex : Nat := 172
+def outputIndex : Nat := 489
+def failureIndex : Nat := 514
+def copyIndex : Nat := 520
+def normalizeIndex : Nat := 552
+def compare_absIndex : Nat := 566
+def signed_addIndex : Nat := 590
+def mulIndex : Nat := 707
+def limb_row_blockIndex : Nat := 756
+def shift_oneIndex : Nat := 798
+def limb_shift_blockIndex : Nat := 812
+def divIndex : Nat := 836
+
+theorem image_valid : image.Valid riscvBuffers := by decide
+
+theorem code_decodes : code.all (fun word => (decodeInstruction word).isSome) = true := by decide
+
+end HermiteSVP.RiscvCandidate.Program
