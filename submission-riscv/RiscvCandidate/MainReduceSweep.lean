@@ -156,14 +156,14 @@ theorem run_sizeReduce {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (before : NativeStored state (nativeOuter basis hn fuel).state)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 12111000 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1730003 * k.val ∧
       ReduceSweepResult state finish ((nativeOuter basis hn fuel).state.sizeReduce k.val) k := by
   obtain ⟨finish,steps,cycles,run,cost,result⟩ :=
     run_reduceRemaining (nativeOuter basis hn fuel).state k nle
       (native_prefixBounds hn nle basis fits independent fuel k index)
       k.val state [] kpos (by omega) (by simp; have := k.isLt; omega)
       pc rn rk rj before oneStored sp
-  exact ⟨finish,steps,cycles,run,by have := k.isLt; omega,
+  exact ⟨finish,steps,cycles,run,cost,
     by simpa only [List.foldl_nil,reductionFold_all] using result⟩
 
 end HermiteSVP.RiscvCandidate.MainExecution

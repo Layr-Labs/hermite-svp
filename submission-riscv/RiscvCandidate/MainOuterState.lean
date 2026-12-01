@@ -52,7 +52,8 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
       (nativeOuter basis hn processed).index<n → OuterStored state basis hn processed →
       ∃ (finish : State) (instructions cycles swaps : Nat),
         Runs Program.image state finish instructions cycles ∧
-        cycles ≤ 12140002 + 21999998 * swaps ∧
+        cycles + advancePrefixCost (nativeOuter basis hn processed).index ≤
+          24262613 * swaps + advancePrefixCost (nativeOuter basis hn (processed + 1)).index ∧
         ProgressTrace n (nativeOuter basis hn processed).state.potential
           (nativeOuter basis hn processed).index
           (nativeOuter basis hn (processed+1)).state.potential
@@ -62,7 +63,8 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles iterations swaps,
       Runs Program.image state finish instructions cycles ∧
-      cycles ≤ 12140002 * iterations + 21999998 * swaps + 1 ∧
+      cycles + advancePrefixCost (nativeOuter basis hn processed).index ≤
+        24262613 * swaps + advancePrefixCost n + 1 ∧
       ProgressTrace n (nativeOuter basis hn processed).state.potential
         (nativeOuter basis hn processed).index
         (nativeOuter basis hn 16808).state.potential n iterations swaps ∧
@@ -74,14 +76,14 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
       rw [same]
       exact nativeOuter_16808_done basis hn nle fits independent
     obtain ⟨run,finish⟩ := outer_finish state basis hn nle processed (by omega) stored done
-    refine ⟨outerTest state,1,1,0,0,run,by omega,?_,finish⟩
+    refine ⟨outerTest state,1,1,0,0,run,by simp [done, Nat.add_comm],?_,finish⟩
     rw [← nativeOuter_terminal_eq basis hn processed (by omega) done]
     simpa only [done] using (ProgressTrace.refl (dimension := n)
       (nativeOuter basis hn processed).state.potential (nativeOuter basis hn processed).index)
   | succ remaining ih =>
     by_cases done : (nativeOuter basis hn processed).index=n
     · obtain ⟨run,finish⟩ := outer_finish state basis hn nle processed (by omega) stored done
-      refine ⟨outerTest state,1,1,0,0,run,by omega,?_,finish⟩
+      refine ⟨outerTest state,1,1,0,0,run,by simp [done, Nat.add_comm],?_,finish⟩
       rw [← nativeOuter_terminal_eq basis hn processed (by omega) done]
       simpa only [done] using (ProgressTrace.refl (dimension := n)
         (nativeOuter basis hn processed).state.potential (nativeOuter basis hn processed).index)

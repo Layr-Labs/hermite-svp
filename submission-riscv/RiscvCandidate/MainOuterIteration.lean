@@ -16,7 +16,8 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
     (stored : OuterStored state basis hn processed) :
     ∃ (finish : State) (instructions cycles swaps : Nat),
       Runs Program.image state finish instructions cycles ∧
-      cycles ≤ 12140002 + 21999998 * swaps ∧
+      cycles + advancePrefixCost (nativeOuter basis hn processed).index ≤
+        24262613 * swaps + advancePrefixCost (nativeOuter basis hn (processed + 1)).index ∧
       ProgressTrace n (nativeOuter basis hn processed).state.potential
         (nativeOuter basis hn processed).index
         (nativeOuter basis hn (processed+1)).state.potential
@@ -28,6 +29,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
   have kpos : 0<k.val := position.index_pos
   obtain ⟨tested,testSteps,testCycles,testRun,testCost,testResult⟩ :=
     run_outerIterationTest state basis hn nle fits independent processed within running stored
+  change testCycles ≤ 1730003 * k.val + 23645 at testCost
   by_cases fails : leftValue reduced k < rightValue reduced k
   · have pc : tested.pc = BitVec.ofNat 64 (4096+4*339) := by
       have condition : leftValue ((nativeOuter basis hn processed).state.sizeReduce
@@ -54,19 +56,29 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
         have positive := position.index_pos
         omega
       · exact swap.1
-    refine ⟨finish,testSteps+swapSteps,testCycles+swapCycles,1,testRun.thenDo swapRun,by omega,?_,
+    refine ⟨finish,testSteps+swapSteps,testCycles+swapCycles,1,testRun.thenDo swapRun,?_,?_,
       outer_swapStored tested finish basis hn nle processed running testResult fails
         swapPc swapIndex swapRegs swapOutput⟩
-    rw [successor]
-    exact ProgressTrace.swap running decay (ProgressTrace.refl _ _)
+    · rw [successor]
+      change testCycles + swapCycles + advancePrefixCost k.val ≤
+        24262613 * 1 + advancePrefixCost (max (k.val - 1) 1)
+      have indexCost := swap_index_cost kpos k.isLt nle
+      omega
+    · rw [successor]
+      exact ProgressTrace.swap running decay (ProgressTrace.refl _ _)
   · obtain ⟨run,stored⟩ := run_outerAdvance tested basis hn nle processed running testResult fails
     have next := nativeNext_advance position running fails
     have successor := nativeOuter_succ basis hn processed _ next
-    refine ⟨advanceEnd tested,testSteps+2,testCycles+2,0,testRun.thenDo run,by omega,?_,stored⟩
-    rw [successor]
-    change ProgressTrace n position.state.potential position.index reduced.potential
-      (position.index+1) 1 0
-    rw [LLLState.sizeReduce_potential]
-    exact ProgressTrace.advance running (ProgressTrace.refl _ _)
+    refine ⟨advanceEnd tested,testSteps+2,testCycles+2,0,testRun.thenDo run,?_,?_,stored⟩
+    · rw [successor]
+      change testCycles + 2 + advancePrefixCost k.val ≤
+        24262613 * 0 + advancePrefixCost (k.val + 1)
+      rw [advancePrefixCost_succ _ kpos]
+      omega
+    · rw [successor]
+      change ProgressTrace n position.state.potential position.index reduced.potential
+        (position.index+1) 1 0
+      rw [LLLState.sizeReduce_potential]
+      exact ProgressTrace.advance running (ProgressTrace.refl _ _)
 
 end HermiteSVP.RiscvCandidate.MainExecution

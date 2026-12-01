@@ -17,7 +17,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values)
     (detBound : ∀ j,j≤n → (values.determinant j).natAbs≤2^304)
     (pivotPositive : 0<values.determinant k)
     (coefficientBound : ∀ r,r<n → ∀ c,c<r → (values.coefficient r c).natAbs≤2^610) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤21999996 ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ 1725278 + 3336916 * (n - (k + 1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧ MainSwapRows.Control finish n k n ∧
       MainSwapRows.MainExceptColumn state finish ∧ OutputStored state finish n k values := by
   have bound : k<8 := by omega
@@ -35,8 +35,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values)
       (fun r hr lower => coefficientBound r hr (k-1) (by omega))
   refine ⟨finish,frontSteps+steps,frontSteps+cycles,frontRun.thenDo run,?_,finishPc,
     finishControl,front.main.trans main,⟨?_,?_,?_,?_,?_,?_⟩⟩
-  · have count : n-(k+1)≤6 := by omega
-    omega
+  · omega
   · exact front.pivot.frame (memory _ (by omega)
       (laterClean_large n k _ hn bound (by omega) (by simp [MainSwapLater.temporaryIndices]; omega)))
   · intro c hc

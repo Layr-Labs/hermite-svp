@@ -37,4 +37,30 @@ theorem finite_swaps_lt {before after swaps : Nat}
   have upper' := Nat.le_of_mul_le_mul_left upper (by positivity)
   exact (not_le_of_gt finite_swap_threshold) (lower.trans upper')
 
+/-- Sum of the upper cycle costs of the advancing transitions from index one
+up to the specified index. -/
+def advancePrefixCost : Nat → Nat
+  | 0 => 0
+  | 1 => 0
+  | k + 2 => advancePrefixCost (k + 1) + (1730003 * (k + 1) + 23647)
+
+theorem advancePrefixCost_succ (k : Nat) (positive : 0 < k) :
+    advancePrefixCost (k + 1) = advancePrefixCost k + (1730003 * k + 23647) := by
+  cases k with
+  | zero => omega
+  | succ k => rfl
+
+theorem swap_index_cost {n k : Nat} (positive : 0 < k) (inside : k < n) (dim : n ≤ 8) :
+    1730003 * k + 23645 + (1725282 + 3336916 * (n - (k + 1))) + advancePrefixCost k ≤
+      24262613 + advancePrefixCost (max (k - 1) 1) := by
+  have small : k ≤ 7 := by omega
+  have fixed : 1730003 * k + 23645 + (1725282 + 3336916 * (8 - (k + 1))) +
+      advancePrefixCost k ≤ 24262613 + advancePrefixCost (max (k - 1) 1) := by
+    interval_cases k <;> decide
+  have rows := Nat.sub_le_sub_right dim (k + 1)
+  omega
+
+theorem advancePrefixCost_le {n : Nat} (dim : n ≤ 8) : advancePrefixCost n ≤ 48605613 := by
+  interval_cases n <;> decide
+
 end HermiteSVP.RiscvCandidate
