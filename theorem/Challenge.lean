@@ -9,35 +9,72 @@ import Mathlib.Tactic
 /-!
 # Worst-case Hermite-SVP in two machine models
 
-This file contains the complete mathematical statement and input/output contract.
-The Turing executor is in Machine.lean; the RV64IM executor is in RiscvMachine.lean.
+Both tracks must return a nonzero vector in the input lattice with
+Euclidean length at most `sqrt n * |det B|^(1/n)`.
 
-A Turing-track submission supplies one finite deterministic three-tape program. Each tape has
-an unbounded integer address space and the alphabet blank / zero / one. A step
-reads the three scanned cells, selects a transition, writes one cell on each tape,
-and moves each head at most one cell. Every such transition costs one step.
+Start with these definitions:
 
-The input is a full-rank integer basis, of any positive dimension. The output
-must be a nonzero vector in its column lattice, of Euclidean length at most
-`sqrt n * |det B|^(1/n)`. The length condition below uses an equivalent integer
-inequality, so it contains no rounded numerical approximation.
+* `ShortVector`: the shared requirement on the returned vector.
+* `Certificate`: the Turing program's correctness and asymptotic runtime bound.
+* `RiscvInput`: the RISC-V input restrictions.
+* `RiscvCertificate`: the RISC-V program's correctness and cycle bound.
 
-The score is a nonnegative real exponent `c` (delivered as an exact rational).
-Correctness and termination hold on every valid input. The quantitative theorem
-is a uniform worst-case `2^((c + o(1)) * n) * poly(n,b)` upper bound, where `b`
-bounds the magnitude bit length of each basis entry. The input does not contain
-`b`. One submitted transition table handles all dimensions and bases; it can read
-the dimension from its input.
+Lower scores are better. Turing scores the exponent `c` in a worst-case bound
+`2^((c + o(1)) * n) * poly(n,b)`. RISC-V scores a proved upper bound on worst-case
+modeled cycles for dimensions 1 through 8 and entry magnitudes below `2^16`.
 
-The RISC-V track uses the same lattice guarantee for dimensions 1 through 8 and
-integer entries with absolute value below 2^16. Its score is a proved uniform
-upper bound on modeled RV64IM cycles over this entire finite input family.
-RV64 has bounded addresses and memory, so this track has no asymptotic claim.
+This file also specifies input encoding, initial state, and output decoding.
+The executors are in Machine.lean and RiscvMachine.lean. The supporting proof
+that the integer length inequality matches the Euclidean formula is at the end.
 -/
 
 namespace HermiteSVP
 
-/-! ## Canonical input and output
+/-! ## 1. Shared lattice requirement -/
+
+/-- An `n × n` integer matrix. Its columns generate the input lattice.
+Each track requires a nonzero determinant to enforce full rank. -/
+abbrev Basis (n : Nat) := Matrix (Fin n) (Fin n) Int
+
+/-- The `n` signed ambient coordinates of a lattice vector. -/
+abbrev Vector (n : Nat) := Fin n → Int
+
+/-- The vector is an integer linear combination of the basis columns. -/
+def InLattice {n : Nat} (basis : Basis n) (vector : Vector n) : Prop :=
+  ∃ coefficients : Vector n,
+    ∀ i, vector i = ∑ j, basis i j * coefficients j
+
+def squaredNorm {n : Nat} (vector : Vector n) : Int :=
+  ∑ i, vector i ^ 2
+
+/-- For positive `n`, this is exactly
+`‖v‖ ≤ sqrt(n) * |det(B)|^(1/n)`, after raising both nonnegative sides to `2*n`.
+The determinant is squared, so either orientation of a basis is allowed.
+The equivalence is proved in `lengthBound_iff` at the end of this file. -/
+def LengthBound {n : Nat} (basis : Basis n) (vector : Vector n) : Prop :=
+  squaredNorm vector ^ n ≤ (n : Int) ^ n * basis.det ^ 2
+
+/-- The complete requirement on the returned vector, shared by both tracks. -/
+def ShortVector {n : Nat} (basis : Basis n) (vector : Vector n) : Prop :=
+  vector ≠ 0 ∧                  -- Nonzero.
+  InLattice basis vector ∧      -- Belongs to the input lattice.
+  LengthBound basis vector      -- Meets the Euclidean length bound.
+
+/-- `b` bounds magnitude bit length. The separate sign bit is part of the
+serialization. This predicate admits zero entries and both signs. -/
+def EntriesFit {n : Nat} (bits : Nat) (basis : Basis n) : Prop :=
+  ∀ i j, (basis i j).natAbs < 2 ^ bits
+
+/-! ## 2. Turing track
+
+One finite deterministic three-tape program handles every positive dimension
+and every full-rank integer basis. Each tape has unbounded integer addresses
+and alphabet blank / zero / one. One step reads and writes the three scanned
+cells and moves each head at most one cell.
+
+### Machine setup: encoding, tapes, and output
+
+The correctness and scoring requirements follow this setup block.
 
 Nonnegative integers use a unary *digit-count prefix*, followed by their binary
 digits in little-endian order. In particular, integer magnitude itself is not
@@ -54,9 +91,6 @@ def encodeNat (value : Nat) : List Symbol :=
 
 def encodeInt (value : Int) : List Symbol :=
   (if value < 0 then Symbol.one else .zero) :: encodeNat value.natAbs
-
-abbrev Basis (n : Nat) := Matrix (Fin n) (Fin n) Int
-abbrev Vector (n : Nat) := Fin n → Int
 
 /-- Positive dimension followed by exactly `n*n` signed entries, row-major.
 The columns of the matrix are the lattice basis vectors. -/
@@ -89,63 +123,12 @@ def Produces {n : Nat} (program : Program) (basis : Basis n)
   let result := run program steps (initial basis)
   result.control = .halted ∧ result.tapes 1 = tapeOf (encodeOutput vector)
 
-/-! ## The lattice guarantee -/
+/-! ### Correctness and asymptotic score
 
-def InLattice {n : Nat} (basis : Basis n) (vector : Vector n) : Prop :=
-  ∃ coefficients : Vector n,
-    ∀ i, vector i = ∑ j, basis i j * coefficients j
-
-def squaredNorm {n : Nat} (vector : Vector n) : Int :=
-  ∑ i, vector i ^ 2
-
-/-- For positive `n`, this is exactly
-`‖v‖ ≤ sqrt(n) * |det(B)|^(1/n)`, after raising both nonnegative sides to `2*n`.
-The determinant is squared, so either orientation of a basis is allowed. -/
-def LengthBound {n : Nat} (basis : Basis n) (vector : Vector n) : Prop :=
-  squaredNorm vector ^ n ≤ (n : Int) ^ n * basis.det ^ 2
-
-private theorem real_length_bound_iff (n : Nat) (hn : 0 < n)
-    (q d : Real) (hq : 0 ≤ q) (hd : 0 ≤ d) :
-    q ^ n ≤ (n : Real) ^ n * d ^ 2 ↔
-      Real.sqrt q ≤ Real.sqrt (n : Real) * d ^ ((n : Real)⁻¹) := by
-  have hn0 : n ≠ 0 := Nat.ne_of_gt hn
-  have hr : 0 ≤ d ^ ((n : Real)⁻¹) := Real.rpow_nonneg hd _
-  have hp : ((n : Real) * (d ^ ((n : Real)⁻¹)) ^ 2) ^ n =
-      (n : Real) ^ n * d ^ 2 := by
-    rw [mul_pow, ← pow_mul, Nat.mul_comm 2 n, pow_mul,
-      Real.rpow_inv_natCast_pow hd hn0]
-  rw [Real.sqrt_le_left (mul_nonneg (Real.sqrt_nonneg _) hr),
-    mul_pow, Real.sq_sqrt (Nat.cast_nonneg n), ← hp]
-  exact pow_le_pow_iff_left₀ hq
-    (mul_nonneg (Nat.cast_nonneg n) (sq_nonneg _)) hn0
-
-/-- A checked bridge to the usual Euclidean formula. The left square root is
-`sqrt (sum_i v_i²)`, the Euclidean length of the integer vector. -/
-theorem lengthBound_iff {n : Nat} (hn : 0 < n)
-    (basis : Basis n) (vector : Vector n) :
-    LengthBound basis vector ↔
-      Real.sqrt (squaredNorm vector : Real) ≤ Real.sqrt (n : Real) *
-        (|basis.det| : Real) ^ ((n : Real)⁻¹) := by
-  have hq : 0 ≤ squaredNorm vector :=
-    Finset.sum_nonneg fun _ _ => sq_nonneg _
-  have cast_iff :
-      LengthBound basis vector ↔
-        (squaredNorm vector : Real) ^ n ≤ (n : Real) ^ n *
-          (|basis.det| : Real) ^ 2 := by
-    unfold LengthBound
-    rw [sq_abs]
-    norm_cast
-  rw [cast_iff]
-  exact real_length_bound_iff n hn (squaredNorm vector : Real) (|basis.det| : Real)
-    (by exact_mod_cast hq) (abs_nonneg _)
-
-def ShortVector {n : Nat} (basis : Basis n) (vector : Vector n) : Prop :=
-  vector ≠ 0 ∧ InLattice basis vector ∧ LengthBound basis vector
-
-/-- `b` bounds magnitude bit length. The separate sign bit is part of the
-serialization. This predicate admits zero entries and both signs. -/
-def EntriesFit {n : Nat} (bits : Nat) (basis : Basis n) : Prop :=
-  ∀ i j, (basis i j).natAbs < 2 ^ bits
+The score is a nonnegative exponent `c`, supplied as an exact rational and
+represented as a real in the theorem. The bit bound `b` appears only in the
+runtime guarantee; the program reads the dimension and basis from its input.
+-/
 
 /-- Correctness and termination, including dimensions below the asymptotic
 threshold and entries of arbitrarily large finite bit length. -/
@@ -178,25 +161,37 @@ def HasTimeExponent (program : Program) (exponent : Real) : Prop :=
 /-- A certificate binds one concrete finite program to its correctness theorem
 and claimed worst-case asymptotic exponent. -/
 def Certificate (program : Program) (exponent : Real) : Prop :=
-  program.Valid ∧ Solves program ∧ HasTimeExponent program exponent
+  program.Valid ∧
+  Solves program ∧
+  HasTimeExponent program exponent
 
-/-! ## RISC-V track: fixed finite input family
+/-! ## 3. RISC-V track
 
-The input matrix is encoded without rounding as signed 64-bit words. Dimensions
-1 through 8 and entry magnitudes below 2^16 are a fixed challenge choice. The
-output consists of signed 64-bit ambient coordinates. These bounds are far
-below the representable limits; negative entries use two's complement.
+One fixed program handles the entire finite input family below. The score
+counts modeled cycles, including the successful HALT. RV64 has bounded
+addresses and memory, so this track has no asymptotic claim.
 
-The image is one fixed program for every admitted matrix and dimension. The
-score counts the executor's modeled cycles, including the successful HALT.
+### Valid inputs
 -/
 
 def riscvMaxDimension : Nat := 8
 def riscvEntryBits : Nat := 16
 def riscvMaxCycles : Nat := 2 ^ 48
 
+/-- Full-rank bases in dimensions 1 through 8, with every entry's
+absolute value below `2^16`. Zero and negative entries are allowed. -/
 def RiscvInput {n : Nat} (basis : Basis n) : Prop :=
-  0 < n ∧ n ≤ riscvMaxDimension ∧ basis.det ≠ 0 ∧ EntriesFit riscvEntryBits basis
+  0 < n ∧
+  n ≤ riscvMaxDimension ∧          -- Dimension at most 8.
+  basis.det ≠ 0 ∧                 -- Full rank.
+  EntriesFit riscvEntryBits basis -- Entry magnitudes below 2^16.
+
+/-! ### Machine setup: encoding, memory, and registers
+
+The correctness and scoring requirements follow this setup block.
+Inputs and outputs use signed 64-bit words without rounding; negative values
+use two's complement. Output words are the vector's ambient coordinates.
+-/
 
 def riscvInputBase : Nat := 0x10000
 def riscvOutputBase : Nat := 0x20000
@@ -241,22 +236,71 @@ No lattice computation or vector selection is performed by this decoder. -/
 def riscvOutput {n : Nat} (state : Riscv.State) : Vector n :=
   fun i => (Riscv.readBuffer state (riscvOutputBase + 8 * i.val) 8).toInt
 
-/-- A cycle claim also supplies a sufficient instruction-fuel bound: every
+/-! ### Correctness and cycle score -/
+
+/-- For every valid input, return a qualifying vector within the claimed cycles.
+
+A cycle claim also supplies a sufficient instruction-fuel bound: every
 successful instruction costs at least one cycle. Exhausting fuel is unfinished,
 not successful. A run must halt successfully and stay within its *cycle* claim. -/
 def RiscvSolvesWithin (image : Riscv.Image) (cycleBound : Nat) : Prop :=
-  ∀ n : Nat, ∀ basis : Basis n, RiscvInput basis →
+  ∀ (n : Nat) (basis : Basis n), RiscvInput basis →
     let result := Riscv.execute image cycleBound (riscvInitial image basis)
-    result.exit = .success ∧
-      ShortVector basis (riscvOutput result.state) ∧
-      result.cycles ≤ cycleBound
+    let vector : Vector n := riscvOutput result.state
 
-/-- This track proves an absolute worst-case cycle bound over the complete
-finite input family. It shares `ShortVector` with the asymptotic Turing track. -/
+    result.exit = .success ∧    -- Halts successfully.
+    ShortVector basis vector ∧ -- Returns a qualifying lattice vector.
+    result.cycles ≤ cycleBound -- Meets the claimed runtime bound.
+
+/-- The complete RISC-V submission requirement: a valid nonempty program,
+a positive cycle claim at most `2^48`, and correctness within that claim
+on every valid input. The cycle claim is the score; lower is better. -/
 def RiscvCertificate (image : Riscv.Image) (cycleBound : Nat) : Prop :=
   0 < image.code.length ∧
   image.Valid riscvBuffers ∧
-  0 < cycleBound ∧ cycleBound ≤ riscvMaxCycles ∧
+  0 < cycleBound ∧
+  cycleBound ≤ riscvMaxCycles ∧
   RiscvSolvesWithin image cycleBound
+
+/-! ## 4. Equivalence with the Euclidean length formula
+
+These supporting lemmas verify that `LengthBound` expresses exactly
+`‖v‖ ≤ sqrt(n) * |det(B)|^(1/n)` for positive dimensions.
+-/
+
+private theorem real_length_bound_iff (n : Nat) (hn : 0 < n)
+    (q d : Real) (hq : 0 ≤ q) (hd : 0 ≤ d) :
+    q ^ n ≤ (n : Real) ^ n * d ^ 2 ↔
+      Real.sqrt q ≤ Real.sqrt (n : Real) * d ^ ((n : Real)⁻¹) := by
+  have hn0 : n ≠ 0 := Nat.ne_of_gt hn
+  have hr : 0 ≤ d ^ ((n : Real)⁻¹) := Real.rpow_nonneg hd _
+  have hp : ((n : Real) * (d ^ ((n : Real)⁻¹)) ^ 2) ^ n =
+      (n : Real) ^ n * d ^ 2 := by
+    rw [mul_pow, ← pow_mul, Nat.mul_comm 2 n, pow_mul,
+      Real.rpow_inv_natCast_pow hd hn0]
+  rw [Real.sqrt_le_left (mul_nonneg (Real.sqrt_nonneg _) hr),
+    mul_pow, Real.sq_sqrt (Nat.cast_nonneg n), ← hp]
+  exact pow_le_pow_iff_left₀ hq
+    (mul_nonneg (Nat.cast_nonneg n) (sq_nonneg _)) hn0
+
+/-- A checked bridge to the usual Euclidean formula. The left square root is
+`sqrt (sum_i v_i²)`, the Euclidean length of the integer vector. -/
+theorem lengthBound_iff {n : Nat} (hn : 0 < n)
+    (basis : Basis n) (vector : Vector n) :
+    LengthBound basis vector ↔
+      Real.sqrt (squaredNorm vector : Real) ≤ Real.sqrt (n : Real) *
+        (|basis.det| : Real) ^ ((n : Real)⁻¹) := by
+  have hq : 0 ≤ squaredNorm vector :=
+    Finset.sum_nonneg fun _ _ => sq_nonneg _
+  have cast_iff :
+      LengthBound basis vector ↔
+        (squaredNorm vector : Real) ^ n ≤ (n : Real) ^ n *
+          (|basis.det| : Real) ^ 2 := by
+    unfold LengthBound
+    rw [sq_abs]
+    norm_cast
+  rw [cast_iff]
+  exact real_length_bound_iff n hn (squaredNorm vector : Real) (|basis.det| : Real)
+    (by exact_mod_cast hq) (abs_nonneg _)
 
 end HermiteSVP
