@@ -10,11 +10,11 @@ set_option maxHeartbeats 2000000
 
 structure ColumnBounds {n : Nat} (s : LLLState n n) (j k : Fin n) : Prop where
   target : ActiveRowBound s k (2^4894)
-  pivot : ((s.ν.getRow k).get j).natAbs ≤ 2 ^ reductionCoefficientBits k.val
+  pivot : ((s.ν.getRow k).get j).natAbs ≤ 2 ^ reductionCoefficientBits k.val (j.val+1)
   quotient : (columnQuotient s j k).natAbs ≤ 2^29
   source : ActiveRowBound s j (2^610)
   positive : 0 < s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
-  determinant : s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩ ≤ 2 ^ (35 * k.val)
+  determinant : s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩ ≤ 2 ^ (35 * (j.val+1))
 
 structure ReduceColumnResult {n : Nat} (start finish : State)
     (s : LLLState n n) (j k : Fin n) (hjk : j.val < k.val) : Prop where
@@ -38,21 +38,21 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     (doubleStored : StoresInt state (workSlot 256) (2*(s.ν.getRow k).get j))
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionDivisionBudget k.val + 143761 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionDivisionBudget k.val (j.val+1) + reductionRowBudget j.val + 13012 ∧
       ReduceColumnResult state finish s j k hjk := by
   let a := (s.ν.getRow k).get j
   let d := s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
   let q := columnQuotient s j k
   have aBound : a.natAbs ≤ 2^4894 := bounds.target.1 j
-  have dBound : d ≤ 2 ^ (35 * k.val) := bounds.determinant
+  have dBound : d ≤ 2 ^ (35 * (j.val+1)) := bounds.determinant
   have qBound : q.natAbs ≤ 2^29 := bounds.quotient
   have doubleBound : (2*a).natAbs ≤ 2^5506 :=
     grow_bound (mul_abs_pow_bound 2 a 1 4894 (by norm_num) aBound) (by decide)
-  have numeratorBound : (2*a+(d:Int)).natAbs ≤ 2 ^ reductionDividendBits k.val := by
+  have numeratorBound : (2*a+(d:Int)).natAbs ≤ 2 ^ reductionDividendBits k.val (j.val+1) := by
     unfold reductionDividendBits
-    apply add_abs_pow_bound _ _ (reductionCoefficientBits k.val + 1)
+    apply add_abs_pow_bound _ _ (reductionCoefficientBits k.val (j.val+1) + 1)
     · simpa only [Nat.add_comm 1] using
-        mul_abs_pow_bound 2 a 1 (reductionCoefficientBits k.val) (by decide) bounds.pivot
+        mul_abs_pow_bound 2 a 1 (reductionCoefficientBits k.val (j.val+1)) (by decide) bounds.pivot
     · exact grow_bound dBound (by unfold reductionCoefficientBits; omega)
   obtain ⟨quotientEnd,quotientSteps,quotientRun,quotientCost,quotientResult⟩ :=
     run_nearestQuotient state (j.val+1) k.val a d pc rnext (by have := j.isLt; omega) (by have := k.isLt; omega)
@@ -105,7 +105,7 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
       quotientResult.stored (afterQ.determinants ⟨j.val+1,by omega⟩)
       (afterQ.coefficients k j (by omega)) sourceBasis targetBasis sourceCoeff targetCoeff
       qBound (grow_bound dBound (by have := k.isLt; omega)) (grow_bound aBound (by decide))
-      (grow_bound (mul_abs_pow_bound q d 29 (35*k.val) qBound dBound) (by have := k.isLt; omega))
+      (grow_bound (mul_abs_pow_bound q d 29 (35*(j.val+1)) qBound dBound) (by have := k.isLt; omega))
       sourceB (fun col hc => grow_bound (targetB col hc) (by decide))
       (fun col hc => grow_bound (mul_abs_pow_bound q _ 29 610 qBound (sourceB col hc)) (by decide))
       (fun col hc => sourceC col (by have := j.isLt; omega))
@@ -129,7 +129,7 @@ theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
     (before : NativeStored state s) (bounds : ColumnBounds s j k)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionDivisionBudget k.val + 152862 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionColumnCycleBudget k.val j.val - 3 ∧
       ReduceColumnResult state finish s j k hjk := by
   let headerEnd := probeHeader state
   have header := probeHeader_fields state j.val pc rj
@@ -169,11 +169,11 @@ theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
         probeNative bounds reduce probeResult.doubled probeOne
         ((probeRegs .x2 (by simp [MainRegister]) (by decide) (by decide)).trans sp)
     exact ⟨finish,1+probeSteps+bodySteps,1+probeSteps+bodyCycles,
-      ((run_probeHeader state pc).thenDo probeRun).thenDo bodyRun,by omega,
+      ((run_probeHeader state pc).thenDo probeRun).thenDo bodyRun,by unfold reductionColumnCycleBudget; omega,
       bodyResult.pc,bodyResult.native,probeRegs.trans bodyResult.registers,
       probeMemory.trans bodyResult.memory⟩
   · refine ⟨probeEnd,1+probeSteps,1+probeSteps,(run_probeHeader state pc).thenDo probeRun,
-      by omega,?_,?_,probeRegs,probeMemory⟩
+      by unfold reductionColumnCycleBudget; omega,?_,?_,probeRegs,probeMemory⟩
     · have raw : ¬s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩ <
           2*((s.ν.getRow k).get j).natAbs := reduce
       simpa only [raw,ite_false] using probeResult.pc

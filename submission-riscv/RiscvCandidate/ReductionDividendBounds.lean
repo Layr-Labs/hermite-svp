@@ -267,7 +267,7 @@ private theorem reducedPrefix_gso_lower {n m : Nat} (s : LLLState n m) (k : Fin 
 
 def reductionInitialBits (k : Nat) : Nat := (38 + (k - 1) + 1) / 2
 def reductionPrefixBits (k : Nat) : Nat := reductionInitialBits k + (k - 1)
-def reductionCoefficientBits (k : Nat) : Nat := 35 * k + reductionPrefixBits k
+def reductionCoefficientBits (rank index : Nat) : Nat := 35 * index + reductionPrefixBits rank
 
 private theorem initial_scaled_bound {n m : Nat} (s : LLLState n m) (k : Fin n)
     (valid : s.Valid) (independent : s.b.independent)
@@ -318,9 +318,9 @@ theorem native_reduction_scaled_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (visited : List (Fin k.val)) (length : visited.length < k.val) (j : Fin k.val) :
     let state := visited.foldl (reduceColumn k) (nativeOuter basis hn fuel).state
     let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
-    ((state.ν.getRow k).get col).natAbs ≤ 2 ^ reductionCoefficientBits k.val ∧
+    ((state.ν.getRow k).get col).natAbs ≤ 2 ^ reductionCoefficientBits k.val (j.val+1) ∧
       (columnQuotient state col k).natAbs ≤ 2 ^ 29 ∧
-      reductionDivisor state col ≤ 2 ^ (35 * k.val) := by
+      reductionDivisor state col ≤ 2 ^ (35 * (j.val+1)) := by
   let outer := nativeOuter basis hn fuel
   let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
   have good := nativeOuter_good basis hn independent fuel
@@ -342,13 +342,9 @@ theorem native_reduction_scaled_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     unfold reductionPrefixBits
     omega
   have normalized := bound.trans (Nat.mul_le_mul_left (reductionDivisor state col) cap)
-  have dBound : reductionDivisor state col ≤ 2 ^ (35 * k.val) := by
+  have dBound : reductionDivisor state col ≤ 2 ^ (35 * (j.val+1)) := by
     rw [reductionDivisor_foldl k visited outer.state col]
-    exact (determinants ⟨j.val + 1, Nat.succ_lt_succ col.isLt⟩).trans
-      (Nat.pow_le_pow_right (by decide) (by
-        change 35 * (j.val + 1) ≤ 35 * k.val
-        have := j.isLt
-        omega))
+    exact determinants ⟨j.val + 1, Nat.succ_lt_succ col.isLt⟩
   have dPositive : 0 < reductionDivisor state col := by
     rw [reductionDivisor_foldl k visited outer.state col]
     exact stored_gram_positive _ good.1 good.2 _

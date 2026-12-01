@@ -1,6 +1,7 @@
 import RiscvCandidate.MainReduceMemory
 import RiscvCandidate.MainReduceControl
 import RiscvCandidate.MainReducePivot
+import RiscvCandidate.ReductionCycles
 
 /-! Full basis-row, coefficient-prefix, and pivot updates after quotient selection. -/
 namespace HermiteSVP.RiscvCandidate.MainExecution
@@ -41,7 +42,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     (ctBound : ∀ col, col < j → (ct col).natAbs ≤ 2^5506)
     (qcsBound : ∀ col, col < j → (q*cs col).natAbs ≤ 2^5506)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 130749 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionRowBudget j ∧
       ReduceRowsResult state finish n k j q d pivot bs bt cs ct := by
   let basisStart := reductionReset state
   have reset := reductionReset_fields state pc
@@ -162,7 +163,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     1+basisCycles+2+coeffCycles+pivotCycles,
     ((((run_reductionReset state pc).thenDo basisRun).thenDo
       (run_coefficientHead basisEnd basisPc)).thenDo coeffRun).thenDo pivotRun,
-    by omega,?_,?_,?_,pivotResult.stored,?_,coeffMemory.trans pivotResult.effect.pivotMemory⟩
+    by unfold reductionRowBudget; omega,?_,?_,?_,pivotResult.stored,?_,coeffMemory.trans pivotResult.effect.pivotMemory⟩
   · exact pivotResult.pc
   · intro col hc
     have first : StoresInt basisEnd (basisSlot k col) (bt col-q*bs col) := by

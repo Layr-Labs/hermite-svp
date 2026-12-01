@@ -30,18 +30,18 @@ theorem run_nearestQuotient (state : State) (index rank : Nat) (a : Int) (d : Na
     (dStored : StoresInt state (workSlot (192+index)) (d:Int))
     (oneStored : StoresInt state (workSlot 282) 1)
     (doubleBound : (2*a).natAbs ≤ 2^5506)
-    (numeratorBound : (2*a+(d:Int)).natAbs ≤ 2 ^ reductionDividendBits rank)
+    (numeratorBound : (2*a+(d:Int)).natAbs ≤ 2 ^ reductionDividendBits rank index)
     (quotientBound : (LLLState.nearestQuotient a d).natAbs ≤ 2^29)
-    (dBound : d ≤ 2 ^ (35 * rank)) (positive : 0 < d)
+    (dBound : d ≤ 2 ^ (35 * index)) (positive : 0 < d)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ reductionDivisionBudget rank + 13012 ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ reductionDivisionBudget rank index + 13012 ∧
       QuotientResult state finish (LLLState.nearestQuotient a d) := by
   have divisorBound : (d:Int).natAbs ≤ 2^5506 := by
     change d ≤ 2^5506
     exact dBound.trans (Nat.pow_le_pow_right (by decide) (by omega))
-  have doubleDivisorBound : ((d:Int)+(d:Int)).natAbs ≤ 2 ^ reductionDivisorBits rank := by
-    have double : 2*d ≤ 2 ^ reductionDivisorBits rank := by
-      calc 2*d ≤ 2*2^(35*rank) := Nat.mul_le_mul_left 2 dBound
+  have doubleDivisorBound : ((d:Int)+(d:Int)).natAbs ≤ 2 ^ reductionDivisorBits index := by
+    have double : 2*d ≤ 2 ^ reductionDivisorBits index := by
+      calc 2*d ≤ 2*2^(35*index) := Nat.mul_le_mul_left 2 dBound
            _ = _ := by rw [reductionDivisorBits, pow_succ]; omega
     rw [← Int.natCast_add, Int.natAbs_natCast]
     simpa only [two_mul] using double
@@ -91,13 +91,13 @@ theorem run_nearestQuotient (state : State) (index rank : Nat) (a : Int) (d : Na
     rw [nearestQuotient_ediv, doubleDen, Int.natAbs_ediv] at quotientBound
     exact (Nat.le_add_right _ _).trans quotientBound
   obtain ⟨finish,divSteps,divRun,divCost,divResult⟩ :=
-    run_workDivWithQuotient divStart 272 257 258 (2*a+(d:Int)) ((d:Int)+(d:Int)) (reductionDividendBits rank) (reductionDivisorBits rank) 29 divFields.1
+    run_workDivWithQuotient divStart 272 257 258 (2*a+(d:Int)) ((d:Int)+(d:Int)) (reductionDividendBits rank index) (reductionDivisorBits index) 29 divFields.1
       divFields.2.2.1 divFields.2.2.2.1 divFields.2.2.2.2
       numerator3 divisor3 one3 (by decide) (by decide) (by decide) (by decide) (by decide)
-      numeratorBound doubleDivisorBound absQuotientBound (reductionDividendBits_le rankBound) (by unfold reductionDivisorBits; omega) (by exact_mod_cast Nat.add_pos_left positive d)
+      numeratorBound doubleDivisorBound absQuotientBound (reductionDividendBits_le rankBound indexBound) (by unfold reductionDivisorBits; omega) (by exact_mod_cast Nat.add_pos_left positive d)
       ((divSetup.main .x2 (by simp [MainRegister])).trans
         ((denEffect.main .x2 (by simp [MainRegister])).trans sp))
-  change divSteps ≤ reductionDivisionBudget rank at divCost
+  change divSteps ≤ reductionDivisionBudget rank index at divCost
   have fullRun := ((((run_quotientSetup .numerator state pc).thenDo numRun).thenDo
     (run_quotientSetup .denominator numEnd numPc)).thenDo denRun).thenDo
     ((run_quotientSetup .divide denEnd denPc).thenDo divRun)

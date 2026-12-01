@@ -26,7 +26,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
   have kpos : 0<k.val := position.index_pos
   obtain ⟨tested,testSteps,testCycles,testRun,testCost,testResult⟩ :=
     run_outerIterationTest state basis hn nle fits independent processed within running stored
-  change testCycles ≤ reductionColumnCycleBudget k.val * k.val + 16129 at testCost
+  change testCycles ≤ reductionSweepBudget k.val k.val + 16129 at testCost
   by_cases fails : leftValue reduced k < rightValue reduced k
   · have pc : tested.pc = BitVec.ofNat 64 (4096+4*339) := by
       have condition : leftValue ((nativeOuter basis hn processed).state.sizeReduce
