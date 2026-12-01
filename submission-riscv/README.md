@@ -1,17 +1,17 @@
-This RISC-V submission claims **42,268,080,020,159 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
+This RISC-V submission claims **19,528,030,031,219 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
 
 The program uses exact integer LLL with Lovász parameter 7/8 and size-reduction parameter 1/2. `RiscvCandidate/LLLBridge.lean` connects the mathematical algorithm to the challenge's length, nonzero, and lattice-membership requirements. The execution proofs cover input decoding, Gram matrix construction, fraction-free elimination, every reduction and swap, output serialization, and HALT.
 
 `RiscvCandidate/Program.lean` contains the actual 930-word RV64IM image (3,720 bytes), with an assembly comment beside each word. `programs.json` contains the same image and no constant data. The public certificate binds the checked execution to that exact delivered image.
 
-The outer-loop proof charges at most 2,510,000,000 cycles per iteration. The bound adds the common prefix to the larger of the swap and advance continuations. `RiscvCandidate/MainSolves.lean` combines the component bounds below.
+The outer-loop proof charges an advance at most 1,010,000,002 cycles and a swap at most 2,510,000,000 cycles. A trace of the executed loop bounds the number of swaps by 5,523 using the initial LLL potential, and the number of advances by 5,530 using the index changes. `RiscvCandidate/MainSolves.lean` combines the component bounds below.
 
 | Component | Proved cycle bound |
 | --- | ---: |
 | Initialization for dimensions 2 through 8 | 80,000,020,000 |
-| Complete LLL loop | 42,188,080,000,001 |
+| Complete LLL loop | 19,448,030,011,061 |
 | Output and successful HALT | 158 |
-| Combined bound | 42,268,080,020,159 |
+| Combined bound | 19,528,030,031,219 |
 
 Dimension one takes seven cycles. The claimed bound covers every dimension. These are universal bounds on the fixed executor's modeled cycles; wall-clock benchmark timings are not the score.
 

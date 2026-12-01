@@ -14,8 +14,14 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
     (independent : basis.independent) (processed : Nat) (within : processed<16808)
     (running : (nativeOuter basis hn processed).index<n)
     (stored : OuterStored state basis hn processed) :
-    ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles≤2510000000 ∧ OuterStored finish basis hn (processed+1) := by
+    ∃ (finish : State) (instructions cycles swaps : Nat),
+      Runs Program.image state finish instructions cycles ∧
+      cycles ≤ 1010000002 + 1499999998 * swaps ∧
+      ProgressTrace n (nativeOuter basis hn processed).state.potential
+        (nativeOuter basis hn processed).index
+        (nativeOuter basis hn (processed+1)).state.potential
+        (nativeOuter basis hn (processed+1)).index 1 swaps ∧
+      OuterStored finish basis hn (processed+1) := by
   let position := nativeOuter basis hn processed
   let k : Fin n := currentRow position running
   let reduced := position.state.sizeReduce k.val
@@ -38,10 +44,29 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
           rw [NativeSwap.numerator_values]
           exact testResult.numerator)
         (constants_one testResult.constants) determinantBound pivotPositive coefficientBound
-    exact ⟨finish,testSteps+swapSteps,testCycles+swapCycles,testRun.thenDo swapRun,by omega,
+    have next := nativeNext_swap position running fails
+    have successor := nativeOuter_succ basis hn processed _ next
+    obtain ⟨_, _, progress⟩ :=
+      nativeProgressRules.step _ _ (nativeOuter_good basis hn independent processed) next
+    have decay : 8 * (reduced.swapStep k.val).potential ≤ 7 * position.state.potential := by
+      rcases progress with ⟨_, advance⟩ | swap
+      · change max (position.index - 1) 1 = position.index + 1 at advance
+        have positive := position.index_pos
+        omega
+      · exact swap.1
+    refine ⟨finish,testSteps+swapSteps,testCycles+swapCycles,1,testRun.thenDo swapRun,by omega,?_,
       outer_swapStored tested finish basis hn nle processed running testResult fails
         swapPc swapIndex swapRegs swapOutput⟩
+    rw [successor]
+    exact ProgressTrace.swap running decay (ProgressTrace.refl _ _)
   · obtain ⟨run,stored⟩ := run_outerAdvance tested basis hn nle processed running testResult fails
-    exact ⟨advanceEnd tested,testSteps+2,testCycles+2,testRun.thenDo run,by omega,stored⟩
+    have next := nativeNext_advance position running fails
+    have successor := nativeOuter_succ basis hn processed _ next
+    refine ⟨advanceEnd tested,testSteps+2,testCycles+2,0,testRun.thenDo run,by omega,?_,stored⟩
+    rw [successor]
+    change ProgressTrace n position.state.potential position.index reduced.potential
+      (position.index+1) 1 0
+    rw [LLLState.sizeReduce_potential]
+    exact ProgressTrace.advance running (ProgressTrace.refl _ _)
 
 end HermiteSVP.RiscvCandidate.MainExecution

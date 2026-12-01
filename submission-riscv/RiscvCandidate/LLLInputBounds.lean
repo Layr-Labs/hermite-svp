@@ -30,10 +30,10 @@ theorem native_gramDet_bound {n : Nat} (hn : n ≤ 8)
   apply Int.toNat_le.mpr
   exact (le_abs_self _).trans (by exact_mod_cast h)
 
-theorem native_initial_potential_bound {n : Nat} (hn : n ≤ 8)
+theorem native_initial_potential_le {n : Nat} (hn : n ≤ 8)
     (b : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv b)) :
-    (LLLState.ofBasis b).potential < 2 ^ 1400 := by
+    (LLLState.ofBasis b).potential ≤ 2 ^ 1064 := by
   have hv := HexLLLTheory.LLLState.ofBasis_valid b
   rw [LLLState.potential_eq_gramDetProduct _ hv]
   have fold_eq (f : Fin (n - 1) → Nat) :
@@ -57,8 +57,12 @@ theorem native_initial_potential_bound {n : Nat} (hn : n ≤ 8)
     _ = 2 ^ (38 * ∑ i : Fin (n - 1), (i.val + 1)) := by
       rw [Finset.prod_pow_eq_pow_sum, Finset.mul_sum]
     _ ≤ 2 ^ 1064 := Nat.pow_le_pow_right (by decide) (by omega)
-    _ < 2 ^ 1400 := Nat.pow_lt_pow_right (a := 2) (m := 1064) (n := 1400)
-      (by decide) (by decide)
+theorem native_initial_potential_bound {n : Nat} (hn : n ≤ 8)
+    (b : Hex.Matrix Int n n)
+    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv b)) :
+    (LLLState.ofBasis b).potential < 2 ^ 1400 :=
+  (native_initial_potential_le hn b fits).trans_lt
+    (Nat.pow_lt_pow_right (a := 2) (m := 1064) (n := 1400) (by decide) (by decide))
 
 theorem hexBasis_initial_potential_bound {n : Nat} (hn : n ≤ 8)
     (basis : Basis n) (fits : EntriesFit riscvEntryBits basis) :

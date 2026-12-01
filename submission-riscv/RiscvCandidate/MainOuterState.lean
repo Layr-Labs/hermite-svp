@@ -1,3 +1,4 @@
+import RiscvCandidate.LoopCycleBounds
 import RiscvCandidate.MainOuterGuard
 import RiscvCandidate.NativeOuterStep
 
@@ -49,12 +50,23 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
     (independent : basis.independent)
     (step : ∀ (state : State) (processed : Nat), processed<16808 →
       (nativeOuter basis hn processed).index<n → OuterStored state basis hn processed →
-      ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-        cycles≤2510000000 ∧ OuterStored finish basis hn (processed+1))
+      ∃ (finish : State) (instructions cycles swaps : Nat),
+        Runs Program.image state finish instructions cycles ∧
+        cycles ≤ 1010000002 + 1499999998 * swaps ∧
+        ProgressTrace n (nativeOuter basis hn processed).state.potential
+          (nativeOuter basis hn processed).index
+          (nativeOuter basis hn (processed+1)).state.potential
+          (nativeOuter basis hn (processed+1)).index 1 swaps ∧
+        OuterStored finish basis hn (processed+1))
     (remaining : Nat) (state : State) (processed : Nat) (total : processed+remaining=16808)
     (stored : OuterStored state basis hn processed) :
-    ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles≤2510000000*remaining+1 ∧ OuterFinished finish basis hn := by
+    ∃ finish instructions cycles iterations swaps,
+      Runs Program.image state finish instructions cycles ∧
+      cycles ≤ 1010000002 * iterations + 1499999998 * swaps + 1 ∧
+      ProgressTrace n (nativeOuter basis hn processed).state.potential
+        (nativeOuter basis hn processed).index
+        (nativeOuter basis hn 16808).state.potential n iterations swaps ∧
+      OuterFinished finish basis hn := by
   induction remaining generalizing state processed with
   | zero =>
     have same : processed=16808 := by omega
@@ -62,15 +74,24 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
       rw [same]
       exact nativeOuter_16808_done basis hn nle fits independent
     obtain ⟨run,finish⟩ := outer_finish state basis hn nle processed (by omega) stored done
-    exact ⟨outerTest state,1,1,run,by omega,finish⟩
+    refine ⟨outerTest state,1,1,0,0,run,by omega,?_,finish⟩
+    rw [← nativeOuter_terminal_eq basis hn processed (by omega) done]
+    simpa only [done] using (ProgressTrace.refl (dimension := n)
+      (nativeOuter basis hn processed).state.potential (nativeOuter basis hn processed).index)
   | succ remaining ih =>
     by_cases done : (nativeOuter basis hn processed).index=n
     · obtain ⟨run,finish⟩ := outer_finish state basis hn nle processed (by omega) stored done
-      exact ⟨outerTest state,1,1,run,by omega,finish⟩
+      refine ⟨outerTest state,1,1,0,0,run,by omega,?_,finish⟩
+      rw [← nativeOuter_terminal_eq basis hn processed (by omega) done]
+      simpa only [done] using (ProgressTrace.refl (dimension := n)
+        (nativeOuter basis hn processed).state.potential (nativeOuter basis hn processed).index)
     · have running : (nativeOuter basis hn processed).index<n :=
         Nat.lt_of_le_of_ne (nativeOuter basis hn processed).index_le done
-      obtain ⟨next,t1,c1,run1,cost1,nextStored⟩ := step state processed (by omega) running stored
-      obtain ⟨finish,t2,c2,run2,cost2,finishStored⟩ := ih next (processed+1) (by omega) nextStored
-      exact ⟨finish,t1+t2,c1+c2,run1.thenDo run2,by omega,finishStored⟩
+      obtain ⟨next,t1,c1,s1,run1,cost1,trace1,nextStored⟩ :=
+        step state processed (by omega) running stored
+      obtain ⟨finish,t2,c2,i2,s2,run2,cost2,trace2,finishStored⟩ :=
+        ih next (processed+1) (by omega) nextStored
+      exact ⟨finish,t1+t2,c1+c2,1+i2,s1+s2,run1.thenDo run2,by omega,
+        trace1.append trace2,finishStored⟩
 
 end HermiteSVP.RiscvCandidate.MainExecution
