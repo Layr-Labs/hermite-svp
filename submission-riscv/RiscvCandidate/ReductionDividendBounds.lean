@@ -105,7 +105,8 @@ def RowScaledBound {n m : Nat} (s : LLLState n m) (k : Fin n) (A : Nat) : Prop :
   ∀ j : Fin n, j.val < k.val → ((s.ν.getRow k).get j).natAbs ≤ reductionDivisor s j * A
 
 def EarlierRowsScaled {n m : Nat} (s : LLLState n m) (k : Fin n) : Prop :=
-  ∀ i : Fin n, i.val < k.val → RowScaledBound s i 1
+  ∀ i : Fin n, i.val < k.val → ∀ j : Fin n, j.val < i.val →
+    2 * ((s.ν.getRow i).get j).natAbs ≤ reductionDivisor s j
 
 private theorem earlierRowsScaled_of_prefix {n m : Nat} (s : LLLState n m) (k : Fin n)
     (valid : s.Valid) (reduced : prefixLLLReduced s.b k.val (77/96)) :
@@ -114,26 +115,28 @@ private theorem earlierRowsScaled_of_prefix {n m : Nat} (s : LLLState n m) (k : 
   have coeff := HexLLLTheory.lllState_ν_eq_coeffs s valid i.val j.val i.isLt j.isLt hj
   let μ := ((Hex.GramSchmidt.Int.coeffs s.b).getRow i).get j
   have square : 4 * μ * μ ≤ 1 := reduced.1 i.val j.val hi i.isLt hj
-  have μBound : |μ| ≤ 1 := by
-    have squared : μ ^ 2 ≤ (1 : Rat)^2 := by nlinarith
+  have μBound : |2 * μ| ≤ 1 := by
+    have squared : (2 * μ) ^ 2 ≤ (1 : Rat)^2 := by nlinarith
     exact abs_le_of_sq_le_sq squared (by norm_num)
   have dnonneg : (0 : Rat) ≤ reductionDivisor s j := by positivity
   have scaled := mul_le_mul_of_nonneg_left μBound dnonneg
   have coeffEq : (((s.ν.getRow i).get j : Int) : Rat) = (reductionDivisor s j : Rat) * μ := coeff
-  have bound : |(((s.ν.getRow i).get j : Int) : Rat)| ≤ (reductionDivisor s j : Rat) := by
-    rw [coeffEq, abs_mul, abs_of_nonneg dnonneg]
+  have bound : |2 * (((s.ν.getRow i).get j : Int) : Rat)| ≤ (reductionDivisor s j : Rat) := by
+    rw [coeffEq, show (2 : Rat) * ((reductionDivisor s j : Rat) * μ) =
+        (reductionDivisor s j : Rat) * (2*μ) by ring, abs_mul, abs_of_nonneg dnonneg]
     simpa only [mul_one] using scaled
-  rw [Nat.mul_one]
-  have intBound : |(s.ν.getRow i).get j| ≤ (reductionDivisor s j : Int) := by
+  have intBound : |2 * (s.ν.getRow i).get j| ≤ (reductionDivisor s j : Int) := by
     exact_mod_cast bound
-  exact_mod_cast (by simpa only [Int.natCast_natAbs] using intBound :
-    ((s.ν.getRow i).get j).natAbs ≤ (reductionDivisor s j : Int))
+  have natBound : (2 * (s.ν.getRow i).get j).natAbs ≤ reductionDivisor s j := by
+    exact_mod_cast (by simpa only [Int.natCast_natAbs] using intBound :
+      ((2 * (s.ν.getRow i).get j).natAbs : Int) ≤ (reductionDivisor s j : Int))
+  simpa only [Int.natAbs_mul, show (2 : Int).natAbs = 2 by decide] using natBound
 
 private theorem scaled_column {n m : Nat} (s : LLLState n m) (j k : Fin n)
     (hjk : j.val < k.val) (cap : Nat) (capPos : 0 < cap)
     (positive : 0 < reductionDivisor s j)
     (bounded : RowScaledBound s k cap) (earlier : EarlierRowsScaled s k) :
-    RowScaledBound (s.sizeReduceColumn j k hjk) k (4 * cap) ∧
+    RowScaledBound (s.sizeReduceColumn j k hjk) k (2 * cap) ∧
       EarlierRowsScaled (s.sizeReduceColumn j k hjk) k := by
   have dEq (l : Fin n) : reductionDivisor (s.sizeReduceColumn j k hjk) l = reductionDivisor s l := by
     unfold reductionDivisor
@@ -154,14 +157,23 @@ private theorem scaled_column {n m : Nat} (s : LLLState n m) (j k : Fin n)
           have q := nearestQuotient_scaled_bound ((s.ν.getRow k).get j) (reductionDivisor s j)
             cap positive (bounded j hjk)
           have source := earlier j hjk l before
-          rw [Nat.mul_one] at source
+          let coeff := ((s.ν.getRow j).get l).natAbs
           have magnitude := sub_mul_abs_le ((s.ν.getRow k).get l) (columnQuotient s j k)
             ((s.ν.getRow j).get l) (reductionDivisor s l * cap) (cap + 1)
-            (reductionDivisor s l) (bounded l hl) q source
-          apply magnitude.trans
-          rw [show reductionDivisor s l * cap + (cap + 1) * reductionDivisor s l =
-              reductionDivisor s l * (2 * cap + 1) by ring]
-          exact Nat.mul_le_mul_left _ (by omega)
+            coeff (bounded l hl) q le_rfl
+          have update := Nat.mul_le_mul_left 2 magnitude
+          have sourceProduct := Nat.mul_le_mul_left (cap + 1) source
+          change (cap + 1) * (2 * coeff) ≤ _ at sourceProduct
+          apply Nat.le_of_mul_le_mul_left _ (by decide : 0 < 2)
+          apply update.trans
+          calc
+            _ = 2 * (reductionDivisor s l * cap) + (cap + 1) * (2 * coeff) := by ring
+            _ ≤ 2 * (reductionDivisor s l * cap) + (cap + 1) * reductionDivisor s l :=
+              Nat.add_le_add_left sourceProduct _
+            _ = reductionDivisor s l * (3 * cap + 1) := by ring
+            _ ≤ reductionDivisor s l * (4 * cap) :=
+              Nat.mul_le_mul_left _ (by omega)
+            _ = 2 * (reductionDivisor s l * (2 * cap)) := by ring
         · exact (bounded l hl).trans (Nat.mul_le_mul_left _ (by omega))
     · intro i hi l hl
       have different : i ≠ k := fun equal => (Nat.ne_of_lt hi) (congrArg Fin.val equal)
@@ -174,20 +186,20 @@ private theorem scaled_columns {n m : Nat} (k : Fin n) (visited : List (Fin k.va
     (s : LLLState n m) (cap : Nat) (capPos : 0 < cap)
     (positive : ∀ j : Fin n, 0 < reductionDivisor s j)
     (bounded : RowScaledBound s k cap) (earlier : EarlierRowsScaled s k) :
-    RowScaledBound (visited.foldl (reduceColumn k) s) k (cap * 4 ^ visited.length) := by
+    RowScaledBound (visited.foldl (reduceColumn k) s) k (cap * 2 ^ visited.length) := by
   induction visited generalizing s cap with
   | nil => simpa using bounded
   | cons j tail ih =>
     let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
     have column := scaled_column s col k j.isLt cap capPos (positive col) bounded earlier
-    have result := ih (reduceColumn k s j) (4 * cap) (by omega)
+    have result := ih (reduceColumn k s j) (2 * cap) (by omega)
       (fun i => by
         change 0 < reductionDivisor (s.sizeReduceColumn col k j.isLt) i
         unfold reductionDivisor
         rw [sizeReduceColumn_d_eq]
         exact positive i) column.1 column.2
-    simpa only [List.foldl_cons, List.length_cons, pow_succ, Nat.mul_comm 4 cap, Nat.mul_assoc,
-      Nat.mul_comm 4 (4 ^ tail.length)] using result
+    simpa only [List.foldl_cons, List.length_cons, pow_succ, Nat.mul_comm 2 cap, Nat.mul_assoc,
+      Nat.mul_comm 2 (2 ^ tail.length)] using result
 
 private theorem reductionDivisor_foldl {n m : Nat} (k : Fin n)
     (visited : List (Fin k.val)) (s : LLLState n m) (col : Fin n) :
@@ -254,7 +266,7 @@ private theorem reducedPrefix_gso_lower {n m : Nat} (s : LLLState n m) (k : Fin 
   exact h.trans (by simpa only [mul_comm] using cap)
 
 def reductionInitialBits (k : Nat) : Nat := (38 + (k - 1) + 1) / 2
-def reductionPrefixBits (k : Nat) : Nat := reductionInitialBits k + 2 * (k - 1)
+def reductionPrefixBits (k : Nat) : Nat := reductionInitialBits k + (k - 1)
 def reductionCoefficientBits (k : Nat) : Nat := 35 * k + reductionPrefixBits k
 
 private theorem initial_scaled_bound {n m : Nat} (s : LLLState n m) (k : Fin n)
@@ -307,7 +319,7 @@ theorem native_reduction_scaled_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     let state := visited.foldl (reduceColumn k) (nativeOuter basis hn fuel).state
     let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
     ((state.ν.getRow k).get col).natAbs ≤ 2 ^ reductionCoefficientBits k.val ∧
-      (columnQuotient state col k).natAbs ≤ 2 ^ 35 ∧
+      (columnQuotient state col k).natAbs ≤ 2 ^ 29 ∧
       reductionDivisor state col ≤ 2 ^ (35 * k.val) := by
   let outer := nativeOuter basis hn fuel
   let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
@@ -323,9 +335,9 @@ theorem native_reduction_scaled_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (fun l => stored_gram_positive _ good.1 good.2 ⟨l.val + 1, Nat.succ_lt_succ l.isLt⟩)
     active earlier col j.isLt
   let state := visited.foldl (reduceColumn k) outer.state
-  have cap : 2 ^ reductionInitialBits k.val * (4 : Nat) ^ visited.length ≤
+  have cap : 2 ^ reductionInitialBits k.val * (2 : Nat) ^ visited.length ≤
       2 ^ reductionPrefixBits k.val := by
-    rw [show (4 : Nat) = 2 ^ 2 by decide, ← pow_mul, ← pow_add]
+    rw [← pow_add]
     apply Nat.pow_le_pow_right (by decide)
     unfold reductionPrefixBits
     omega
@@ -344,7 +356,7 @@ theorem native_reduction_scaled_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (reductionDivisor state col) (2 ^ reductionPrefixBits k.val) dPositive normalized
   refine ⟨normalized.trans ((Nat.mul_le_mul_right _ dBound).trans_eq (by rw [reductionCoefficientBits, pow_add])),
     qBound.trans ?_, dBound⟩
-  have exponent : reductionPrefixBits k.val + 1 ≤ 35 := by
+  have exponent : reductionPrefixBits k.val + 1 ≤ 29 := by
     unfold reductionPrefixBits reductionInitialBits
     have := k.isLt
     omega
