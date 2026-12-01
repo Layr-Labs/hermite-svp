@@ -1,0 +1,20 @@
+name: Hermite-SVP Turing benchmark
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Exact candidate commit to verify
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    uses: ./.github/workflows/benchmark.yml
+    with:
+      track: turing
+      ref: ${{ inputs.ref || github.sha }}

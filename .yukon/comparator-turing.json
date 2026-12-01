@@ -1,0 +1,10 @@
+{
+  "challenge_module": "TuringReference",
+  "solution_module": "TuringMain",
+  "theorem_names": [
+    "HermiteSVP.Challenge.certificate",
+    "HermiteSVP.Challenge.program_matches_artifact"
+  ],
+  "definition_names": ["HermiteSVP.Challenge.program"],
+  "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"]
+}

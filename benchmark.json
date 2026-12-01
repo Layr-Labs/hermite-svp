@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 2,
+  "name": "hermite-svp",
+  "tracks": [
+    {
+      "name": "turing",
+      "description": "Prove a uniform deterministic Hermite-SVP algorithm's worst-case asymptotic runtime bound in the fixed three-tape machine model. Minimize the certified rational exponential coefficient.",
+      "category": "lean",
+      "mode": "scalar",
+      "direction": "-",
+      "editablePaths": ["submission-turing"],
+      "setupCommand": ["bash", ".yukon/setup.sh", "--track", "turing"],
+      "benchmarkCommand": ["bash", ".yukon/run.sh", "--track", "turing"],
+      "scorePath": ".yukon/turing/score.json",
+      "maxSubmissionBytes": 33554432,
+      "runner": {
+        "provider": "github-actions",
+        "workflow": "benchmark-turing.yml",
+        "scoreArtifactName": "hermite-svp-turing-score",
+        "maxConcurrentWorkflows": 1
+      }
+    },
+    {
+      "name": "riscv",
+      "description": "Prove a RISC-V Hermite-SVP program meets the sqrt(n) determinant-normalized length bound for every full-rank integer basis in dimensions 1 through 8 with entry magnitudes below 2^16. Minimize its certified worst-case cycle bound.",
+      "category": "lean",
+      "mode": "scalar",
+      "direction": "-",
+      "editablePaths": ["submission-riscv"],
+      "setupCommand": ["bash", ".yukon/setup.sh", "--track", "riscv"],
+      "benchmarkCommand": ["bash", ".yukon/run.sh", "--track", "riscv"],
+      "scorePath": ".yukon/riscv/score.json",
+      "maxSubmissionBytes": 33554432,
+      "runner": {
+        "provider": "github-actions",
+        "workflow": "benchmark-riscv.yml",
+        "scoreArtifactName": "hermite-svp-riscv-score",
+        "maxConcurrentWorkflows": 1
+      }
+    }
+  ]
+}
