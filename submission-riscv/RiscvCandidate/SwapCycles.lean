@@ -23,7 +23,7 @@ def swapCurrentNumeratorBits (k : Nat) : Nat :=
     (swapPivotCoefficientBits k) (swapCoefficientBits k)
 
 def swapPivotDivisionBudget (k : Nat) : Nat :=
-  ProgramDiv.divisionCallBudget (swapPivotNumeratorBits k) (gramDetBits k)
+  ProgramDiv.divisionCallBudgetWithQuotient (swapPivotNumeratorBits k) (gramDetBits k) (gramDetBits k)
 
 def swapProductBudget (firstBits secondBits : Nat) : Nat :=
   ProgramMul.multiplicationCallBudget (firstBits / 32 + 1) (secondBits / 32 + 1)
@@ -31,12 +31,12 @@ def swapProductBudget (firstBits secondBits : Nat) : Nat :=
 def swapLaterPreviousBudget (k : Nat) : Nat :=
   swapProductBudget (gramDetBits (k - 1)) (swapCoefficientBits k) +
     swapProductBudget (swapPivotCoefficientBits k) (swapCoefficientBits (k - 1)) +
-    ProgramDiv.divisionCallBudget (swapPreviousNumeratorBits k) (gramDetBits k) + 6519
+    ProgramDiv.divisionCallBudgetWithQuotient (swapPreviousNumeratorBits k) (gramDetBits k) (swapCoefficientBits (k-1)) + 6519
 
 def swapLaterCurrentBudget (k : Nat) : Nat :=
   swapProductBudget (gramDetBits (k + 1)) (swapCoefficientBits (k - 1)) +
     swapProductBudget (swapPivotCoefficientBits k) (swapCoefficientBits k) +
-    ProgramDiv.divisionCallBudget (swapCurrentNumeratorBits k) (gramDetBits k) + 6519
+    ProgramDiv.divisionCallBudgetWithQuotient (swapCurrentNumeratorBits k) (gramDetBits k) (swapCoefficientBits k) + 6519
 
 def swapLaterIterationBudget (k : Nat) : Nat :=
   swapLaterPreviousBudget k + swapLaterCurrentBudget k + 6206

@@ -17,7 +17,8 @@ theorem run_current (state : State) (n k i : Nat) (d a B b den : Int)
     (oneStored : StoresInt state (workSlot 282) 1)
     (dBound : d.natAbs ≤ 2 ^ (gramDetBits (k + 1))) (aBound : a.natAbs ≤ 2 ^ (swapCoefficientBits (k - 1)))
     (BBound : B.natAbs ≤ 2 ^ (swapPivotCoefficientBits k)) (bBound : b.natAbs ≤ 2 ^ (swapCoefficientBits k))
-    (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den) :
+    (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den)
+    (quotientBound : ((d*a-B*b)/den).natAbs ≤ 2^swapCoefficientBits k) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapLaterCurrentBudget k ∧
       finish.pc=BitVec.ofNat 64 (4096+4*469) ∧ MainSwapRows.Control finish n k i ∧
       StoresInt finish (workSlot 259) ((d*a-B*b)/den) ∧
@@ -52,9 +53,9 @@ theorem run_current (state : State) (n k i : Nat) (d a B b den : Int)
     effect123.frame _ (by decide) (by simp [destination]) oneStored
   have num3 : StoresInt s3 (workSlot 258) (d*a-B*b) := by simpa [destination] using result3.stored
   obtain ⟨s4,t4,run4,budget4,pc4,result4,effect4⟩ :=
-    run_divCall .divideCurrent s3 n k i (d*a-B*b) den (swapCurrentNumeratorBits k) (gramDetBits k) (by simp [IsDivision]) hk hi
+    run_divCall .divideCurrent s3 n k i (d*a-B*b) den (swapCurrentNumeratorBits k) (gramDetBits k) (swapCoefficientBits k) (by simp [IsDivision]) hk hi
       result3.pc (control.after effect123.main) num3 den3 one3
-      numerator denBound (by interval_cases k <;> decide) (by interval_cases k <;> decide) positive
+      numerator denBound (by interval_cases k <;> decide) (by interval_cases k <;> decide) positive quotientBound
   have effect := effect123.trans effect4
   refine ⟨s4,t1+t2+t3+t4,c1+c2+t3+t4,((run1.thenDo run2).thenDo run3).thenDo run4,
     by unfold swapLaterCurrentBudget swapProductBudget; omega,pc4,control.after effect.main,result4,?_⟩

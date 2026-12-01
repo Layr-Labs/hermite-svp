@@ -21,7 +21,11 @@ theorem run_swap (state : State) (n k : Nat) (values : Values)
     (detBound : ∀ j,j≤n → (values.determinant j).natAbs ≤ 2 ^ gramDetBits j)
     (pivotPositive : 0<values.determinant k)
     (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs ≤ 2 ^ swapCoefficientBits c)
-    (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2 ^ swapPivotCoefficientBits k) :
+    (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2 ^ swapPivotCoefficientBits k)
+    (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ gramDetBits k)
+    (laterQuotientBounds : ∀ r, k < r → r < n →
+      (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits (k-1) ∧
+      (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapContinuationBudget n k ∧
       finish.pc=BitVec.ofNat 64 (4096+4*172) ∧
       finish.getReg .x19=BitVec.ofNat 64 (max 1 (k-1)) ∧
@@ -29,7 +33,7 @@ theorem run_swap (state : State) (n k : Nat) (values : Values)
       OutputStored state finish n k values := by
   obtain ⟨middle,steps,cycles,run,budget,middlePc,middleControl,main,output⟩ :=
     run_body state n k values positiveIndex hk hn pc control dimension input numStored oneStored
-      detBound pivotPositive coefficientBound pivotCoefficientBound
+      detBound pivotPositive coefficientBound pivotCoefficientBound pivotQuotientBound laterQuotientBounds
   have test : (middle.getReg .x19=1#64) ↔ decide (k=1)=true := by
     rw [middleControl.index,MainLovasz.one_word k (by omega)]
     simp

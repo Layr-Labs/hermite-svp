@@ -36,6 +36,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
       simpa only [condition,ite_true] using testResult.pc
     obtain ⟨determinantBound,pivotPositive,coefficientBound,pivotCoefficientBound⟩ :=
       outerReduced_bounds basis hn nle fits independent processed running
+    have quotientBounds := outer_swap_quotient_caps basis hn nle fits independent processed running fails
     obtain ⟨finish,swapSteps,swapCycles,swapRun,swapCost,swapPc,swapIndex,swapRegs,swapOutput⟩ :=
       MainSwap.run_swap tested n k.val (NativeSwap.valuesOf reduced) kpos k.isLt nle pc
         testResult.control testResult.dimension (NativeSwap.input_of_native tested reduced testResult.native)
@@ -43,6 +44,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
           rw [NativeSwap.numerator_values]
           exact testResult.numerator)
         (constants_one testResult.constants) determinantBound pivotPositive coefficientBound pivotCoefficientBound
+        quotientBounds.1 quotientBounds.2
     have next := nativeNext_swap position running fails
     have successor := nativeOuter_succ basis hn processed _ next
     have good := nativeOuter_good basis hn independent processed

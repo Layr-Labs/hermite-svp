@@ -41,7 +41,8 @@ theorem run_pivotDivideCall (state : State) (k : Nat) (num den : Int) (bound : k
     (numeratorStored : StoresInt state (workSlot 278) num)
     (denominatorStored : StoresInt state (workSlot 273) den)
     (oneStored : StoresInt state (workSlot 282) 1)
-    (numBound : num.natAbs ≤ 2 ^ swapPivotNumeratorBits k) (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0 < den) :
+    (numBound : num.natAbs ≤ 2 ^ swapPivotNumeratorBits k) (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0 < den)
+    (quotientBound : (num/den).natAbs ≤ 2 ^ gramDetBits k) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ swapPivotDivisionBudget k + 4 ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 355) ∧
       StoresInt finish (workSlot 256) (num/den) ∧
@@ -49,14 +50,17 @@ theorem run_pivotDivideCall (state : State) (k : Nat) (num den : Int) (bound : k
   have args := callEnd_arguments .pivotDivide state k control.index control.previous control.next
   have fields := callEnd_control .pivotDivide state pc
   have prepare := callEnd_effect .pivotDivide state
+  have absBound : num.natAbs / den.natAbs ≤ 2 ^ gramDetBits k := by
+    rw [Int.natAbs_ediv] at quotientBound
+    exact (Nat.le_add_right _ _).trans quotientBound
   obtain ⟨finish,steps,run,budget,result⟩ :=
-    run_workDiv (callEnd .pivotDivide state) 256 278 273 num den (swapPivotNumeratorBits k) (gramDetBits k) fields.1
+    run_workDivWithQuotient (callEnd .pivotDivide state) 256 278 273 num den (swapPivotNumeratorBits k) (gramDetBits k) (gramDetBits k) fields.1
       (args.1 (by decide)) args.2.1 (args.2.2 (by decide) (by decide) (by decide))
       (prepare.frame _ (by decide) (by simp) numeratorStored)
       (prepare.frame _ (by decide) (by simp) denominatorStored)
       (prepare.frame _ (by decide) (by simp) oneStored)
       (by decide) (by decide) (by decide) (by decide) (by decide)
-      numBound denBound (by unfold swapPivotNumeratorBits; omega) (by unfold gramDetBits; omega) positive (control.after prepare.main).stack
+      numBound denBound absBound (by unfold swapPivotNumeratorBits; omega) (by unfold gramDetBits; omega) positive (control.after prepare.main).stack
   change steps ≤ swapPivotDivisionBudget k at budget
   refine ⟨finish,4+steps,(run_callSetup .pivotDivide state pc).thenDo run,by omega,
     ?_,result.stored,?_⟩

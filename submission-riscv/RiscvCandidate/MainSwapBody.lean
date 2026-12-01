@@ -17,14 +17,18 @@ theorem run_body (state : State) (n k : Nat) (values : Values)
     (detBound : ∀ j,j≤n → (values.determinant j).natAbs ≤ 2 ^ gramDetBits j)
     (pivotPositive : 0<values.determinant k)
     (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs ≤ 2 ^ swapCoefficientBits c)
-    (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2 ^ swapPivotCoefficientBits k) :
+    (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2 ^ swapPivotCoefficientBits k)
+    (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ gramDetBits k)
+    (laterQuotientBounds : ∀ r, k < r → r < n →
+      (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits (k-1) ∧
+      (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k + 78002 + swapLaterIterationBudget k * (n - (k + 1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧ MainSwapRows.Control finish n k n ∧
       MainSwapRows.MainExceptColumn state finish ∧ OutputStored state finish n k values := by
   have bound : k<8 := by omega
   obtain ⟨middle,frontSteps,frontRun,frontBudget,front⟩ :=
     run_front state n k values positiveIndex hk hn pc control dimension input numStored oneStored
-      detBound pivotPositive pivotCoefficientBound
+      detBound pivotPositive pivotCoefficientBound pivotQuotientBound
   obtain ⟨finish,steps,cycles,run,budget,finishPc,finishControl,main,stable,later,memory⟩ :=
     MainSwapLater.run_loop middle n k (k-1) (values.determinant (k-1))
       (values.determinant (k+1)) (values.coefficient k (k-1)) (values.determinant k)
@@ -34,6 +38,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values)
       (detBound _ (by omega)) pivotPositive
       (fun r hr lower => coefficientBound r hr lower k lower)
       (fun r hr lower => coefficientBound r hr lower (k-1) (by omega))
+      (fun r hr lower => laterQuotientBounds r lower hr)
   refine ⟨finish,frontSteps+steps,frontSteps+cycles,frontRun.thenDo run,?_,finishPc,
     finishControl,front.main.trans main,⟨?_,?_,?_,?_,?_,?_⟩⟩
   · omega

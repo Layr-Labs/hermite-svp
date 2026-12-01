@@ -16,28 +16,19 @@ private theorem native_sizeReduced_gramDet_width {n : Nat} (basis : Hex.Matrix I
   rw [LLLState.sizeReduce_d]
   exact nativeOuter_gramDet_bound basis hn nle fits independent processed i
 
-private theorem native_sizeReduced_laterCoefficient_width {n : Nat}
-    (basis : Hex.Matrix Int n n) (hn : 0 < n) (nle : n ≤ 8)
-    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) (processed : Nat) (k : Nat)
-    (r c : Fin n) (later : k < r.val) (lower : c.val < r.val) :
-    ((((nativeOuter basis hn processed).state.sizeReduce k).ν.getRow r).get c).natAbs ≤
-      2 ^ swapCoefficientBits c.val := by
-  let s := (nativeOuter basis hn processed).state
-  let reduced := s.sizeReduce k
+private theorem stored_coefficient_width {n : Nat} (reduced : LLLState n n)
+    (valid : reduced.Valid) (reducedIndependent : reduced.b.independent)
+    (detBounds : ∀ i : Fin (n+1), reduced.d.get i ≤ 2 ^ gramDetBits i.val)
+    (r c : Fin n) (lower : c.val < r.val)
+    (norm : (reduced.b.row r).normSq ≤ (2 : Int) ^ 38) :
+    ((reduced.ν.getRow r).get c).natAbs ≤ 2 ^ swapCoefficientBits c.val := by
   let lo : Fin (n+1) := ⟨c.val, Nat.lt_succ_of_lt c.isLt⟩
   let hi : Fin (n+1) := ⟨c.val+1, Nat.succ_lt_succ c.isLt⟩
-  have good := nativeOuter_good basis hn independent processed
-  have valid := LLLState.sizeReduce_valid s k good.1
-  have reducedIndependent := LLLState.sizeReduce_independent s k good.2 good.1 valid
-  have norm : (reduced.b.row r).normSq ≤ (2 : Int) ^ 38 := by
-    rw [sizeReduce_b_row_ne s k r (by omega)]
-    exact nativeOuter_smallNorms basis hn nle fits independent processed r
   have normRat : ((reduced.b.row r).normSq : Rat) ≤ 2 ^ 38 := by exact_mod_cast norm
   have dlo : (reduced.d.get lo : Rat) ≤ 2 ^ gramDetBits c.val := by
-    exact_mod_cast native_sizeReduced_gramDet_width basis hn nle fits independent processed k lo
+    exact_mod_cast detBounds lo
   have dhi : (reduced.d.get hi : Rat) ≤ 2 ^ gramDetBits (c.val + 1) := by
-    exact_mod_cast native_sizeReduced_gramDet_width basis hn nle fits independent processed k hi
+    exact_mod_cast detBounds hi
   have loPositive : (0 : Rat) < reduced.d.get lo := by
     exact_mod_cast stored_gram_positive reduced valid reducedIndependent lo
   have hiNonneg : (0 : Rat) ≤ reduced.d.get hi := by
@@ -68,6 +59,24 @@ private theorem native_sizeReduced_laterCoefficient_width {n : Nat}
         rw [← pow_add, ← pow_add, exponent]
   exact natAbs_le_pow_of_sq_le _ (70*c.val+73) (swapCoefficientBits c.val)
     (by unfold swapCoefficientBits gramDetBits; omega) (by exact_mod_cast square)
+
+private theorem native_sizeReduced_laterCoefficient_width {n : Nat}
+    (basis : Hex.Matrix Int n n) (hn : 0 < n) (nle : n ≤ 8)
+    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
+    (independent : basis.independent) (processed : Nat) (k : Nat)
+    (r c : Fin n) (later : k < r.val) (lower : c.val < r.val) :
+    ((((nativeOuter basis hn processed).state.sizeReduce k).ν.getRow r).get c).natAbs ≤
+      2 ^ swapCoefficientBits c.val := by
+  let s := (nativeOuter basis hn processed).state
+  let reduced := s.sizeReduce k
+  have good := nativeOuter_good basis hn independent processed
+  have valid := LLLState.sizeReduce_valid s k good.1
+  have reducedIndependent := LLLState.sizeReduce_independent s k good.2 good.1 valid
+  have norm : (reduced.b.row r).normSq ≤ (2 : Int) ^ 38 := by
+    rw [sizeReduce_b_row_ne s k r (by omega)]
+    exact nativeOuter_smallNorms basis hn nle fits independent processed r
+  exact stored_coefficient_width reduced valid reducedIndependent
+    (native_sizeReduced_gramDet_width basis hn nle fits independent processed k) r c lower norm
 
 private theorem native_sizeReduced_pivot_width {n : Nat} (basis : Hex.Matrix Int n n)
     (hn : 0 < n) (nle : n ≤ 8)
@@ -162,5 +171,62 @@ theorem outer_swapStored {n : Nat} (start finish : State) (basis : Hex.Matrix In
     rw [temporarySlot_work] at entry ⊢
     exact entry.frame (output.constants _ (by omega) (by have := i.isLt; omega))
   · exact (registers .x2 (by simp [MainRegister]) (by decide) (by decide)).trans tested.control.stack
+
+
+theorem outer_swap_quotient_caps {n : Nat} (basis : Hex.Matrix Int n n)
+    (hn : 0 < n) (nle : n ≤ 8)
+    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
+    (independent : basis.independent) (processed : Nat)
+    (running : (nativeOuter basis hn processed).index < n)
+    (fails : let current := nativeOuter basis hn processed
+      let k := currentRow current running
+      let reduced := current.state.sizeReduce k.val
+      leftValue reduced k < rightValue reduced k) :
+    let current := nativeOuter basis hn processed
+    let k := currentRow current running
+    let values := NativeSwap.valuesOf (current.state.sizeReduce k.val)
+    ((MainSwap.numerator values k.val / values.determinant k.val).natAbs ≤ 2^gramDetBits k.val) ∧
+    (∀ row, k.val < row → row < n →
+      (MainSwap.previousValue values k.val row).natAbs ≤ 2^swapCoefficientBits (k.val-1) ∧
+      (MainSwap.currentValue values k.val row).natAbs ≤ 2^swapCoefficientBits k.val) := by
+  let current := nativeOuter basis hn processed
+  let k := currentRow current running
+  let reduced := current.state.sizeReduce k.val
+  let after := nativeOuter basis hn (processed+1)
+  have positive : 0 < k.val := current.index_pos
+  have next := nativeNext_swap current running fails
+  have successor := nativeOuter_succ basis hn processed _ next
+  have stateEq : after.state = reduced.swapStep k.val := congrArg NativePosition.state successor
+  have bounds := nativeOuter_gramDet_bound basis hn nle fits independent (processed+1)
+  have norms := nativeOuter_smallNorms basis hn nle fits independent (processed+1)
+  have good := nativeOuter_good basis hn independent (processed+1)
+  dsimp only
+  constructor
+  · rw [NativeSwap.numerator_values]
+    have d := NativeSwap.values_determinant reduced ⟨k.val,Nat.lt_succ_of_lt k.isLt⟩
+    change (NativeSwap.valuesOf reduced).determinant k.val = (pivotDeterminant reduced k : Int) at d
+    change (numerator reduced k / (NativeSwap.valuesOf reduced).determinant k.val).natAbs ≤ _
+    rw [d, ← NativeSwap.determinant_get_int reduced k positive, ← stateEq, Int.natAbs_natCast]
+    exact bounds _
+  · intro row hr hnrow
+    let r : Fin n := ⟨row,hnrow⟩
+    let p := previousRow k
+    have prev := stored_coefficient_width after.state good.1 good.2 bounds r p (by
+      exact (Nat.sub_le k.val 1).trans_lt hr) (norms r)
+    have curr := stored_coefficient_width after.state good.1 good.2 bounds r k hr (norms r)
+    have eqPrev : ((after.state.ν.getRow r).get p) = NativeSwap.laterPrevious reduced k r := by
+      rw [stateEq, NativeSwap.coefficients_later reduced k positive r p hr]
+      have before : p.val ≠ k.val := by
+        change k.val - 1 ≠ k.val
+        omega
+      rw [if_neg before, if_pos rfl]
+    have eqCurr : ((after.state.ν.getRow r).get k) = NativeSwap.laterCurrent reduced k r := by
+      rw [stateEq, NativeSwap.coefficients_later reduced k positive r k hr, if_pos rfl]
+    rw [eqPrev] at prev
+    rw [eqCurr] at curr
+    change (MainSwap.previousValue (NativeSwap.valuesOf reduced) k.val r.val).natAbs ≤ _ ∧
+      (MainSwap.currentValue (NativeSwap.valuesOf reduced) k.val r.val).natAbs ≤ _
+    rw [NativeSwap.previous_values, NativeSwap.current_values]
+    exact ⟨prev,curr⟩
 
 end HermiteSVP.RiscvCandidate.MainExecution

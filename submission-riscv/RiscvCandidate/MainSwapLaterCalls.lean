@@ -104,7 +104,7 @@ theorem later_numerator_bound (d a B b : Int) (dBits aBits pBits bBits : Nat)
   simpa only [sub_eq_add_neg, Int.natAbs_neg, swapNumeratorBits, width] using
     add_abs_pow_bound (d * a) (-(B * b)) width first (by simpa using second)
 
-theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int) (numeratorBits divisorBits : Nat)
+theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int) (numeratorBits divisorBits quotientBits : Nat)
     (divide : IsDivision block) (hk : k<8) (hi : i<8)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*callIndex block))
     (control : MainSwapRows.Control state n k i)
@@ -112,8 +112,9 @@ theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int
     (denominatorStored : StoresInt state (workSlot (rightIndex block)) den)
     (oneStored : StoresInt state (workSlot 282) 1)
     (numBound : num.natAbs ≤ 2 ^ numeratorBits) (denBound : den.natAbs ≤ 2 ^ divisorBits)
-    (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506) (positive : 0<den) :
-    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps ≤ ProgramDiv.divisionCallBudget numeratorBits divisorBits + 4 ∧
+    (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506) (positive : 0<den)
+    (quotientBound : (num/den).natAbs ≤ 2^quotientBits) :
+    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps ≤ ProgramDiv.divisionCallBudgetWithQuotient numeratorBits divisorBits quotientBits + 4 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*returnIndex block) ∧
       StoresInt finish (workSlot (destination block k i)) (num/den) ∧
       WorkEffect state finish [destination block k i,280,281] := by
@@ -123,15 +124,18 @@ theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int
   have args:=callEnd_arguments block state n k i control
   have fields:=callEnd_control block state pc
   have prepare:=callEnd_effect block state
+  have absBound : num.natAbs / den.natAbs ≤ 2 ^ quotientBits := by
+    rw [Int.natAbs_ediv] at quotientBound
+    exact (Nat.le_add_right _ _).trans quotientBound
   obtain ⟨finish,steps,run,budget,result⟩ :=
-    run_workDiv (callEnd block state) (destination block k i) (leftIndex block k i)
-      (rightIndex block) num den numeratorBits divisorBits (by simpa only [target.1] using fields.1)
+    run_workDivWithQuotient (callEnd block state) (destination block k i) (leftIndex block k i)
+      (rightIndex block) num den numeratorBits divisorBits quotientBits (by simpa only [target.1] using fields.1)
       args.1 args.2.1 (args.2.2 target.2.1)
       (prepare.frame _ (by omega) (by simp) numeratorStored)
       (prepare.frame _ (by omega) (by simp) denominatorStored)
       (prepare.frame _ (by decide) (by simp) oneStored)
       ids.1 ids.2.1 ids.2.2.1 (Ne.symm ids.2.2.2.1) (Ne.symm ids.2.2.2.2)
-      numBound denBound numRoom denRoom positive (control.after prepare.main).stack
+      numBound denBound absBound numRoom denRoom positive (control.after prepare.main).stack
   refine ⟨finish,(instructions block).length+steps,(run_setup block state pc).thenDo run,
     by have h:=target.2.2; omega,?_,result.stored,?_⟩
   · rw [result.pc,fields.2]; exact return_aligned block

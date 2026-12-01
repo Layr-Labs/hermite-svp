@@ -38,7 +38,8 @@ theorem run_front (state : State) (n k : Nat) (values : Values)
     (oneStored : StoresInt state (workSlot 282) 1)
     (detBound : ∀j,j≤n → (values.determinant j).natAbs ≤ 2 ^ gramDetBits j)
     (pivotPositive : 0<values.determinant k)
-    (coefficientBound : (values.coefficient k (k-1)).natAbs ≤ 2 ^ swapPivotCoefficientBits k) :
+    (coefficientBound : (values.coefficient k (k-1)).natAbs ≤ 2 ^ swapPivotCoefficientBits k)
+    (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ gramDetBits k) :
     ∃ finish steps,Runs Program.image state finish steps steps ∧ steps ≤ swapPivotDivisionBudget k + 78000 ∧
       FrontResult state finish n k values := by
   have bound : k<8 := by omega
@@ -55,7 +56,7 @@ theorem run_front (state : State) (n k : Nat) (values : Values)
     MainLovasz.run_pivotUpdate state k (numerator values k) (values.determinant k)
       (values.coefficient k (k-1)) bound control pc numStored (input.determinant _ (by omega))
       (input.coefficient k hk (k-1) (by omega)) oneStored numeratorBound
-      (detBound _ (by omega)) pivotPositive
+      (detBound _ (by omega)) pivotPositive pivotQuotientBound
   have dimension1 : s1.getReg .x18=BitVec.ofNat 64 n := by
     rw [effect1.main .x18 (by simp [MainRegister]),dimension]
   have basis1 : ∀c,c<n →

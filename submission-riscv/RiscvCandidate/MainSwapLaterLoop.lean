@@ -41,7 +41,10 @@ theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int)
     (previousBound : previous.natAbs ≤ 2 ^ gramDetBits (k - 1)) (nextBound : next.natAbs ≤ 2 ^ gramDetBits (k + 1))
     (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den)
     (aBound : ∀ i, i < n → k < i → (a i).natAbs ≤ 2 ^ swapCoefficientBits k)
-    (bBound : ∀ i, i < n → k < i → (b i).natAbs ≤ 2 ^ swapCoefficientBits (k - 1)) :
+    (bBound : ∀ i, i < n → k < i → (b i).natAbs ≤ 2 ^ swapCoefficientBits (k - 1))
+    (quotientBounds : ∀ i, i < n → k < i →
+      ((previous*a i+B*b i)/den).natAbs ≤ 2^swapCoefficientBits (k-1) ∧
+      ((next*b i-B*a i)/den).natAbs ≤ 2^swapCoefficientBits k) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterIterationBudget k*count ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if k+1+count<n then 419 else 485)) ∧
       MainSwapRows.Control finish n k (k+1+count) ∧ MainExceptColumn state finish ∧
@@ -65,6 +68,7 @@ theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int)
         positiveIndex (by omega) (by omega) hn
         (by simpa only [if_pos before] using middlePc) middleControl middleStable current.2 current.1
         previousBound nextBound BBound (aBound _ before later) (bBound _ before later) denBound positive
+        (quotientBounds _ before later).1 (quotientBounds _ before later).2
     refine ⟨finish,steps+nextSteps,cycles+nextCycles,run.thenDo nextRun,by rw [Nat.mul_succ]; omega,?_,?_,
       main.trans nextMain,nextStable,?_,?_⟩
     · simpa only [Nat.add_assoc] using nextPc
@@ -98,7 +102,10 @@ theorem run_loop (state : State) (n k j : Nat) (previous next B den : Int) (a b 
     (previousBound : previous.natAbs ≤ 2 ^ gramDetBits (k - 1)) (nextBound : next.natAbs ≤ 2 ^ gramDetBits (k + 1))
     (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den)
     (aBound : ∀ i, i < n → k < i → (a i).natAbs ≤ 2 ^ swapCoefficientBits k)
-    (bBound : ∀ i, i < n → k < i → (b i).natAbs ≤ 2 ^ swapCoefficientBits (k - 1)) :
+    (bBound : ∀ i, i < n → k < i → (b i).natAbs ≤ 2 ^ swapCoefficientBits (k - 1))
+    (quotientBounds : ∀ i, i < n → k < i →
+      ((previous*a i+B*b i)/den).natAbs ≤ 2^swapCoefficientBits (k-1) ∧
+      ((next*b i-B*a i)/den).natAbs ≤ 2^swapCoefficientBits k) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
       cycles≤2+swapLaterIterationBudget k*(n-(k+1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧
@@ -118,7 +125,7 @@ theorem run_loop (state : State) (n k j : Nat) (previous next B den : Int) (a b 
   obtain ⟨finish,steps,cycles,run,budget,finishPc,finishControl,main,finishStable,finishStored,memory⟩ :=
     run_prefix (entryEnd state) n k (n-(k+1)) previous next B den a b positiveIndex hk hn
       (by omega) fields.1 fields.2.1 (stable.frame fields.2.2.2) initialStored
-      previousBound nextBound BBound denBound positive aBound bBound
+      previousBound nextBound BBound denBound positive aBound bBound quotientBounds
   have total : k+1+(n-(k+1))=n := by omega
   rw [total] at finishPc finishControl finishStored memory
   refine ⟨finish,2+steps,2+cycles,beginRun.thenDo run,by omega,?_,finishControl,

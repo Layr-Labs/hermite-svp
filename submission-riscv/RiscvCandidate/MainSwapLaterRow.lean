@@ -25,7 +25,9 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int)
     (oneStored : StoresInt state (workSlot 282) 1)
     (previousBound : previous.natAbs ≤ 2 ^ gramDetBits (k - 1)) (nextBound : next.natAbs ≤ 2 ^ gramDetBits (k + 1))
     (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (aBound : a.natAbs ≤ 2 ^ swapCoefficientBits k) (bBound : b.natAbs ≤ 2 ^ swapCoefficientBits (k - 1))
-    (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den) :
+    (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den)
+    (previousQuotientBound : ((previous*a+B*b)/den).natAbs ≤ 2^swapCoefficientBits (k-1))
+    (currentQuotientBound : ((next*b-B*a)/den).natAbs ≤ 2^swapCoefficientBits k) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterPreviousBudget k + swapLaterCurrentBudget k + 6204 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*483) ∧ MainSwapRows.Control finish n k i ∧
       StoresInt finish (workSlot (64+8*i+(k-1))) ((previous*a+B*b)/den) ∧
@@ -52,7 +54,7 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int)
   obtain ⟨s3,t3,c3,run3,budget3,pc3,control3,previous3,effect3⟩ :=
     run_previous s2 n k i previous a B b den hk hi result2.pc
       (control.after effect12.main) previous2 a2 B2 result2.stored den2 one2
-      previousBound aBound BBound bBound denBound positive
+      previousBound aBound BBound bBound denBound positive previousQuotientBound
   have effect123 := effect12.trans effect3
   have next3 : StoresInt s3 (workSlot (192+(k+1))) next :=
     effect123.frame _ (by omega) (by simp [destination]; omega) nextStored
@@ -68,7 +70,7 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int)
     effect3.frame _ (by decide) (by simp) one2
   obtain ⟨s4,t4,c4,run4,budget4,pc4,control4,current4,effect4⟩ :=
     run_current s3 n k i next b B a den hk hi pc3 control3 next3 b3 B3 a3 den3 one3
-      nextBound bBound BBound aBound denBound positive
+      nextBound bBound BBound aBound denBound positive currentQuotientBound
   have previous4 : StoresInt s4 (workSlot 277) ((previous*a+B*b)/den) :=
     effect4.frame _ (by decide) (by simp) previous3
   obtain ⟨s5,t5,run5,budget5,result5⟩ :=
