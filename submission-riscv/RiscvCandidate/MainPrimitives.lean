@@ -57,16 +57,22 @@ theorem IntegerCallResult.register {start finish : State} {value : Int}
   · exact result.saved 15
   · exact result.saved 16
 
-theorem run_copy_int (state : State) (value : Int)
+/-- The copy subroutine reads and writes only the used limbs. -/
+def copyCallBudget (valueBits : Nat) : Nat := 8 + 6 * (valueBits/32+1)
+
+private theorem run_copy_int_with_length (state : State) (value : Int)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*520))
     (stored : StoresInt state (state.getReg .x11) value)
     (sourceSafe : SlotSafe (state.getReg .x11)) (destSafe : SlotSafe (state.getReg .x10))
-    (apart : SlotsDisjoint (state.getReg .x11) (state.getReg .x10)) :
-    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps≤1544 ∧ IntegerCallResult state finish value := by
+    (apart : SlotsDisjoint (state.getReg .x11) (state.getReg .x10))
+    (limbCap : Nat) (fits : ∀ sign digits, Stores state (state.getReg .x11) sign digits →
+      signedLimbValue sign digits = value → digits.length ≤ limbCap) :
+    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps ≤ 8 + 6 * limbCap ∧ IntegerCallResult state finish value := by
   obtain ⟨sign,digits,stored,valueEq⟩:=stored
   refine ⟨copyEnd state digits.length,8+6*digits.length,run_copy_stored state sign digits pc stored sourceSafe destSafe,
     ?_,⟨?_,copyEnd_pc _ _,copyEnd_registers _ _ .x2 (by decide) (by decide) (by decide) (by decide),?_,?_⟩⟩
-  · have bound : digits.length≤256 := stored.2.2.1;omega
+  · have bound := fits sign digits stored valueEq
+    omega
   · exact ⟨sign,digits,copyEnd_stores state sign digits stored sourceSafe destSafe apart,valueEq⟩
   · intro i
     apply copyEnd_registers <;> fin_cases i <;> decide
@@ -76,6 +82,27 @@ theorem run_copy_int (state : State) (value : Int)
     · exact outside 8 (by decide)
     · intro i hi
       exact outside (16+8*i) (by have bound : digits.length≤256 := stored.2.2.1;omega)
+
+theorem run_copy_int_bounded (state : State) (value : Int) (valueBits : Nat)
+    (pc : state.pc=BitVec.ofNat 64 (4096+4*520))
+    (stored : StoresInt state (state.getReg .x11) value)
+    (sourceSafe : SlotSafe (state.getReg .x11)) (destSafe : SlotSafe (state.getReg .x10))
+    (valueBound : value.natAbs ≤ 2^valueBits)
+    (apart : SlotsDisjoint (state.getReg .x11) (state.getReg .x10)) :
+    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps ≤ copyCallBudget valueBits ∧ IntegerCallResult state finish value := by
+  apply run_copy_int_with_length state value pc stored sourceSafe destSafe apart (valueBits/32+1)
+  intro sign digits actual equal
+  exact LimbCapacity.stored_length_le state _ sign digits valueBits actual (by rwa [equal])
+
+theorem run_copy_int (state : State) (value : Int)
+    (pc : state.pc=BitVec.ofNat 64 (4096+4*520))
+    (stored : StoresInt state (state.getReg .x11) value)
+    (sourceSafe : SlotSafe (state.getReg .x11)) (destSafe : SlotSafe (state.getReg .x10))
+    (apart : SlotsDisjoint (state.getReg .x11) (state.getReg .x10)) :
+    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps≤1544 ∧ IntegerCallResult state finish value := by
+  apply run_copy_int_with_length state value pc stored sourceSafe destSafe apart 256
+  intro sign digits actual _
+  exact actual.2.2.1
 
 theorem run_zero_int (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*517))
     (destSafe : SlotSafe (state.getReg .x10)) :
@@ -91,7 +118,11 @@ theorem run_zero_int (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*517)
     have length : address≠state.getReg .x10+8 := outside 8 (by decide)
     simp only [length,sign,or_self,ite_false]
 
-theorem run_addsub_int (state : State) (left right : Int) (subtract : Bool)
+/-- Signed addition/subtraction is linear in the larger canonical operand. -/
+def addSubCallBudget (operandBits : Nat) : Nat :=
+  37 * (operandBits/32+1) + 96
+
+theorem run_addsub_int (state : State) (left right : Int) (subtract : Bool) (operandBits : Nat)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*ProgramAddSub.entryIndex subtract))
     (leftStored : StoresInt state (state.getReg .x11) left)
     (rightStored : StoresInt state (state.getReg .x12) right)
@@ -99,22 +130,24 @@ theorem run_addsub_int (state : State) (left right : Int) (subtract : Bool)
     (destSafe : SlotSafe (state.getReg .x10))
     (leftApart : SlotsDisjoint (state.getReg .x11) (state.getReg .x10))
     (rightApart : SlotsDisjoint (state.getReg .x12) (state.getReg .x10))
-    (leftBound : left.natAbs≤2^5506) (rightBound : right.natAbs≤2^5506)
+    (leftBound : left.natAbs≤2^operandBits) (rightBound : right.natAbs≤2^operandBits)
+    (capacity : operandBits / 32 + 1 < 256)
     (stackSafe : RegionSafe (frameBase state) 144)
     (leftStack : RegionsDisjoint (state.getReg .x11) 4096 (frameBase state) 144)
     (rightStack : RegionsDisjoint (state.getReg .x12) 4096 (frameBase state) 144)
     (destStack : RegionsDisjoint (state.getReg .x10) 4096 (frameBase state) 144) :
-    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps≤6497 ∧
+    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps ≤ addSubCallBudget operandBits ∧
       IntegerCallResult state finish (if subtract then left-right else left+right) := by
   obtain ⟨ls,ld,lsStored,lsEq⟩:=leftStored
   obtain ⟨rs,rd,rsStored,rsEq⟩:=rightStored
-  have llen : ld.length≤173 := LimbCapacity.stored_length_le state _ ls ld 5506 lsStored (by rwa [lsEq])
-  have rlen : rd.length≤173 := LimbCapacity.stored_length_le state _ rs rd 5506 rsStored (by rwa [rsEq])
+  have llen : ld.length ≤ operandBits/32+1 := LimbCapacity.stored_length_le state _ ls ld operandBits lsStored (by rwa [lsEq])
+  have rlen : rd.length ≤ operandBits/32+1 := LimbCapacity.stored_length_le state _ rs rd operandBits rsStored (by rwa [rsEq])
   obtain ⟨finish,steps,run,bound,result⟩:=ProgramAddSub.run_callable state ls rs subtract ld rd pc
     lsStored rsStored leftSafe rightSafe destSafe leftApart rightApart (by omega) (by omega)
     stackSafe leftStack rightStack destStack
   refine ⟨finish,steps,run,?_,⟨?_,result.2.1,result.2.2.1,result.2.2.2.1,result.2.2.2.2⟩⟩
-  · have maxBound : max ld.length rd.length≤173 := max_le llen rlen
+  · have maxBound : max ld.length rd.length ≤ operandBits/32+1 := max_le llen rlen
+    unfold addSubCallBudget
     omega
   · obtain ⟨sign,digits,stored,equal,_⟩:=result.1
     refine ⟨sign,digits,stored,?_⟩

@@ -9,10 +9,12 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 2000000
 
 structure ColumnBounds {n : Nat} (s : LLLState n n) (j k : Fin n) : Prop where
-  target : ActiveRowBound s k (2^4894)
+  sourceBasis : ∀ c, ((s.b.getRow j).get c).natAbs ≤ 2^19
+  targetBasis : ∀ c, ((s.b.getRow k).get c).natAbs ≤ 2^52
+  sourceCoeff : ∀ c : Fin n, c.val < j.val → ((s.ν.getRow j).get c).natAbs ≤ 2^210
+  targetCoeff : ∀ c : Fin n, c.val < j.val → ((s.ν.getRow k).get c).natAbs ≤ 2^238
   pivot : ((s.ν.getRow k).get j).natAbs ≤ 2 ^ reductionCoefficientBits k.val (j.val+1)
   quotient : (columnQuotient s j k).natAbs ≤ 2^29
-  source : ActiveRowBound s j (2^610)
   positive : 0 < s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
   determinant : s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩ ≤ 2 ^ (35 * (j.val+1))
 
@@ -43,11 +45,15 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
   let a := (s.ν.getRow k).get j
   let d := s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
   let q := columnQuotient s j k
-  have aBound : a.natAbs ≤ 2^4894 := bounds.target.1 j
+  have aBound : a.natAbs ≤ 2^273 := grow_bound bounds.pivot (by
+    unfold reductionCoefficientBits reductionPrefixBits reductionInitialBits
+    have := j.isLt
+    have := k.isLt
+    omega)
   have dBound : d ≤ 2 ^ (35 * (j.val+1)) := bounds.determinant
   have qBound : q.natAbs ≤ 2^29 := bounds.quotient
   have doubleBound : (2*a).natAbs ≤ 2^5506 :=
-    grow_bound (mul_abs_pow_bound 2 a 1 4894 (by norm_num) aBound) (by decide)
+    grow_bound (mul_abs_pow_bound 2 a 1 273 (by norm_num) aBound) (by decide)
   have numeratorBound : (2*a+(d:Int)).natAbs ≤ 2 ^ reductionDividendBits k.val (j.val+1) := by
     unfold reductionDividendBits
     apply add_abs_pow_bound _ _ (reductionCoefficientBits k.val (j.val+1) + 1)
@@ -89,10 +95,14 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
       ∀ col, col < n → (rowValue matrix row col).natAbs ≤ 2^bits := by
     intro col hc
     simpa only [rowValue,hc,dif_pos] using bound ⟨col,hc⟩
-  have sourceB := rowBound s.b j 610 bounds.source.2
-  have targetB := rowBound s.b k 4894 bounds.target.2
-  have sourceC := rowBound s.ν j 610 bounds.source.1
-  have targetC := rowBound s.ν k 4894 bounds.target.1
+  have sourceB := rowBound s.b j 19 bounds.sourceBasis
+  have targetB := rowBound s.b k 52 bounds.targetBasis
+  have sourceC (c : Nat) (hc : c < j.val) : (rowValue s.ν j c).natAbs ≤ 2^210 := by
+    have cn : c < n := Nat.lt_trans hc j.isLt
+    simpa only [rowValue,cn,dif_pos] using bounds.sourceCoeff ⟨c,cn⟩ hc
+  have targetC (c : Nat) (hc : c < j.val) : (rowValue s.ν k c).natAbs ≤ 2^238 := by
+    have cn : c < n := Nat.lt_trans hc j.isLt
+    simpa only [rowValue,cn,dif_pos] using bounds.targetCoeff ⟨c,cn⟩ hc
   obtain ⟨finish,rowSteps,rowCycles,rowRun,rowCost,rowResult⟩ :=
     run_reduceRows quotientEnd n k.val j.val q d a
       (rowValue s.b j) (rowValue s.b k) (rowValue s.ν j) (rowValue s.ν k)
@@ -106,12 +116,10 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
       (afterQ.coefficients k j (by omega)) sourceBasis targetBasis sourceCoeff targetCoeff
       qBound (grow_bound dBound (by have := k.isLt; omega)) (grow_bound aBound (by decide))
       (grow_bound (mul_abs_pow_bound q d 29 (35*(j.val+1)) qBound dBound) (by have := k.isLt; omega))
-      sourceB (fun col hc => grow_bound (targetB col hc) (by decide))
-      (fun col hc => grow_bound (mul_abs_pow_bound q _ 29 610 qBound (sourceB col hc)) (by decide))
-      (fun col hc => sourceC col (by have := j.isLt; omega))
-      (fun col hc => grow_bound (targetC col (by have := j.isLt; omega)) (by decide))
-      (fun col hc => grow_bound (mul_abs_pow_bound q _ 29 610 qBound
-        (sourceC col (by have := j.isLt; omega))) (by decide))
+      sourceB targetB
+      (fun col hc => grow_bound (mul_abs_pow_bound q _ 29 19 qBound (sourceB col hc)) (by decide))
+      sourceC (fun col hc => grow_bound (targetC col hc) (by decide))
+      (fun col hc => mul_abs_pow_bound q _ 29 210 qBound (sourceC col hc))
       ((qRegs .x2 (by simp [MainRegister])).trans sp)
   refine ⟨finish,quotientSteps+rowSteps,quotientSteps+rowCycles,
     quotientRun.thenDo rowRun,by omega,rowResult.pc,?_,?_,?_⟩
@@ -146,7 +154,11 @@ theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
       (by have := k.isLt; omega) (by have := j.isLt; omega)
       (headerNative.coefficients k j (by omega))
       (headerNative.determinants ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩)
-      (grow_bound (bounds.target.1 j) (by decide))
+      (grow_bound bounds.pivot (by
+        unfold reductionCoefficientBits reductionPrefixBits reductionInitialBits
+        have := j.isLt
+        have := k.isLt
+        omega))
       ((header.2.2.1 .x2 (by decide)).trans sp)
   have probeRegs : ColumnRegisters state probeEnd := headerRegs.trans probeResult.effect.main.column
   have probeMemory : ColumnMemory state probeEnd k.val j.val :=

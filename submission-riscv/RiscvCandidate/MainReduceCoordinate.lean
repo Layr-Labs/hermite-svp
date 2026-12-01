@@ -1,3 +1,4 @@
+import RiscvCandidate.ReductionCycles
 import RiscvCandidate.MainReduceBlocks
 import RiscvCandidate.MainWorkCalls
 
@@ -35,10 +36,10 @@ theorem run_reduceCoordinate (coefficients : Bool) (state : State)
     (qStored : StoresInt state (temporarySlot 16) quotient)
     (sourceStored : StoresInt state (reduceRowSlot coefficients j i) source)
     (targetStored : StoresInt state (reduceRowSlot coefficients k i) target)
-    (qBound : quotient.natAbs ≤ 2^29) (sourceBound : source.natAbs ≤ 2^610)
-    (targetBound : target.natAbs ≤ 2^5506) (productBound : (quotient*source).natAbs ≤ 2^5506)
+    (qBound : quotient.natAbs ≤ 2^29) (sourceBound : source.natAbs ≤ 2^coordinateSourceBits coefficients)
+    (targetBound : target.natAbs ≤ 2^coordinateUpdateBits coefficients) (productBound : (quotient*source).natAbs ≤ 2^coordinateUpdateBits coefficients)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 8734 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ coordinateCycleBudget coefficients ∧
       ReduceCoordinateResult state finish coefficients k i (target-quotient*source) := by
   have sourceIndex := reduceRowWork_lt coefficients j i hj hi
   have targetIndex := reduceRowWork_lt coefficients k i hk hi
@@ -58,12 +59,12 @@ theorem run_reduceCoordinate (coefficients : Bool) (state : State)
   have target0 : StoresInt state (workSlot (reduceRowWork coefficients k i)) target := by
     simpa only [reduceRowSlot_work] using targetStored
   obtain ⟨mulEnd,mulSteps,mulCycles,mulRun,mulCost,mulResult⟩ :=
-    run_workMul mulStart 259 272 (reduceRowWork coefficients j i) quotient source 29 610
+    run_workMul mulStart 259 272 (reduceRowWork coefficients j i) quotient source 29 (coordinateSourceBits coefficients)
       mulFields.1 mulDestination mulLeft mulRight
       (mulSetup.frame 272 (by decide) (by simp) quotient0)
       (mulSetup.frame _ (by omega) (by simp) source0)
       (by decide) (by decide) (by omega) (by decide) (by omega)
-      qBound sourceBound (by decide)
+      qBound sourceBound (by cases coefficients <;> decide)
       ((mulSetup.main .x2 (by simp [MainRegister])).trans sp)
   have mulEffect : WorkEffect state mulEnd [259] := by
     simpa using mulSetup.trans mulResult.effect
@@ -82,14 +83,15 @@ theorem run_reduceCoordinate (coefficients : Bool) (state : State)
     subFields.2.2.2.1.trans (reduceRowSlot_work coefficients k i)
   have subRight : subStart.getReg .x12 = workSlot 259 :=
     subFields.2.2.2.2.1.trans (temporarySlot_work 3)
-  change mulCycles ≤ 670 at mulCost
   have target1 := mulEffect.frame (reduceRowWork coefficients k i) (by omega) (by simp; omega) target0
   obtain ⟨subEnd,subSteps,subRun,subCost,subResult⟩ :=
-    run_workAddSub subStart 260 (reduceRowWork coefficients k i) 259 target (quotient*source) true
+    run_workAddSubBounded subStart 260 (reduceRowWork coefficients k i) 259 target (quotient*source) true
+      (coordinateUpdateBits coefficients)
       subFields.1 subDestination subLeft subRight
       (subSetup.frame _ (by omega) (by simp) target1)
       (subSetup.frame 259 (by decide) (by simp) mulResult.stored)
       (by decide) (by omega) (by decide) (by omega) (by decide) targetBound productBound
+      (by cases coefficients <;> decide)
       ((subSetup.main .x2 (by simp [MainRegister])).trans
         ((mulEffect.main .x2 (by simp [MainRegister])).trans sp))
   have subEffect : WorkEffect state subEnd [259,260] := by
@@ -107,21 +109,29 @@ theorem run_reduceCoordinate (coefficients : Bool) (state : State)
     copyFields.2.2.1.trans (reduceRowSlot_work coefficients k i)
   have copyLeft : copyStart.getReg .x11 = workSlot 260 :=
     copyFields.2.2.2.1.trans (temporarySlot_work 4)
+  have outputBound : (target-quotient*source).natAbs ≤ 2^(coordinateUpdateBits coefficients+1) := by
+    simpa only [sub_eq_add_neg, Int.natAbs_neg] using
+      add_abs_pow_bound target (-(quotient*source)) (coordinateUpdateBits coefficients)
+        targetBound (by simpa only [Int.natAbs_neg] using productBound)
   obtain ⟨finish,copySteps,copyRun,copyCost,copyResult⟩ :=
-    run_workCopy copyStart (reduceRowWork coefficients k i) 260 (target-quotient*source)
+    run_workCopyBounded copyStart (reduceRowWork coefficients k i) 260 (target-quotient*source)
+      (coordinateUpdateBits coefficients+1)
       copyFields.1 copyDestination copyLeft
       (copySetup.frame 260 (by decide) (by simp) subResult.stored)
-      (by omega) (by decide) (by omega)
+      (by omega) (by decide) (by omega) outputBound
       ((copySetup.main .x2 (by simp [MainRegister])).trans
         ((subEffect.main .x2 (by simp [MainRegister])).trans sp))
   have fullRun := ((((run_reduceRowSetup coefficients .multiply state pc).thenDo mulRun).thenDo
     (run_reduceRowSetup coefficients .subtract mulEnd mulPc)).thenDo subRun).thenDo
     ((run_reduceRowSetup coefficients .copy subEnd subPc).thenDo copyRun)
   refine ⟨finish,8+mulSteps+8+subSteps+(7+copySteps),
-    8+mulCycles+8+subSteps+(7+copySteps), fullRun, by omega, ?_⟩
-  refine ⟨by simpa only [reduceRowSlot_work] using copyResult.stored, ?_, ?_⟩
-  · rw [copyResult.pc, copyFields.2.1, setupReturn]
-    rfl
-  · simpa using (subEffect.trans copySetup).trans copyResult.effect
+    8+mulCycles+8+subSteps+(7+copySteps), fullRun, ?_, ?_⟩
+  · cases coefficients <;> norm_num [coordinateCycleBudget, coordinateSourceBits,
+      coordinateUpdateBits, ProgramMul.multiplicationCallBudget, ProgramMul.coreCycles, addSubCallBudget,
+      copyCallBudget] at mulCost subCost copyCost ⊢ <;> omega
+  · refine ⟨by simpa only [reduceRowSlot_work] using copyResult.stored, ?_, ?_⟩
+    · rw [copyResult.pc, copyFields.2.1, setupReturn]
+      rfl
+    · simpa using (subEffect.trans copySetup).trans copyResult.effect
 
 end HermiteSVP.RiscvCandidate.MainExecution

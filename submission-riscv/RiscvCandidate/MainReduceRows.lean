@@ -33,14 +33,14 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     (btStored : ∀ col, col < n → StoresInt state (basisSlot k col) (bt col))
     (csStored : ∀ col, col < j → StoresInt state (coefficientSlot j col) (cs col))
     (ctStored : ∀ col, col < j → StoresInt state (coefficientSlot k col) (ct col))
-    (qBound : q.natAbs ≤ 2^29) (dBound : d.natAbs ≤ 2^304)
-    (pivotBound : pivot.natAbs ≤ 2^5506) (qdBound : (q*d).natAbs ≤ 2^5506)
-    (bsBound : ∀ col, col < n → (bs col).natAbs ≤ 2^610)
-    (btBound : ∀ col, col < n → (bt col).natAbs ≤ 2^5506)
-    (qbsBound : ∀ col, col < n → (q*bs col).natAbs ≤ 2^5506)
-    (csBound : ∀ col, col < j → (cs col).natAbs ≤ 2^610)
-    (ctBound : ∀ col, col < j → (ct col).natAbs ≤ 2^5506)
-    (qcsBound : ∀ col, col < j → (q*cs col).natAbs ≤ 2^5506)
+    (qBound : q.natAbs ≤ 2^29) (dBound : d.natAbs ≤ 2^245)
+    (pivotBound : pivot.natAbs ≤ 2^274) (qdBound : (q*d).natAbs ≤ 2^274)
+    (bsBound : ∀ col, col < n → (bs col).natAbs ≤ 2^coordinateSourceBits false)
+    (btBound : ∀ col, col < n → (bt col).natAbs ≤ 2^coordinateUpdateBits false)
+    (qbsBound : ∀ col, col < n → (q*bs col).natAbs ≤ 2^coordinateUpdateBits false)
+    (csBound : ∀ col, col < j → (cs col).natAbs ≤ 2^coordinateSourceBits true)
+    (ctBound : ∀ col, col < j → (ct col).natAbs ≤ 2^coordinateUpdateBits true)
+    (qcsBound : ∀ col, col < j → (q*cs col).natAbs ≤ 2^coordinateUpdateBits true)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionRowBudget j ∧
       ReduceRowsResult state finish n k j q d pivot bs bt cs ct := by
@@ -106,7 +106,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
       (coeffOther _ (by omega) (by omega) (by omega) (by omega))
   have coeffRunExists :
       ∃ coeffEnd coeffSteps coeffCycles, Runs Program.image coeffStart coeffEnd coeffSteps coeffCycles ∧
-        coeffCycles ≤ 8736*j ∧ ReduceRowProgress coeffStart coeffEnd true k j j j q cs ct := by
+        coeffCycles ≤ (coordinateCycleBudget true + 2)*j ∧ ReduceRowProgress coeffStart coeffEnd true k j j j q cs ct := by
     by_cases empty : j = 0
     · subst j
       refine ⟨coeffStart,0,0,Runs.zero _ _,by omega,?_,headPc.2.1,coeffQ,?_,?_,?_,?_⟩
@@ -163,7 +163,11 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     1+basisCycles+2+coeffCycles+pivotCycles,
     ((((run_reductionReset state pc).thenDo basisRun).thenDo
       (run_coefficientHead basisEnd basisPc)).thenDo coeffRun).thenDo pivotRun,
-    by unfold reductionRowBudget; omega,?_,?_,?_,pivotResult.stored,?_,coeffMemory.trans pivotResult.effect.pivotMemory⟩
+    by
+      change basisCycles ≤ 334*n at basisCost
+      change coeffCycles ≤ 766*j at coeffCost
+      unfold reductionRowBudget
+      omega,?_,?_,?_,pivotResult.stored,?_,coeffMemory.trans pivotResult.effect.pivotMemory⟩
   · exact pivotResult.pc
   · intro col hc
     have first : StoresInt basisEnd (basisSlot k col) (bt col-q*bs col) := by

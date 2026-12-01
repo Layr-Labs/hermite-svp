@@ -10,8 +10,14 @@ def reductionDivisorBits (index : Nat) : Nat := 35 * index + 1
 def reductionDivisionBudget (rank index : Nat) : Nat :=
   ProgramDiv.divisionCallBudgetWithQuotient (reductionDividendBits rank index) (reductionDivisorBits index) 29
 
+def coordinateSourceBits (coefficients : Bool) : Nat := if coefficients then 210 else 19
+
+def coordinateUpdateBits (coefficients : Bool) : Nat := if coefficients then 239 else 52
+
+def coordinateCycleBudget (coefficients : Bool) : Nat := if coefficients then 764 else 332
+
 def reductionRowBudget (column : Nat) : Nat :=
-  8736 * (8 + column) + 8445
+  334 * 8 + 766 * column + 837
 
 def reductionColumnCycleBudget (rank column : Nat) : Nat :=
   reductionDivisionBudget rank (column + 1) + reductionRowBudget column + 22116

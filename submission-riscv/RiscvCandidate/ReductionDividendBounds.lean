@@ -363,4 +363,122 @@ theorem native_reduction_scaled_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     _ = 2 ^ (reductionPrefixBits k.val + 1) := by rw [pow_succ]; omega
     _ ≤ _ := Nat.pow_le_pow_right (by decide) exponent
 
+
+/-- Earlier rows are unchanged by every partial sweep of the active row. -/
+private theorem reduction_basis_other {n m : Nat} (k : Fin n)
+    (visited : List (Fin k.val)) (s : LLLState n m) (i : Fin n) (other : i ≠ k) (c : Fin m) :
+    (((visited.foldl (reduceColumn k) s).b.getRow i).get c) = (s.b.getRow i).get c := by
+  induction visited generalizing s with
+  | nil => rfl
+  | cons j rest ih =>
+    rw [List.foldl_cons, ih]
+    let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
+    change (((s.sizeReduceColumn col k j.isLt).b.getRow i).get c) = _
+    by_cases reducing : columnReduces s col k
+    · rw [column_basis s col k j.isLt reducing i c, if_neg other]
+    · rw [column_noop s col k j.isLt reducing]
+
+private theorem reduction_coeff_other {n m : Nat} (k : Fin n)
+    (visited : List (Fin k.val)) (s : LLLState n m) (i : Fin n) (other : i ≠ k) (c : Fin n) :
+    (((visited.foldl (reduceColumn k) s).ν.getRow i).get c) = (s.ν.getRow i).get c := by
+  induction visited generalizing s with
+  | nil => rfl
+  | cons j rest ih =>
+    rw [List.foldl_cons, ih]
+    let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
+    change (((s.sizeReduceColumn col k j.isLt).ν.getRow i).get c) = _
+    by_cases reducing : columnReduces s col k
+    · rw [column_coefficients s col k j.isLt reducing i c, if_pos other]
+    · rw [column_noop s col k j.isLt reducing]
+
+theorem native_reduction_tight_rows {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
+    (basis : Hex.Matrix Int n n)
+    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
+    (independent : basis.independent) (fuel : Nat) (k : Fin n)
+    (index : k.val = (nativeOuter basis hn fuel).index)
+    (visited : List (Fin k.val)) (length : visited.length < k.val) (j : Fin k.val) :
+    let s := visited.foldl (reduceColumn k) (nativeOuter basis hn fuel).state
+    let row : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
+    (∀ c, ((s.b.getRow row).get c).natAbs ≤ 2^19) ∧
+    (∀ c, ((s.b.getRow k).get c).natAbs ≤ 2^52) ∧
+    (∀ c : Fin n, c.val < j.val → ((s.ν.getRow row).get c).natAbs ≤ 2^210) ∧
+    (∀ c : Fin n, c.val < j.val → ((s.ν.getRow k).get c).natAbs ≤ 2^238) := by
+  let initial := (nativeOuter basis hn fuel).state
+  have initialCoordinate (r c : Fin n) : ((initial.b.getRow r).get c).natAbs ≤ 2^19 := by
+    apply natAbs_le_pow_of_sq_le _ 38 19 (by decide)
+    exact (coordinate_sq_le_norm initial.b r c).trans
+      (nativeOuter_smallNorms basis hn nle fits independent fuel r)
+  have active (columns : List (Fin k.val)) (small : columns.length ≤ k.val) (c : Fin n) :
+      (((columns.foldl (reduceColumn k) initial).b.getRow k).get c).natAbs ≤
+        2^19 + columns.length * 2^48 := by
+    induction columns using List.reverseRecOn with
+    | nil => simpa using initialCoordinate k c
+    | append_singleton columns pivot ih =>
+      have prefixSmall : columns.length < k.val := by simpa using small
+      have previous := ih (by omega)
+      have q := (native_reduction_scaled_bounds hn nle basis fits independent fuel k index columns prefixSmall pivot).2.1
+      let col : Fin n := ⟨pivot.val, Nat.lt_trans pivot.isLt k.isLt⟩
+      let s := columns.foldl (reduceColumn k) initial
+      have other : col ≠ k := by
+        intro equal
+        have h := congrArg Fin.val equal
+        exact (Nat.ne_of_lt pivot.isLt) h
+      have smallSource : ((s.b.getRow col).get c).natAbs ≤ 2^19 := by
+        rw [reduction_basis_other k columns initial col other c]
+        exact initialCoordinate col c
+      simp only [List.foldl_append, List.foldl_cons, List.foldl_nil, List.length_append, List.length_singleton]
+      change (((s.sizeReduceColumn col k pivot.isLt).b.getRow k).get c).natAbs ≤
+        2^19 + (columns.length + 1) * 2^48
+      by_cases reducing : columnReduces s col k
+      · rw [column_basis s col k pivot.isLt reducing k c, if_pos rfl]
+        have amount := sub_mul_abs_le ((s.b.getRow k).get c) (columnQuotient s col k)
+          ((s.b.getRow col).get c) (2^19 + columns.length * 2^48) (2^29) (2^19)
+          previous q smallSource
+        refine amount.trans_eq ?_
+        have power : (2 : Nat)^29 * 2^19 = 2^48 := by decide
+        simp only [power, Nat.add_mul, Nat.one_mul, Nat.add_assoc]
+      · rw [column_noop s col k pivot.isLt reducing]
+        exact previous.trans (by rw [Nat.add_mul, Nat.one_mul]; omega)
+  let row : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
+  have other : row ≠ k := by
+    intro equal
+    exact (Nat.ne_of_lt j.isLt) (congrArg Fin.val equal)
+  have reduced := nativeOuter_prefixReduced basis hn independent fuel
+  rw [← index] at reduced
+  have earlier := earlierRowsScaled_of_prefix initial k
+    (nativeOuter_good basis hn independent fuel).1 reduced
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro c
+    rw [reduction_basis_other k visited initial row other c]
+    exact initialCoordinate row c
+  · intro c
+    have h := active visited length.le c
+    have few : visited.length ≤ 7 := by have := k.isLt; omega
+    exact h.trans ((Nat.add_le_add_left (Nat.mul_le_mul_right (2^48) few) (2^19)).trans
+      (by decide : 2^19 + 7 * 2^48 ≤ 2^52))
+  · intro c before
+    rw [reduction_coeff_other k visited initial row other c]
+    have h := earlier row j.isLt c before
+    have d := nativeOuter_gramDet_bound basis hn nle fits independent fuel
+      ⟨c.val+1, Nat.succ_lt_succ c.isLt⟩
+    change reductionDivisor initial c ≤ 2 ^ (35*(c.val+1)) at d
+    have hs : 35 * (c.val+1) ≤ 210 := by
+      have := j.isLt
+      have := k.isLt
+      omega
+    exact (show ((initial.ν.getRow row).get c).natAbs ≤ reductionDivisor initial c by omega).trans
+      (d.trans (Nat.pow_le_pow_right (by decide) hs))
+  · intro c before
+    let cj : Fin k.val := ⟨c.val, Nat.lt_trans before j.isLt⟩
+    have h := (native_reduction_scaled_bounds hn nle basis fits independent fuel k index visited length cj).1
+    apply h.trans
+    apply Nat.pow_le_pow_right (by decide)
+    unfold reductionCoefficientBits reductionPrefixBits reductionInitialBits
+    have := j.isLt
+    have := k.isLt
+    change 35*cj.val + 35 + ((38 + (k.val - 1) + 1) / 2 + (k.val - 1)) ≤ 238
+    have close : cj.val < j.val := before
+    omega
+
 end HermiteSVP.RiscvCandidate
