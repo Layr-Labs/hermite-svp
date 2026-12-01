@@ -67,7 +67,7 @@ theorem run_sweepRecorded {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (columns : RecordedColumns state basis (k+1))
     (one : StoresInt state (workSlot 282) 1) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ (446726*(n-(k+1))+12)*(n-(k+1)) ∧ finish.pc = BitVec.ofNat 64 (4096+4*167) ∧
+      cycles ≤ (424376*(n-(k+1))+12)*(n-(k+1)) ∧ finish.pc = BitVec.ofNat 64 (4096+4*167) ∧
       EliminationStored finish basis (k+1) ∧
       LoopEffect state finish [.x20,.x21] sweepWrites := by
   have bounds : LiveBound (fun i j => (currentMatrix basis k)[i][j]) ⟨k,hk⟩ := by

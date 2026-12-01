@@ -57,7 +57,7 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
   obtain ⟨quotientEnd,quotientSteps,quotientRun,quotientCost,quotientResult⟩ :=
     run_nearestQuotient state (j.val+1) k.val a d pc rnext (by have := j.isLt; omega) (by have := k.isLt; omega)
       doubleStored (by simpa only [determinantSlot_work] using before.determinants ⟨j.val+1,by omega⟩)
-      oneStored doubleBound numeratorBound dBound bounds.positive sp
+      oneStored doubleBound numeratorBound qBound dBound bounds.positive sp
   have lowFrame : ∀ index, index < 256 → SlotMemoryEq state quotientEnd (workSlot index) := by
     intro index hi
     apply quotientResult.effect.memory index (by omega)

@@ -105,6 +105,30 @@ structure WorkDivisionResult (start finish : State) (destination : Nat) (value :
   pc : finish.pc = start.getReg .x1 &&& ~~~(1#64)
   effect : WorkEffect start finish [destination,280,281]
 
+theorem run_workDivWithQuotient (state : State) (dest num den : Nat) (numerator divisor : Int)
+    (numeratorBits divisorBits quotientBits : Nat) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 836))
+    (destination : state.getReg .x10 = workSlot dest)
+    (numPointer : state.getReg .x11 = workSlot num)
+    (denPointer : state.getReg .x12 = workSlot den)
+    (numStored : StoresInt state (workSlot num) numerator)
+    (denStored : StoresInt state (workSlot den) divisor)
+    (oneStored : StoresInt state (workSlot 282) 1)
+    (hd : dest < 280) (hn : num < 280) (hv : den < 280)
+    (numApart : dest ≠ num) (denApart : dest ≠ den)
+    (numBound : numerator.natAbs ≤ 2^numeratorBits) (denBound : divisor.natAbs ≤ 2^divisorBits)
+    (quotientBound : numerator.natAbs / divisor.natAbs ≤ 2^quotientBits)
+    (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506)
+    (positive : 0 < divisor)
+    (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ ProgramDiv.divisionCallBudgetWithQuotient numeratorBits divisorBits quotientBits ∧
+      WorkDivisionResult state finish dest (numerator/divisor) := by
+  have layout := workDivisionLayout state dest num den destination numPointer denPointer hd hn hv numApart denApart sp
+  obtain ⟨finish,steps,run,cost,result⟩ := run_div_int state numerator divisor numeratorBits divisorBits quotientBits pc
+    (by rwa [numPointer]) (by rwa [denPointer])
+    (by simpa only [divisionOne_work] using oneStored) numBound denBound quotientBound numRoom denRoom positive layout
+  exact ⟨finish,steps,run,cost,⟨by simpa only [destination] using result.stored,
+    result.pc,result.effect layout dest destination (by omega) sp⟩⟩
+
 theorem run_workDiv (state : State) (dest num den : Nat) (numerator divisor : Int)
     (numeratorBits divisorBits : Nat) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 836))
     (destination : state.getReg .x10 = workSlot dest)
@@ -121,11 +145,9 @@ theorem run_workDiv (state : State) (dest num den : Nat) (numerator divisor : In
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ ProgramDiv.divisionCallBudget numeratorBits divisorBits ∧
       WorkDivisionResult state finish dest (numerator/divisor) := by
-  have layout := workDivisionLayout state dest num den destination numPointer denPointer hd hn hv numApart denApart sp
-  obtain ⟨finish,steps,run,cost,result⟩ := run_div_int state numerator divisor numeratorBits divisorBits pc
-    (by rwa [numPointer]) (by rwa [denPointer])
-    (by simpa only [divisionOne_work] using oneStored) numBound denBound numRoom denRoom positive layout
-  exact ⟨finish,steps,run,cost,⟨by simpa only [destination] using result.stored,
-    result.pc,result.effect layout dest destination (by omega) sp⟩⟩
+  exact run_workDivWithQuotient state dest num den numerator divisor
+    numeratorBits divisorBits numeratorBits pc destination numPointer denPointer
+    numStored denStored oneStored hd hn hv numApart denApart numBound denBound
+    ((Nat.div_le_self _ _).trans numBound) numRoom denRoom positive sp
 
 end HermiteSVP.RiscvCandidate.MainExecution

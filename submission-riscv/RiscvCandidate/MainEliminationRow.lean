@@ -113,7 +113,7 @@ theorem run_rowLoop {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (stored : GramValuesStored state (rowPrefix values k row previous col))
     (previousStored : StoresInt state (workSlot (determinantIndex k.val)) previous)
     (oneStored : StoresInt state (workSlot 282) 1) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤446726*remaining ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤424376*remaining ∧
       RowResult state finish values k row previous := by
   induction remaining generalizing state col with
   | zero =>
@@ -189,7 +189,7 @@ theorem run_row {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (stored : GramValuesStored state values)
     (previousStored : StoresInt state (workSlot (determinantIndex k.val)) previous)
     (oneStored : StoresInt state (workSlot 282) 1) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤446726*(n-(k.val+1)) ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤424376*(n-(k.val+1)) ∧
       RowResult state finish values k row previous := by
   apply run_rowLoop hn values k row hkr previous bounds previousBound positive (n-(k.val+1)) state (k.val+1)
     (by omega) (by omega) (by simpa [show k.val+1<n by omega] using pc)
@@ -245,7 +245,7 @@ theorem run_completeRow {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (previousStored : StoresInt state (workSlot (determinantIndex k.val)) previous)
     (oneStored : StoresInt state (workSlot 282) 1) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles≤446726*(n-(k.val+1))+9 ∧ CompleteRowResult state finish values k row previous := by
+      cycles≤424376*(n-(k.val+1))+9 ∧ CompleteRowResult state finish values k row previous := by
   obtain ⟨before,t,c,run,cost,result⟩:=run_row hn values k row hkr previous bounds previousBound positive state
     pc dimension kreg rowreg colreg sp stored previousStored oneStored
   obtain ⟨finish,clearRun,clearPC,clearStored,clearEffect⟩:=run_clear before k.val row.val n
@@ -320,7 +320,7 @@ theorem run_sweepRow {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (previousStored : StoresInt state (workSlot (determinantIndex k.val)) previous)
     (oneStored : StoresInt state (workSlot 282) 1) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles≤446726*(n-(k.val+1))+12 ∧ SweepRowResult state finish values k row previous := by
+      cycles≤424376*(n-(k.val+1))+12 ∧ SweepRowResult state finish values k row previous := by
   have start:=run_rowStart state k.val pc kreg
   have effectStart:=start.2.2.2
   obtain ⟨before,t,c,run,cost,result⟩:=run_completeRow hn values k row hkr previous bounds previousBound positive

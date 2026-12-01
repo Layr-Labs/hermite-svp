@@ -104,49 +104,59 @@ theorem headDigits_length (state : State) (digits : List Nat) (divisor divisorBi
   shifted_remainder_length digits divisor (selectedBit state).toNat divisorBits stored.2.2.2.1
     stored.2.2.2.2.2.1 small bounded (selectedBit_lt_two state)
 
-def phaseCutoff (numeratorLength divisorLength : Nat) : Nat :=
+def widthCutoff (numeratorLength divisorLength : Nat) : Nat :=
   32 * (numeratorLength + 1 - divisorLength)
 
-def phaseBudget (dividend divisor remaining : Nat) : Nat :=
-  let cutoff := phaseCutoff dividend divisor
-  (81 + 12 * divisor) * (remaining - cutoff) +
-    (246 + 65 * divisor + 12 * (dividend + 1 - divisor)) * min remaining cutoff
+/-- Count bits whose prefix may reach the divisor's canonical limb length. -/
+def phaseCutoff (dividend divisor numeratorBits quotientBits : Nat) : Nat :=
+  min (widthCutoff dividend divisor)
+    (min (numeratorBits + 1 - 32 * (divisor - 1)) (quotientBits + 33))
 
-theorem phaseBudget_step (dividend divisor bit : Nat) :
-    phaseBudget dividend divisor (bit+1) = phaseBudget dividend divisor bit +
-      (if bit < phaseCutoff dividend divisor then
-        246 + 65 * divisor + 12 * (dividend + 1 - divisor) else 81 + 12 * divisor) := by
+def expensiveBitBudget (dividend divisor divisorBits quotientBits : Nat) : Nat :=
+  193 + 12 * divisor + 12 * min (dividend + 1 - divisor) (quotientBits / 32 + 1) +
+    53 * max divisor (min (divisor + 1) (divisorBits / 32 + 1))
+
+def phaseBudget (dividend divisor numeratorBits divisorBits quotientBits remaining : Nat) : Nat :=
+  let cutoff := phaseCutoff dividend divisor numeratorBits quotientBits
+  (81 + 12 * divisor) * (remaining - cutoff) +
+    expensiveBitBudget dividend divisor divisorBits quotientBits * min remaining cutoff
+
+theorem phaseBudget_step (dividend divisor numeratorBits divisorBits quotientBits bit : Nat) :
+    phaseBudget dividend divisor numeratorBits divisorBits quotientBits (bit+1) =
+      phaseBudget dividend divisor numeratorBits divisorBits quotientBits bit +
+      (if bit < phaseCutoff dividend divisor numeratorBits quotientBits then
+        expensiveBitBudget dividend divisor divisorBits quotientBits else 81 + 12 * divisor) := by
   unfold phaseBudget
-  by_cases h : bit < phaseCutoff dividend divisor
-  · have a : bit + 1 ≤ phaseCutoff dividend divisor := by omega
+  generalize phaseCutoff dividend divisor numeratorBits quotientBits = cutoff
+  by_cases h : bit < cutoff
+  · have a : bit + 1 ≤ cutoff := by omega
     simp [h, Nat.min_eq_left h.le, Nat.sub_eq_zero_of_le h.le,
       Nat.sub_eq_zero_of_le a, Nat.mul_add]
-  · have a : phaseCutoff dividend divisor ≤ bit := by omega
-    have b : phaseCutoff dividend divisor ≤ bit + 1 := by omega
-    have succSub : bit + 1 - phaseCutoff dividend divisor =
-        bit - phaseCutoff dividend divisor + 1 := by omega
+  · have a : cutoff ≤ bit := by omega
+    have b : cutoff ≤ bit + 1 := by omega
+    have succSub : bit + 1 - cutoff = bit - cutoff + 1 := by omega
     simp [h, Nat.min_eq_right a, Nat.min_eq_right b, succSub, Nat.mul_add]
     omega
 
 theorem prefix_lt_of_bit_ge_cutoff {num bit left right : Nat}
-    (numBound : num < 2 ^ (32 * left)) (late : phaseCutoff left right ≤ bit) :
+    (numBound : num < 2 ^ (32 * left)) (late : widthCutoff left right ≤ bit) :
     num / 2^bit < 2^(32*(right-1)) := by
   apply (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).mpr
   rw [← pow_add]
   apply numBound.trans_le
   apply Nat.pow_le_pow_right (by decide)
-  unfold phaseCutoff at late
+  unfold widthCutoff at late
   omega
 
 theorem quotient_lt_of_divisor_length {num den remaining q r left right : Nat}
     (numBound : num < 2 ^ (32 * left)) (denBound : 2 ^ (32 * (right-1)) ≤ den)
     (inv : PrefixInvariant num den remaining q r) :
-    q < 2 ^ phaseCutoff left right := by
+    q < 2 ^ widthCutoff left right := by
   by_contra! bad
-  have exponents : 32 * left ≤ 32 * (right-1) + phaseCutoff left right := by
-    unfold phaseCutoff
+  have exponents : 32 * left ≤ 32 * (right-1) + widthCutoff left right := by
+    unfold widthCutoff
     omega
-  have wide : 2^(32*left) ≤ 2^(32*(right-1)) * 2^(phaseCutoff left right) := by
+  have wide : 2^(32*left) ≤ 2^(32*(right-1)) * 2^(widthCutoff left right) := by
     rw [← pow_add]
     exact Nat.pow_le_pow_right (by decide) exponents
   have prod := wide.trans (Nat.mul_le_mul denBound bad)
@@ -154,30 +164,80 @@ theorem quotient_lt_of_divisor_length {num den remaining q r left right : Nat}
   have prefixBound := Nat.div_le_self num (2^remaining)
   omega
 
-theorem phaseBudget_mono_left {first second divisor : Nat}
+theorem prefix_lt_of_quotient_bits {num den bit right bits : Nat}
+    (denBound : den < 2 ^ (32 * right)) (denPositive : 0 < den)
+    (bounded : num / den ≤ 2^bits) (late : bits + 33 ≤ bit) :
+    num / 2^bit < 2^(32*(right-1)) := by
+  have numBound : num < (2^bits+1)*den :=
+    (Nat.div_lt_iff_lt_mul denPositive).mp (Nat.lt_succ_of_le bounded)
+  apply (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).mpr
+  have first : 2^bits + 1 ≤ 2^(bits+1) := by
+    rw [pow_succ]
+    have one : 1 ≤ 2^bits := Nat.two_pow_pos _
+    omega
+  have second : (2^bits+1)*den ≤ 2^(bits+1) * 2^(32*right) :=
+    Nat.mul_le_mul first denBound.le
+  rw [← pow_add] at second ⊢
+  exact numBound.trans_le (second.trans (Nat.pow_le_pow_right (by decide) (by omega)))
+
+theorem PrefixInvariant.quotient_le_div {num den rem q r : Nat}
+    (inv : PrefixInvariant num den rem q r) : q ≤ num / den := by
+  have pos := Nat.zero_lt_of_lt inv.2
+  apply (Nat.le_div_iff_mul_le pos).mpr
+  have eq := inv.1
+  have h := Nat.div_le_self num (2^rem)
+  rw [Nat.mul_comm]
+  omega
+
+theorem prefix_lt_of_num_bits {num bit right bits : Nat}
+    (numBound : num ≤ 2 ^ bits) (late : bits + 1 - 32*(right-1) ≤ bit) :
+    num / 2^bit < 2^(32*(right-1)) := by
+  apply (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).mpr
+  rw [← pow_add]
+  apply numBound.trans_lt
+  exact Nat.pow_lt_pow_right (by decide) (by omega)
+
+
+theorem phaseBudget_mono_left {first second divisor numeratorBits divisorBits quotientBits : Nat}
     (ordered : first ≤ second) (positive : 0 < divisor) :
-    phaseBudget first divisor (32 * first) ≤ phaseBudget second divisor (32 * second) := by
-  have cutoff_mono : phaseCutoff first divisor ≤ phaseCutoff second divisor := by
-    unfold phaseCutoff
+    phaseBudget first divisor numeratorBits divisorBits quotientBits (32 * first) ≤
+      phaseBudget second divisor numeratorBits divisorBits quotientBits (32 * second) := by
+  have width_mono : widthCutoff first divisor ≤ widthCutoff second divisor := by
+    unfold widthCutoff
     omega
-  have cheap_mono : 32 * first - phaseCutoff first divisor ≤
-      32 * second - phaseCutoff second divisor := by
-    unfold phaseCutoff
+  have cutoff_mono : phaseCutoff first divisor numeratorBits quotientBits ≤
+      phaseCutoff second divisor numeratorBits quotientBits :=
+    min_le_min width_mono le_rfl
+  have cheap_mono : 32 * first - phaseCutoff first divisor numeratorBits quotientBits ≤
+      32 * second - phaseCutoff second divisor numeratorBits quotientBits := by
+    unfold phaseCutoff widthCutoff
     omega
-  have expensive_mono : 246 + 65 * divisor + 12 * (first + 1 - divisor) ≤
-      246 + 65 * divisor + 12 * (second + 1 - divisor) := by omega
-  apply Nat.add_le_add (Nat.mul_le_mul_left _ cheap_mono)
-  exact Nat.mul_le_mul expensive_mono (min_le_min (by omega) cutoff_mono)
+  have expensive_mono : expensiveBitBudget first divisor divisorBits quotientBits ≤
+      expensiveBitBudget second divisor divisorBits quotientBits := by
+    have limbs : min (first + 1 - divisor) (quotientBits / 32 + 1) ≤
+        min (second + 1 - divisor) (quotientBits / 32 + 1) :=
+      min_le_min (by omega) le_rfl
+    unfold expensiveBitBudget
+    omega
+  exact Nat.add_le_add (Nat.mul_le_mul_left _ cheap_mono)
+    (Nat.mul_le_mul expensive_mono (min_le_min (by omega) cutoff_mono))
 
-def phaseSup (numeratorCap divisorCap : Nat) : Nat :=
-  (Finset.range (divisorCap + 1)).sup fun divisor =>
-    phaseBudget numeratorCap divisor (32 * numeratorCap)
+def phaseSup (numeratorBits divisorBits quotientBits : Nat) : Nat :=
+  let numeratorCap := numeratorBits / 32 + 1
+  (Finset.range (divisorBits / 32 + 1)).sup fun i =>
+    phaseBudget numeratorCap (i+1) numeratorBits divisorBits quotientBits (32 * numeratorCap)
 
-theorem phaseBudget_le_sup {numerator divisor numeratorCap divisorCap : Nat}
-    (ncap : numerator ≤ numeratorCap) (dcap : divisor ≤ divisorCap) (positive : 0 < divisor) :
-    phaseBudget numerator divisor (32 * numerator) ≤ phaseSup numeratorCap divisorCap := by
+theorem phaseBudget_le_sup {numerator divisor numeratorBits divisorBits quotientBits : Nat}
+    (ncap : numerator ≤ numeratorBits / 32 + 1) (dcap : divisor ≤ divisorBits / 32 + 1)
+    (positive : 0 < divisor) :
+    phaseBudget numerator divisor numeratorBits divisorBits quotientBits (32 * numerator) ≤
+      phaseSup numeratorBits divisorBits quotientBits := by
+  obtain ⟨i, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : divisor ≠ 0)
   apply (phaseBudget_mono_left ncap positive).trans
-  apply Finset.le_sup (f := fun divisor => phaseBudget numeratorCap divisor (32 * numeratorCap))
-  simpa only [Finset.mem_range] using Nat.lt_succ_of_le dcap
+  unfold phaseSup
+  apply Finset.le_sup (f := fun (j : Nat) =>
+    phaseBudget (numeratorBits/32+1) (j+1) numeratorBits divisorBits quotientBits
+      (32*(numeratorBits/32+1)))
+  exact Finset.mem_range.mpr (by omega)
 
 end HermiteSVP.RiscvCandidate.ProgramDiv

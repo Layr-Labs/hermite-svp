@@ -258,22 +258,24 @@ theorem IntegerCallResult.enlargeFrame {start finish : State} {value : Int}
   exact ProgramDiv.outsideOuterFrame start address stack (8*i) (by omega)
 
 theorem run_div_int (state : State) (numerator divisor : Int)
-    (numeratorBits divisorBits : Nat) (pc : state.pc = BitVec.ofNat 64 (4096+4*836))
+    (numeratorBits divisorBits quotientBits : Nat) (pc : state.pc = BitVec.ofNat 64 (4096+4*836))
     (numeratorStored : StoresInt state (state.getReg .x11) numerator)
     (divisorStored : StoresInt state (state.getReg .x12) divisor)
     (oneStored : StoresInt state ProgramDiv.oneAddress 1)
     (numeratorBound : numerator.natAbs ≤ 2^numeratorBits)
     (divisorBound : divisor.natAbs ≤ 2^divisorBits)
+    (quotientBound : numerator.natAbs / divisor.natAbs ≤ 2^quotientBits)
     (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506) (positive : 0 < divisor)
     (layout : ProgramDiv.CallLayout state) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤ ProgramDiv.divisionCallBudget numeratorBits divisorBits ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤ ProgramDiv.divisionCallBudgetWithQuotient numeratorBits divisorBits quotientBits ∧
       DivisionCallResult state finish (numerator/divisor) := by
   obtain ⟨sign,digits,stored,value⟩ := numeratorStored
   obtain ⟨divisorDigits,divisorStored,divisorValue⟩ := divisorStored.positive_representation positive
-  obtain ⟨finish,steps,run,cost,result⟩ := ProgramDiv.run_callable state sign digits divisorDigits numeratorBits divisorBits pc
+  obtain ⟨finish,steps,run,cost,result⟩ := ProgramDiv.run_callable state sign digits divisorDigits numeratorBits divisorBits quotientBits pc
     stored divisorStored oneStored.one_stored
     (by simpa only [← value,signedLimbValue_natAbs] using numeratorBound)
     (by simpa only [← divisorValue,Int.natAbs_natCast] using divisorBound)
+    (by simpa only [← value, ← divisorValue,signedLimbValue_natAbs,Int.natAbs_natCast] using quotientBound)
     numRoom denRoom (by omega) layout
   refine ⟨finish,steps,run,cost,⟨?_,result.pc,result.sp,result.saved,result.memory⟩⟩
   obtain ⟨outSign,outDigits,outStored,outValue⟩ := result.output

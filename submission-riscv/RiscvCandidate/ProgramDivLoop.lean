@@ -26,11 +26,11 @@ structure LoopResult (start finish : State) (negative : Bool)
     OutsideSlot address remainderAddress → OutsideSlot address scratchAddress →
     OutsideStack start address → finish.getMem address = start.getMem address
 
-def divisionLoopBudget (numeratorBits divisorBits : Nat) : Nat :=
-  phaseSup (numeratorBits / 32 + 1) (divisorBits / 32 + 1)
+def divisionLoopBudget (numeratorBits divisorBits quotientBits : Nat) : Nat :=
+  phaseSup numeratorBits divisorBits quotientBits
 
 theorem run_remaining (state : State) (negative : Bool)
-    (numerator quotient remainder divisor : List Nat) (remaining numeratorBits divisorBits : Nat)
+    (numerator quotient remainder divisor : List Nat) (remaining numeratorBits divisorBits quotientBits : Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 868))
     (numeratorStored : Stores state (state.getReg .x17) negative numerator)
     (quotientStored : Stores state (state.getReg .x16) false quotient)
@@ -40,12 +40,13 @@ theorem run_remaining (state : State) (negative : Bool)
     (inside : remaining ≤ 32 * numerator.length)
     (numeratorBound : limbValue numerator ≤ 2 ^ numeratorBits)
     (divisorBound : limbValue divisor ≤ 2 ^ divisorBits)
+    (quotientBound : limbValue numerator / limbValue divisor ≤ 2 ^ quotientBits)
     (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506)
     (invariant : PrefixInvariant (limbValue numerator) (limbValue divisor) remaining
       (limbValue quotient) (limbValue remainder))
     (layout : LoopLayout state) :
     ∃ finish steps outputQ outputR, Runs Program.image state finish steps steps ∧
-      steps ≤ phaseBudget numerator.length divisor.length remaining ∧ LoopResult state finish negative numerator divisor outputQ outputR := by
+      steps ≤ phaseBudget numerator.length divisor.length numeratorBits divisorBits quotientBits remaining ∧ LoopResult state finish negative numerator divisor outputQ outputR := by
   induction remaining generalizing state quotient remainder with
   | zero =>
     have values := invariant.finish
@@ -75,6 +76,9 @@ theorem run_remaining (state : State) (negative : Bool)
     have qLength : quotient.length ≤ numerator.length + 1 - divisor.length :=
       LimbCapacity.length_le_of_lt_capacity quotient _
         quotientStored.2.2.2.2.2.1 qBound
+    have quotientCap : quotient.length ≤ quotientBits / 32 + 1 :=
+      LimbCapacity.length_le_of_le_pow quotient _ quotientStored.2.2.2.2.2.1
+        (invariant.quotient_le_div.trans quotientBound)
     have rLength : remainder.length ≤ divisor.length :=
       LimbCapacity.length_le_of_lt_capacity remainder _
         remainderStored.2.2.2.2.2.1 (invariant.2.trans divisorFits)
@@ -90,17 +94,28 @@ theorem run_remaining (state : State) (negative : Bool)
         cases Nat.testBit (limbValue numerator) bit <;> decide
       have remainderFits := invariant.2.trans divisorFits
       omega
-    have maxLength : max (headDigits state remainder).length divisor.length ≤ divisor.length + 1 :=
-      max_le shiftedLength (by omega)
-    have bitCost : firstSteps ≤
-        (if bit < phaseCutoff numerator.length divisor.length then
-          246 + 65 * divisor.length + 12 * (numerator.length + 1 - divisor.length)
+    have maxLength : max (headDigits state remainder).length divisor.length ≤
+        max divisor.length (min (divisor.length+1) (divisorBits/32+1)) := by
+      apply max_le _ (Nat.le_max_left _ _)
+      exact (le_min shiftedLength shifted).trans (Nat.le_max_right _ _)
+    let cutoff := phaseCutoff numerator.length divisor.length numeratorBits quotientBits
+    have bitCost : firstSteps ≤ (if bit < cutoff then
+        expensiveBitBudget numerator.length divisor.length divisorBits quotientBits
         else 81 + 12 * divisor.length) := by
-      by_cases late : bit < phaseCutoff numerator.length divisor.length
+      by_cases late : bit < cutoff
       · rw [if_pos late]
+        have cap := le_min qLength quotientCap
+        unfold expensiveBitBudget
         split at firstBudget <;> omega
-      · have after := prefix_lt_of_bit_ge_cutoff numeratorFits (by omega : phaseCutoff
-          numerator.length divisor.length ≤ bit)
+      · have early : cutoff ≤ bit := by omega
+        have after : limbValue numerator / 2^bit < 2^(32*(divisor.length-1)) := by
+          change min (widthCutoff numerator.length divisor.length)
+            (min (numeratorBits + 1 - 32*(divisor.length-1)) (quotientBits+33)) ≤ bit at early
+          rcases min_le_iff.mp early with width | other
+          · exact prefix_lt_of_bit_ge_cutoff numeratorFits width
+          rcases min_le_iff.mp other with bits | q
+          · exact prefix_lt_of_num_bits numeratorBound bits
+          · exact prefix_lt_of_quotient_bits divisorFits denominatorPositive quotientBound q
         have splitNext := prefix_next_bit (limbValue numerator) bit
         have shiftedSmall : limbValue (headDigits state remainder) <
             2 ^ (32 * (divisor.length - 1)) := by
@@ -146,6 +161,7 @@ theorem run_remaining (state : State) (negative : Bool)
     refine ⟨finish, firstSteps + restSteps, outputQ, outputR,
       firstRun.thenDo restRun, ?_, ?_⟩
     · rw [phaseBudget_step]
+      dsimp only [cutoff] at bitCost
       omega
     refine ⟨restResult.pc, ?_, restResult.remainderStored, ?_, ?_,
       restResult.quotientValue, restResult.remainderValue,
@@ -168,7 +184,7 @@ theorem run_remaining (state : State) (negative : Bool)
 /-- The loop scans the stored dividend limbs. Each iteration's cost is
 bounded from the dividend and divisor widths and the bits read so far. -/
 theorem run_divisionLoop (state : State) (negative : Bool) (numerator divisor : List Nat)
-    (numeratorBits divisorBits : Nat) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 868))
+    (numeratorBits divisorBits quotientBits : Nat) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 868))
     (numeratorStored : Stores state (state.getReg .x17) negative numerator)
     (quotientStored : Stores state (state.getReg .x16) false [])
     (remainderStored : Stores state remainderAddress false [])
@@ -176,16 +192,17 @@ theorem run_divisionLoop (state : State) (negative : Bool) (numerator divisor : 
     (counter : state.getReg .x20 = BitVec.ofNat 64 (32 * numerator.length))
     (numeratorBound : limbValue numerator ≤ 2 ^ numeratorBits)
     (divisorBound : limbValue divisor ≤ 2 ^ divisorBits)
+    (quotientBound : limbValue numerator / limbValue divisor ≤ 2 ^ quotientBits)
     (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506) (positive : 0 < limbValue divisor)
     (layout : LoopLayout state) :
     ∃ finish steps outputQ outputR, Runs Program.image state finish steps steps ∧
-      steps ≤ divisionLoopBudget numeratorBits divisorBits ∧ LoopResult state finish negative numerator divisor outputQ outputR := by
+      steps ≤ divisionLoopBudget numeratorBits divisorBits quotientBits ∧ LoopResult state finish negative numerator divisor outputQ outputR := by
   have initial := PrefixInvariant.initial (limbValue numerator) (limbValue divisor)
     (32 * numerator.length) positive (limbValue_lt_width numerator numeratorStored.2.2.2.1)
   obtain ⟨finish, steps, outputQ, outputR, run, budget, result⟩ :=
-    run_remaining state negative numerator [] [] divisor (32 * numerator.length) numeratorBits divisorBits pc
+    run_remaining state negative numerator [] [] divisor (32 * numerator.length) numeratorBits divisorBits quotientBits pc
       numeratorStored quotientStored remainderStored divisorStored counter le_rfl
-      numeratorBound divisorBound numRoom denRoom initial layout
+      numeratorBound divisorBound quotientBound numRoom denRoom initial layout
   have length := LimbCapacity.length_le_of_le_pow numerator numeratorBits
     numeratorStored.2.2.2.2.2.1 numeratorBound
   have divisorLength := LimbCapacity.length_le_of_le_pow divisor divisorBits

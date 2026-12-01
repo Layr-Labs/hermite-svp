@@ -8,7 +8,7 @@ def reductionDividendBits (k : Nat) : Nat := reductionCoefficientBits k + 2
 def reductionDivisorBits (k : Nat) : Nat := 35 * k + 1
 
 def reductionDivisionBudget (k : Nat) : Nat :=
-  ProgramDiv.divisionCallBudget (reductionDividendBits k) (reductionDivisorBits k)
+  ProgramDiv.divisionCallBudgetWithQuotient (reductionDividendBits k) (reductionDivisorBits k) 35
 
 def reductionColumnCycleBudget (k : Nat) : Nat := reductionDivisionBudget k + 188116
 

@@ -57,7 +57,7 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     (ha : a.natAbs≤2^304) (hb : b.natAbs≤2^304)
     (hc : c.natAbs≤2^304) (hd : d.natAbs≤2^304)
     (hp : previous.natAbs≤2^304) (positive : 0<previous) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles≤446724 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles≤424374 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*157) ∧
       StoresInt finish (workSlot (gramIndex i j)) ((a*b-c*d)/previous) ∧
       WorkEffect state finish [256,257,258,259,280,281,gramIndex i j] := by
