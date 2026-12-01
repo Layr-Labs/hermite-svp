@@ -74,7 +74,7 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 942003*count ∧
+      cycles ≤ 681003*count ∧
       ReduceSweepResult state finish
         (reductionFold k count inside (visited.foldl (reduceColumn k) initial)) k := by
   induction count generalizing state visited with
@@ -142,7 +142,7 @@ theorem native_prefixBounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
   intro visited length j
   obtain ⟨ds,active,earlier⟩ := native_reduction_prefix_bounds hn nle basis fits independent fuel k visited length
   have pivot := native_reduction_scaled_bounds hn nle basis fits independent fuel k index visited length j
-  exact ⟨active,pivot.1,pivot.2,earlier ⟨j.val,Nat.lt_trans j.isLt k.isLt⟩ j.isLt,(ds _).1,(ds _).2⟩
+  exact ⟨active,pivot.1,pivot.2.1,earlier ⟨j.val,Nat.lt_trans j.isLt k.isLt⟩ j.isLt,(ds _).1,pivot.2.2⟩
 
 theorem run_sizeReduce {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (hn : 0 < n) (nle : n ≤ 8)
@@ -156,7 +156,7 @@ theorem run_sizeReduce {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (before : NativeStored state (nativeOuter basis hn fuel).state)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 942003 * k.val ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 681003 * k.val ∧
       ReduceSweepResult state finish ((nativeOuter basis hn fuel).state.sizeReduce k.val) k := by
   obtain ⟨finish,steps,cycles,run,cost,result⟩ :=
     run_reduceRemaining (nativeOuter basis hn fuel).state k nle

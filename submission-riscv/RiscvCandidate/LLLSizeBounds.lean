@@ -730,7 +730,7 @@ private theorem sizeReduceColumn_b_row_ne {n m : Nat} (s : LLLState n m)
     exact Hex.Matrix.row_rowAdd_of_ne s.b j _ different
   · rfl
 
-private theorem sizeReduce_b_row_ne {n m : Nat} (s : LLLState n m)
+theorem sizeReduce_b_row_ne {n m : Nat} (s : LLLState n m)
     (k : Nat) (i : Fin n) (different : i.val ≠ k) :
     (s.sizeReduce k).b.row i = s.b.row i := by
   unfold LLLState.sizeReduce

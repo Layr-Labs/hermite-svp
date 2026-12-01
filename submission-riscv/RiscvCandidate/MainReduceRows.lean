@@ -32,7 +32,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     (btStored : ∀ col, col < n → StoresInt state (basisSlot k col) (bt col))
     (csStored : ∀ col, col < j → StoresInt state (coefficientSlot j col) (cs col))
     (ctStored : ∀ col, col < j → StoresInt state (coefficientSlot k col) (ct col))
-    (qBound : q.natAbs ≤ 2^321) (dBound : d.natAbs ≤ 2^304)
+    (qBound : q.natAbs ≤ 2^174) (dBound : d.natAbs ≤ 2^304)
     (pivotBound : pivot.natAbs ≤ 2^5506) (qdBound : (q*d).natAbs ≤ 2^5506)
     (bsBound : ∀ col, col < n → (bs col).natAbs ≤ 2^610)
     (btBound : ∀ col, col < n → (bt col).natAbs ≤ 2^5506)
@@ -41,7 +41,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     (ctBound : ∀ col, col < j → (ct col).natAbs ≤ 2^5506)
     (qcsBound : ∀ col, col < j → (q*cs col).natAbs ≤ 2^5506)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 212000 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 186000 ∧
       ReduceRowsResult state finish n k j q d pivot bs bt cs ct := by
   let basisStart := reductionReset state
   have reset := reductionReset_fields state pc
@@ -105,7 +105,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
       (coeffOther _ (by omega) (by omega) (by omega) (by omega))
   have coeffRunExists :
       ∃ coeffEnd coeffSteps coeffCycles, Runs Program.image coeffStart coeffEnd coeffSteps coeffCycles ∧
-        coeffCycles ≤ 14202*j ∧ ReduceRowProgress coeffStart coeffEnd true k j j j q cs ct := by
+        coeffCycles ≤ 12402*j ∧ ReduceRowProgress coeffStart coeffEnd true k j j j q cs ct := by
     by_cases empty : j = 0
     · subst j
       refine ⟨coeffStart,0,0,Runs.zero _ _,by omega,?_,headPc.2.1,coeffQ,?_,?_,?_,?_⟩

@@ -76,18 +76,17 @@ theorem gso_term_le_row_norm {n m : Nat} (b : Hex.Matrix Int n m) (i j : Fin n) 
   exact Finset.single_le_sum
     (fun a _ => mul_nonneg (sq_nonneg _) (gsoNorm_nonneg b a)) (Finset.mem_univ j)
 
-theorem fully_reduced_row_norm_le {n m : Nat} (s : LLLState n m)
-    (valid : s.Valid) (independent : s.b.independent) (D : Nat)
-    (bound : ∀ j, s.d.get j ≤ D) (k : Fin n)
+theorem fully_reduced_row_norm_of_gsoCap {n m : Nat} (s : LLLState n m)
+    (cap : Nat) (bounded : ∀ j : Fin n, gsoNorm s.b j ≤ cap) (k : Fin n)
     (reduced : ∀ j : Fin n, j.val < k.val →
       4 * gsoCoeff s.b k j * gsoCoeff s.b k j ≤ 1) :
-    ((s.b.row k).normSq : Int) ≤ (n : Int) * D := by
+    ((s.b.row k).normSq : Int) ≤ (n : Int) * cap := by
   have hcoeff : ∀ j : Fin n, gsoCoeff s.b k j ^ 2 ≤ 1 := by
     intro j
     rcases lt_trichotomy j.val k.val with hj | hj | hj
     · have h := reduced j hj
       nlinarith [sq_nonneg (gsoCoeff s.b k j)]
-    · have he : j = k := Fin.ext hj
+    · have same : j = k := Fin.ext hj
       subst j
       have h := Hex.GramSchmidt.Int.coeffs_diag s.b k.val k.isLt
       change gsoCoeff s.b k k = 1 at h
@@ -97,17 +96,25 @@ theorem fully_reduced_row_norm_le {n m : Nat} (s : LLLState n m)
       change gsoCoeff s.b k j = 0 at h
       rw [h]
       norm_num
-  have hsum : (((s.b.row k).normSq : Int) : Rat) ≤ (n : Rat) * D := by
+  have sum : (((s.b.row k).normSq : Int) : Rat) ≤ (n : Rat) * cap := by
     rw [row_norm_decomposition]
     calc
-      _ ≤ ∑ _j : Fin n, (D : Rat) := by
+      _ ≤ ∑ _j : Fin n, (cap : Rat) := by
         apply Finset.sum_le_sum
         intro j _
         simpa only [one_mul] using
-          mul_le_mul (hcoeff j) (gsoNorm_bounds s valid independent D bound j).2
-            (gsoNorm_nonneg s.b j) (by norm_num)
-      _ = (n : Rat) * D := by simp
-  exact_mod_cast hsum
+          mul_le_mul (hcoeff j) (bounded j) (gsoNorm_nonneg s.b j) (by norm_num)
+      _ = (n : Rat) * cap := by simp
+  exact_mod_cast sum
+
+theorem fully_reduced_row_norm_le {n m : Nat} (s : LLLState n m)
+    (valid : s.Valid) (independent : s.b.independent) (D : Nat)
+    (bound : ∀ j, s.d.get j ≤ D) (k : Fin n)
+    (reduced : ∀ j : Fin n, j.val < k.val →
+      4 * gsoCoeff s.b k j * gsoCoeff s.b k j ≤ 1) :
+    ((s.b.row k).normSq : Int) ≤ (n : Int) * D := by
+  exact fully_reduced_row_norm_of_gsoCap s D
+    (fun j => (gsoNorm_bounds s valid independent D bound j).2) k reduced
 
 theorem scaled_coeff_sq_le {n m : Nat} (s : LLLState n m)
     (valid : s.Valid) (independent : s.b.independent) (D : Nat)

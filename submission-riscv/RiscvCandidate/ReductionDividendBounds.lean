@@ -1,4 +1,4 @@
-import RiscvCandidate.LLLSizeBounds
+import RiscvCandidate.GramSchmidtCap
 import RiscvCandidate.MainReduceNative
 
 /-!
@@ -202,39 +202,38 @@ private theorem reductionDivisor_foldl {n m : Nat} (k : Fin n)
 
 private theorem initial_scaled_bound {n m : Nat} (s : LLLState n m) (k : Fin n)
     (valid : s.Valid) (independent : s.b.independent)
-    (determinants : ∀ i, s.d.get i ≤ 2 ^ 304) (normBound : (s.b.row k).normSq ≤ 2 ^ 307) :
-    RowScaledBound s k (2 ^ 306) := by
+    (determinants : ∀ i, s.d.get i ≤ 2 ^ 280) (normBound : (s.b.row k).normSq ≤ 2 ^ 38) :
+    RowScaledBound s k (2 ^ 159) := by
   intro j hj
-  have lower := (gsoNorm_bounds s valid independent (2 ^ 304) determinants j).1
-  have Dpositive : (0 : Rat) < ((2 ^ 304 : Nat) : Rat) := by positivity
-  have unit : (1 : Rat) ≤ ((2 ^ 304 : Nat) : Rat) * gsoNorm s.b j := by
+  have lower := (gsoNorm_bounds s valid independent (2 ^ 280) determinants j).1
+  have Dpositive : (0 : Rat) < ((2 ^ 280 : Nat) : Rat) := by positivity
+  have unit : (1 : Rat) ≤ ((2 ^ 280 : Nat) : Rat) * gsoNorm s.b j := by
     have h := (div_le_iff₀ Dpositive).mp lower
     simpa only [mul_comm] using h
-  have rowBound : (((s.b.row k).normSq : Int) : Rat) ≤ 2 ^ 307 := by exact_mod_cast normBound
+  have rowBound : (((s.b.row k).normSq : Int) : Rat) ≤ 2 ^ 38 := by exact_mod_cast normBound
   have term := (gso_term_le_row_norm s.b k j).trans rowBound
-  have square : gsoCoeff s.b k j ^ 2 ≤ ((2 ^ 304 : Nat) : Rat) * (2 ^ 307 : Rat) := by
+  have square : gsoCoeff s.b k j ^ 2 ≤ ((2 ^ 280 : Nat) : Rat) * (2 ^ 38 : Rat) := by
     calc
-      _ ≤ gsoCoeff s.b k j ^ 2 * (((2 ^ 304 : Nat) : Rat) * gsoNorm s.b j) := by
+      _ ≤ gsoCoeff s.b k j ^ 2 * (((2 ^ 280 : Nat) : Rat) * gsoNorm s.b j) := by
         nth_rw 1 [← mul_one (gsoCoeff s.b k j ^ 2)]
         exact mul_le_mul_of_nonneg_left unit (sq_nonneg _)
-      _ = ((2 ^ 304 : Nat) : Rat) * (gsoCoeff s.b k j ^ 2 * gsoNorm s.b j) := by ring
+      _ = ((2 ^ 280 : Nat) : Rat) * (gsoCoeff s.b k j ^ 2 * gsoNorm s.b j) := by ring
       _ ≤ _ := mul_le_mul_of_nonneg_left term Dpositive.le
-  have square' : gsoCoeff s.b k j ^ 2 ≤ (2 ^ 306 : Rat) ^ 2 := by
+  have square' : gsoCoeff s.b k j ^ 2 ≤ (2 ^ 159 : Rat) ^ 2 := by
     refine square.trans ?_
     push_cast
     rw [← pow_add, ← pow_mul]
-    exact pow_le_pow_right₀ (by norm_num) (by decide)
   have absCoeff := abs_le_of_sq_le_sq square' (by positivity)
   have eq := HexLLLTheory.lllState_ν_eq_coeffs s valid k.val j.val k.isLt j.isLt hj
   change (((s.ν.getRow k).get j : Int) : Rat) = (reductionDivisor s j : Rat) * gsoCoeff s.b k j at eq
   have dnonneg : (0 : Rat) ≤ reductionDivisor s j := by positivity
-  have bound : |(((s.ν.getRow k).get j : Int) : Rat)| ≤ (reductionDivisor s j : Rat) * 2 ^ 306 := by
+  have bound : |(((s.ν.getRow k).get j : Int) : Rat)| ≤ (reductionDivisor s j : Rat) * 2 ^ 159 := by
     rw [eq, abs_mul, abs_of_nonneg dnonneg]
     exact mul_le_mul_of_nonneg_left absCoeff dnonneg
-  have intBound : |(s.ν.getRow k).get j| ≤ (reductionDivisor s j : Int) * 2 ^ 306 := by
+  have intBound : |(s.ν.getRow k).get j| ≤ (reductionDivisor s j : Int) * 2 ^ 159 := by
     exact_mod_cast bound
   exact_mod_cast (by simpa only [Int.natCast_natAbs] using intBound :
-    ((s.ν.getRow k).get j).natAbs ≤ (reductionDivisor s j : Int) * 2 ^ 306)
+    ((s.ν.getRow k).get j).natAbs ≤ (reductionDivisor s j : Int) * 2 ^ 159)
 
 theorem native_reduction_scaled_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (basis : Hex.Matrix Int n n)
@@ -244,33 +243,35 @@ theorem native_reduction_scaled_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (visited : List (Fin k.val)) (length : visited.length ≤ 7) (j : Fin k.val) :
     let state := visited.foldl (reduceColumn k) (nativeOuter basis hn fuel).state
     let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
-    ((state.ν.getRow k).get col).natAbs ≤ 2 ^ 624 ∧
-      (columnQuotient state col k).natAbs ≤ 2 ^ 321 := by
+    ((state.ν.getRow k).get col).natAbs ≤ 2 ^ 453 ∧
+      (columnQuotient state col k).natAbs ≤ 2 ^ 174 ∧
+      reductionDivisor state col ≤ 2 ^ 280 := by
   let outer := nativeOuter basis hn fuel
   let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
   have good := nativeOuter_good basis hn independent fuel
-  have caps := nativeLoop_full_bounds hn nle basis fits independent fuel
+  have determinants := nativeOuter_smallGramDet basis hn nle fits independent fuel
+  have norms := nativeOuter_smallNorms basis hn nle fits independent fuel
   have pre := nativeOuter_prefixReduced basis hn independent fuel
   rw [← index] at pre
   have earlier := earlierRowsScaled_of_prefix outer.state k good.1 pre
-  have active := initial_scaled_bound outer.state k good.1 good.2 caps.1 (caps.2.1 k)
-  have bound := scaled_columns k visited outer.state (2 ^ 306) (by positivity)
+  have active := initial_scaled_bound outer.state k good.1 good.2 determinants (norms k)
+  have bound := scaled_columns k visited outer.state (2 ^ 159) (by positivity)
     (fun l => stored_gram_positive _ good.1 good.2 ⟨l.val + 1, Nat.succ_lt_succ l.isLt⟩)
     active earlier col j.isLt
   let state := visited.foldl (reduceColumn k) outer.state
-  have cap : 2 ^ 306 * (4 : Nat) ^ visited.length ≤ 2 ^ 320 := by
-    apply (Nat.mul_le_mul_left (2 ^ 306) (Nat.pow_le_pow_right (by decide) length)).trans
+  have cap : 2 ^ 159 * (4 : Nat) ^ visited.length ≤ 2 ^ 173 := by
+    apply (Nat.mul_le_mul_left (2 ^ 159) (Nat.pow_le_pow_right (by decide) length)).trans
     decide
   have normalized := bound.trans (Nat.mul_le_mul_left (reductionDivisor state col) cap)
-  have dBound : reductionDivisor state col ≤ 2 ^ 304 := by
+  have dBound : reductionDivisor state col ≤ 2 ^ 280 := by
     rw [reductionDivisor_foldl k visited outer.state col]
-    exact caps.1 _
+    exact determinants _
   have dPositive : 0 < reductionDivisor state col := by
     rw [reductionDivisor_foldl k visited outer.state col]
     exact stored_gram_positive _ good.1 good.2 _
   have qBound := nearestQuotient_scaled_bound ((state.ν.getRow k).get col)
-    (reductionDivisor state col) (2 ^ 320) dPositive normalized
-  refine ⟨normalized.trans ((Nat.mul_le_mul_right _ dBound).trans (by decide)), ?_⟩
+    (reductionDivisor state col) (2 ^ 173) dPositive normalized
+  refine ⟨normalized.trans ((Nat.mul_le_mul_right _ dBound).trans (by decide)), ?_, dBound⟩
   exact qBound.trans (by decide)
 
 end HermiteSVP.RiscvCandidate
