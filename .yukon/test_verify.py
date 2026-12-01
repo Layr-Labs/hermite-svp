@@ -185,7 +185,7 @@ class ContractAndContainerTests(unittest.TestCase):
                 subprocess.CompletedProcess(["docker", "rm"], 0),
             ]
             with self.assertRaises(subprocess.TimeoutExpired):
-                verifier.container(IMAGE, ["lake", "build", "+Main:olean"])
+                verifier.container(IMAGE, ["lake", "build", "+TuringMain:olean"])
         command = run.call_args_list[0].args[0]
         cleanup = run.call_args_list[1].args[0]
         self.assertEqual(cleanup[:3], ["docker", "rm", "--force"])

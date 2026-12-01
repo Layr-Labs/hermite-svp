@@ -1,7 +1,8 @@
-"""Bind a delivered machine and rational runtime exponent to an isolated Lean proof.
+"""Bind delivered machine artifacts and track-specific cost claims to Lean proofs.
 
 Adapted from the Gaussian-heuristic Docker verifier and commit.golf's program
-artifact binding. Scores are emitted only after independent kernel comparison.
+artifact binding. Turing scores are rational asymptotic exponents; RISC-V scores
+are integer worst-case cycle bounds. Both require independent kernel comparison.
 """
 
 import argparse
@@ -71,7 +72,7 @@ def specialize_reference(template, claim, track="turing"):
 
 
 def bound_score(claim, track="turing"):
-    """Round upward so conversion never awards a better exponent than was proved."""
+    """Keep cycles exact and round exponents upward, never improving a proved bound."""
     if get_track(track).name == "riscv":
         # Every admitted cycle bound is represented exactly by a JSON number.
         return claim["cycles"]

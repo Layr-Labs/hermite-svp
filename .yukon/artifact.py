@@ -1,7 +1,7 @@
-"""Bind a delivered finite transition table to its exact Lean program.
+"""Bind delivered Turing transition tables or RISC-V images to exact Lean values.
 
 Adapted from Layr-Labs/commit.golf's artifact binding (Apache-2.0).
-Modified for a deterministic three-tape machine and a single program.
+Modified for independently scored Turing and RISC-V Hermite-SVP programs.
 """
 
 from dataclasses import dataclass
