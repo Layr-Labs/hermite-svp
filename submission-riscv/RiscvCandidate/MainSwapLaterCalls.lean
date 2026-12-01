@@ -7,12 +7,13 @@ open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout MainExecution
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
-theorem run_copyCall (block : Block) (state : State) (n k i : Nat) (value : Int)
+theorem run_copyCall (block : Block) (state : State) (n k i : Nat) (value : Int) (valueBits : Nat)
     (copy : IsCopy block) (hk : k<8) (hi : i<8)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*callIndex block))
     (control : MainSwapRows.Control state n k i)
-    (stored : StoresInt state (workSlot (leftIndex block k i)) value) :
-    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps≤1551 ∧
+    (stored : StoresInt state (workSlot (leftIndex block k i)) value)
+    (valueBound : value.natAbs ≤ 2^valueBits) :
+    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps ≤ copyCallBudget valueBits + 7 ∧
       CallResult state finish block k i value := by
   have target : callTarget block=520 ∧ (instructions block).length≤7 := by
     rcases copy with rfl|rfl|rfl|rfl <;> simp [callTarget,instructions]
@@ -21,10 +22,10 @@ theorem run_copyCall (block : Block) (state : State) (n k i : Nat) (value : Int)
   have fields:=callEnd_control block state pc
   have prepare:=callEnd_effect block state
   obtain ⟨finish,steps,run,budget,result⟩ :=
-    run_workCopy (callEnd block state) (destination block k i) (leftIndex block k i) value
+    run_workCopyBounded (callEnd block state) (destination block k i) (leftIndex block k i) value valueBits
       (by simpa only [target.1] using fields.1) args.1 args.2.1
       (prepare.frame _ (by omega) (by simp) stored)
-      (by omega) (by omega) ids.2.2.2.1 (control.after prepare.main).stack
+      (by omega) (by omega) ids.2.2.2.1 valueBound (control.after prepare.main).stack
   refine ⟨finish,(instructions block).length+steps,(run_setup block state pc).thenDo run,
     by have h:=target.2; omega,⟨result.stored,?_,?_⟩⟩
   · rw [result.pc,fields.2]; exact return_aligned block
@@ -60,14 +61,15 @@ theorem run_mulCall (block : Block) (state : State) (n k i : Nat)
   · rw [result.pc,fields.2]; exact return_aligned block
   · simpa using prepare.trans result.effect
 
-theorem run_addCall (block : Block) (state : State) (n k i : Nat) (left right : Int)
+theorem run_addCall (block : Block) (state : State) (n k i : Nat) (left right : Int) (operandBits : Nat)
     (add : block=.sum ∨ block=.difference) (hk : k<8) (hi : i<8)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*callIndex block))
     (control : MainSwapRows.Control state n k i)
     (leftStored : StoresInt state (workSlot (leftIndex block k i)) left)
     (rightStored : StoresInt state (workSlot (rightIndex block)) right)
-    (leftBound : left.natAbs≤2^5506) (rightBound : right.natAbs≤2^5506) :
-    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps≤6501 ∧
+    (leftBound : left.natAbs≤2^operandBits) (rightBound : right.natAbs≤2^operandBits)
+    (capacity : operandBits/32+1 < 256) :
+    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps ≤ addSubCallBudget operandBits + 4 ∧
       CallResult state finish block k i (if block=.difference then left-right else left+right) := by
   have target : callTarget block=ProgramAddSub.entryIndex (decide (block=.difference)) ∧
       ¬IsCopy block ∧ (instructions block).length≤4 := by
@@ -77,13 +79,13 @@ theorem run_addCall (block : Block) (state : State) (n k i : Nat) (left right : 
   have fields:=callEnd_control block state pc
   have prepare:=callEnd_effect block state
   obtain ⟨finish,steps,run,budget,result⟩ :=
-    run_workAddSub (callEnd block state) (destination block k i) (leftIndex block k i)
-      (rightIndex block) left right (decide (block=.difference))
+    run_workAddSubBounded (callEnd block state) (destination block k i) (leftIndex block k i)
+      (rightIndex block) left right (decide (block=.difference)) operandBits
       (by simpa only [target.1] using fields.1) args.1 args.2.1 (args.2.2 target.2.1)
       (prepare.frame _ (by omega) (by simp) leftStored)
       (prepare.frame _ (by omega) (by simp) rightStored)
       (by omega) (by omega) (by omega) ids.2.2.2.1 ids.2.2.2.2
-      leftBound rightBound (control.after prepare.main).stack
+      leftBound rightBound capacity (control.after prepare.main).stack
   refine ⟨finish,(instructions block).length+steps,(run_setup block state pc).thenDo run,
     by have h:=target.2.2; omega,⟨?_,?_,?_⟩⟩
   · simpa only [decide_eq_true_eq] using result.stored

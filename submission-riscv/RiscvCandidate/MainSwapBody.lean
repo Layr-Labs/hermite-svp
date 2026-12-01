@@ -22,7 +22,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values)
     (laterQuotientBounds : ∀ r, k < r → r < n →
       (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits (k-1) ∧
       (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k + 78002 + swapLaterIterationBudget k * (n - (k + 1)) ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k + swapPivotCopyBudget k + 73330 + swapLaterIterationBudget k * (n - (k + 1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧ MainSwapRows.Control finish n k n ∧
       MainSwapRows.MainExceptColumn state finish ∧ OutputStored state finish n k values := by
   have bound : k<8 := by omega

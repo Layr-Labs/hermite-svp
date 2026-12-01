@@ -28,18 +28,18 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int)
     (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den)
     (previousQuotientBound : ((previous*a+B*b)/den).natAbs ≤ 2^swapCoefficientBits (k-1))
     (currentQuotientBound : ((next*b-B*a)/den).natAbs ≤ 2^swapCoefficientBits k) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterPreviousBudget k + swapLaterCurrentBudget k + 6204 ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterPreviousBudget k + swapLaterCurrentBudget k + swapLaterCopyBudget k ∧
       finish.pc=BitVec.ofNat 64 (4096+4*483) ∧ MainSwapRows.Control finish n k i ∧
       StoresInt finish (workSlot (64+8*i+(k-1))) ((previous*a+B*b)/den) ∧
       StoresInt finish (workSlot (64+8*i+k)) ((next*b-B*a)/den) ∧
       WorkEffect state finish (rowWritten k i) := by
   obtain ⟨s1,t1,run1,budget1,result1⟩ :=
-    run_copyCall .saveCurrent state n k i a (by simp [IsCopy]) hk hi pc control aStored
+    run_copyCall .saveCurrent state n k i a (swapCoefficientBits k) (by simp [IsCopy]) hk hi pc control aStored aBound
   have b1 : StoresInt s1 (workSlot (64+8*i+(k-1))) b :=
     result1.effect.frame _ (by omega) (by simp [destination]; omega) bStored
   obtain ⟨s2,t2,run2,budget2,result2⟩ :=
-    run_copyCall .savePrevious s1 n k i b (by simp [IsCopy]) hk hi
-      result1.pc (control.after result1.effect.main) b1
+    run_copyCall .savePrevious s1 n k i b (swapCoefficientBits (k-1)) (by simp [IsCopy]) hk hi
+      result1.pc (control.after result1.effect.main) b1 bBound
   have effect12 := result1.effect.trans result2.effect
   have a2 : StoresInt s2 (workSlot 275) a :=
     result2.effect.frame _ (by decide) (by simp [destination]) result1.stored
@@ -74,19 +74,19 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int)
   have previous4 : StoresInt s4 (workSlot 277) ((previous*a+B*b)/den) :=
     effect4.frame _ (by decide) (by simp) previous3
   obtain ⟨s5,t5,run5,budget5,result5⟩ :=
-    run_copyCall .storePrevious s4 n k i ((previous*a+B*b)/den) (by simp [IsCopy])
-      hk hi pc4 control4 previous4
+    run_copyCall .storePrevious s4 n k i ((previous*a+B*b)/den) (swapCoefficientBits (k-1)) (by simp [IsCopy])
+      hk hi pc4 control4 previous4 previousQuotientBound
   have current5 : StoresInt s5 (workSlot 259) ((next*b-B*a)/den) :=
     result5.effect.frame _ (by decide) (by simp [destination]; omega) current4
   obtain ⟨s6,t6,run6,budget6,result6⟩ :=
-    run_copyCall .storeCurrent s5 n k i ((next*b-B*a)/den) (by simp [IsCopy])
-      hk hi result5.pc (control4.after result5.effect.main) current5
+    run_copyCall .storeCurrent s5 n k i ((next*b-B*a)/den) (swapCoefficientBits k) (by simp [IsCopy])
+      hk hi result5.pc (control4.after result5.effect.main) current5 currentQuotientBound
   have previous6 : StoresInt s6 (workSlot (64+8*i+(k-1))) ((previous*a+B*b)/den) :=
     result6.effect.frame _ (by omega) (by simp [destination]; omega) result5.stored
   have effect := (((effect123.trans effect4).trans result5.effect).trans result6.effect)
   refine ⟨s6,t1+t2+t3+t4+t5+t6,t1+t2+c3+c4+t5+t6,
     ((((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5).thenDo run6,
-    by omega,result6.pc,control.after effect.main,previous6,result6.stored,?_⟩
+    by unfold swapLaterCopyBudget; omega,result6.pc,control.after effect.main,previous6,result6.stored,?_⟩
   simpa [rowWritten,destination,List.append_assoc] using effect
 
 end HermiteSVP.RiscvCandidate.MainSwapLater

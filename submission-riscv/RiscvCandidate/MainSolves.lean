@@ -10,7 +10,7 @@ open Riscv RiscvZkvm.Rv64 MainExecution
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
-def baselineCycleBound : Nat := 3758173157
+def baselineCycleBound : Nat := 3632349877
 
 /-- Input decoding, exact integer LLL, output serialization, and successful HALT
 all run within one fixed cycle bound over the complete admitted input family. -/

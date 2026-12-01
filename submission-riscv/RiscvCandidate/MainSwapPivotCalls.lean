@@ -10,12 +10,13 @@ set_option maxHeartbeats 1000000
 def IsPivotCopy (block : CallBlock) : Prop :=
   block = .savePivot ∨ block = .saveCoefficient ∨ block = .pivotCopy
 
-theorem run_pivotCopyCall (block : CallBlock) (state : State) (k : Nat) (value : Int)
+theorem run_pivotCopyCall (block : CallBlock) (state : State) (k : Nat) (value : Int) (valueBits : Nat)
     (copy : IsPivotCopy block) (bound : k < 8)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * callIndex block))
     (control : Control state k)
-    (stored : StoresInt state (workSlot (leftIndex block k)) value) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 1556 ∧
+    (stored : StoresInt state (workSlot (leftIndex block k)) value)
+    (valueBound : value.natAbs ≤ 2^valueBits) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ copyCallBudget valueBits + 12 ∧
       CallResult state finish block k value := by
   have properties : callTarget block = 520 ∧ block ≠ .compare ∧
       leftIndex block k ≠ destination block k ∧ (callInstructions block).length ≤ 12 := by
@@ -26,10 +27,10 @@ theorem run_pivotCopyCall (block : CallBlock) (state : State) (k : Nat) (value :
   have fields := callEnd_control block state pc
   have prepare := callEnd_effect block state
   obtain ⟨finish,steps,run,budget,result⟩ :=
-    run_workCopy (callEnd block state) (destination block k) (leftIndex block k) value
+    run_workCopyBounded (callEnd block state) (destination block k) (leftIndex block k) value valueBits
       (by simpa only [properties.1] using fields.1) (args.1 properties.2.1) args.2.1
       (prepare.frame _ indices.2.1 (by simp) stored)
-      indices.1 indices.2.1 properties.2.2.1 (control.after prepare.main).stack
+      indices.1 indices.2.1 properties.2.2.1 valueBound (control.after prepare.main).stack
   refine ⟨finish,(callInstructions block).length+steps,(run_callSetup block state pc).thenDo run,
     by have h:=properties.2.2.2; omega,⟨result.stored,?_,?_⟩⟩
   · rw [result.pc,fields.2,return_aligned]

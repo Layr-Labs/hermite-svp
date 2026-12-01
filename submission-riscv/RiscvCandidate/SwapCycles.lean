@@ -1,5 +1,6 @@
 import RiscvCandidate.ProgramDivCall
 import RiscvCandidate.ProgramMulCall
+import RiscvCandidate.MainPrimitives
 
 /-! Operand widths and cycle allowances by active swap index. -/
 namespace HermiteSVP.RiscvCandidate
@@ -31,17 +32,27 @@ def swapProductBudget (firstBits secondBits : Nat) : Nat :=
 def swapLaterPreviousBudget (k : Nat) : Nat :=
   swapProductBudget (gramDetBits (k - 1)) (swapCoefficientBits k) +
     swapProductBudget (swapPivotCoefficientBits k) (swapCoefficientBits (k - 1)) +
-    ProgramDiv.divisionCallBudgetWithQuotient (swapPreviousNumeratorBits k) (gramDetBits k) (swapCoefficientBits (k-1)) + 6519
+    ProgramDiv.divisionCallBudgetWithQuotient (swapPreviousNumeratorBits k) (gramDetBits k) (swapCoefficientBits (k-1)) +
+    MainExecution.addSubCallBudget (swapPreviousNumeratorBits k) + 22
 
 def swapLaterCurrentBudget (k : Nat) : Nat :=
   swapProductBudget (gramDetBits (k + 1)) (swapCoefficientBits (k - 1)) +
     swapProductBudget (swapPivotCoefficientBits k) (swapCoefficientBits k) +
-    ProgramDiv.divisionCallBudgetWithQuotient (swapCurrentNumeratorBits k) (gramDetBits k) (swapCoefficientBits k) + 6519
+    ProgramDiv.divisionCallBudgetWithQuotient (swapCurrentNumeratorBits k) (gramDetBits k) (swapCoefficientBits k) +
+    MainExecution.addSubCallBudget (swapCurrentNumeratorBits k) + 22
+
+def swapLaterCopyBudget (k : Nat) : Nat :=
+  2 * MainExecution.copyCallBudget (swapCoefficientBits (k-1)) +
+    2 * MainExecution.copyCallBudget (swapCoefficientBits k) + 28
+
+def swapPivotCopyBudget (k : Nat) : Nat :=
+  2 * MainExecution.copyCallBudget (gramDetBits k) +
+    MainExecution.copyCallBudget (swapPivotCoefficientBits k) + 4*10
 
 def swapLaterIterationBudget (k : Nat) : Nat :=
-  swapLaterPreviousBudget k + swapLaterCurrentBudget k + 6206
+  swapLaterPreviousBudget k + swapLaterCurrentBudget k + swapLaterCopyBudget k + 2
 
 def swapContinuationBudget (n k : Nat) : Nat :=
-  swapPivotDivisionBudget k + 78006 + swapLaterIterationBudget k * (n - (k + 1))
+  swapPivotDivisionBudget k + swapPivotCopyBudget k + 73334 + swapLaterIterationBudget k * (n - (k + 1))
 
 end HermiteSVP.RiscvCandidate

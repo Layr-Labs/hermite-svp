@@ -26,10 +26,16 @@ theorem run_current (state : State) (n k i : Nat) (d a B b den : Int)
   have product1 := mul_abs_pow_bound d a (gramDetBits (k + 1)) (swapCoefficientBits (k - 1)) dBound aBound
   have product2 := mul_abs_pow_bound B b (swapPivotCoefficientBits k) (swapCoefficientBits k) BBound bBound
   have numerator := (later_numerator_bound d a B b (gramDetBits (k + 1)) (swapCoefficientBits (k - 1)) (swapPivotCoefficientBits k) (swapCoefficientBits k) dBound aBound BBound bBound).2
-  have firstBound : (d*a).natAbs≤2^5506 :=
-    product1.trans (Nat.pow_le_pow_right (by decide) (by interval_cases k <;> decide))
-  have secondBound : (B*b).natAbs≤2^5506 :=
-    product2.trans (Nat.pow_le_pow_right (by decide) (by interval_cases k <;> decide))
+  have firstBound : (d*a).natAbs ≤ 2^swapCurrentNumeratorBits k :=
+    product1.trans (Nat.pow_le_pow_right (by decide) (by
+      unfold swapCurrentNumeratorBits swapNumeratorBits
+      have bound := Nat.le_max_left (gramDetBits (k + 1) + swapCoefficientBits (k - 1)) (swapPivotCoefficientBits k + swapCoefficientBits k)
+      omega))
+  have secondBound : (B*b).natAbs ≤ 2^swapCurrentNumeratorBits k :=
+    product2.trans (Nat.pow_le_pow_right (by decide) (by
+      unfold swapCurrentNumeratorBits swapNumeratorBits
+      have bound := Nat.le_max_right (gramDetBits (k + 1) + swapCoefficientBits (k - 1)) (swapPivotCoefficientBits k + swapCoefficientBits k)
+      omega))
   obtain ⟨s1,t1,c1,run1,budget1,result1⟩ :=
     run_mulCall .mulNext state n k i d a (gramDetBits (k + 1)) (swapCoefficientBits (k - 1)) (by simp [IsMul]) hk hi pc
       control dStored aStored dBound aBound (by interval_cases k <;> decide)
@@ -44,8 +50,8 @@ theorem run_current (state : State) (n k i : Nat) (d a B b den : Int)
   have first2 : StoresInt s2 (workSlot 256) (d*a) :=
     result2.effect.frame _ (by decide) (by simp [destination]) result1.stored
   obtain ⟨s3,t3,run3,budget3,result3⟩ :=
-    run_addCall .difference s2 n k i (d*a) (B*b) (by simp) hk hi result2.pc
-      (control.after effect12.main) first2 result2.stored firstBound secondBound
+    run_addCall .difference s2 n k i (d*a) (B*b) (swapCurrentNumeratorBits k) (by simp) hk hi result2.pc
+      (control.after effect12.main) first2 result2.stored firstBound secondBound (by interval_cases k <;> decide)
   have effect123 := effect12.trans result3.effect
   have den3 : StoresInt s3 (workSlot 273) den :=
     effect123.frame _ (by decide) (by simp [destination]) denStored
