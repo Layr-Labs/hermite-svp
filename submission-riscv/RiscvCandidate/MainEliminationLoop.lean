@@ -21,10 +21,10 @@ theorem elimination_frame {n : Nat} {start finish : State} {registers : List Reg
 def eliminationCycleBudget : Nat → Nat
   | 0 => 0
   | remaining + 1 =>
-    14039 + (414271 * remaining + 12) * remaining + eliminationCycleBudget remaining
+    14039 + (385488 * remaining + 12) * remaining + eliminationCycleBudget remaining
 
 theorem eliminationCycleBudget_le {n : Nat} (bound : n ≤ 8) :
-    eliminationCycleBudget n ≤ 58110588 := by
+    eliminationCycleBudget n ≤ 54080968 := by
   interval_cases n <;> decide
 
 theorem run_suffix {n : Nat} (basis : Hex.Matrix Int n n) (nle : n ≤ 8)

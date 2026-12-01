@@ -199,18 +199,18 @@ theorem prefix_lt_of_num_bits {num bit right bits : Nat}
 
 
 theorem phaseBudget_mono_left {first second divisor numeratorBits divisorBits quotientBits : Nat}
-    (ordered : first ≤ second) (positive : 0 < divisor) :
-    phaseBudget first divisor numeratorBits divisorBits quotientBits (32 * first) ≤
-      phaseBudget second divisor numeratorBits divisorBits quotientBits (32 * second) := by
+    (ordered : first ≤ second) :
+    phaseBudget first divisor numeratorBits divisorBits quotientBits (widthCutoff first divisor) ≤
+      phaseBudget second divisor numeratorBits divisorBits quotientBits (widthCutoff second divisor) := by
   have width_mono : widthCutoff first divisor ≤ widthCutoff second divisor := by
     unfold widthCutoff
     omega
   have cutoff_mono : phaseCutoff first divisor numeratorBits quotientBits ≤
       phaseCutoff second divisor numeratorBits quotientBits :=
     min_le_min width_mono le_rfl
-  have cheap_mono : 32 * first - phaseCutoff first divisor numeratorBits quotientBits ≤
-      32 * second - phaseCutoff second divisor numeratorBits quotientBits := by
-    unfold phaseCutoff widthCutoff
+  have cheap_mono : widthCutoff first divisor - phaseCutoff first divisor numeratorBits quotientBits ≤
+      widthCutoff second divisor - phaseCutoff second divisor numeratorBits quotientBits := by
+    unfold phaseCutoff
     omega
   have expensive_mono : expensiveBitBudget first divisor divisorBits quotientBits ≤
       expensiveBitBudget second divisor divisorBits quotientBits := by
@@ -220,24 +220,24 @@ theorem phaseBudget_mono_left {first second divisor numeratorBits divisorBits qu
     unfold expensiveBitBudget
     omega
   exact Nat.add_le_add (Nat.mul_le_mul_left _ cheap_mono)
-    (Nat.mul_le_mul expensive_mono (min_le_min (by omega) cutoff_mono))
+    (Nat.mul_le_mul expensive_mono (min_le_min width_mono cutoff_mono))
 
 def phaseSup (numeratorBits divisorBits quotientBits : Nat) : Nat :=
   let numeratorCap := numeratorBits / 32 + 1
   (Finset.range (divisorBits / 32 + 1)).sup fun i =>
-    phaseBudget numeratorCap (i+1) numeratorBits divisorBits quotientBits (32 * numeratorCap)
+    phaseBudget numeratorCap (i+1) numeratorBits divisorBits quotientBits (widthCutoff numeratorCap (i+1))
 
 theorem phaseBudget_le_sup {numerator divisor numeratorBits divisorBits quotientBits : Nat}
     (ncap : numerator ≤ numeratorBits / 32 + 1) (dcap : divisor ≤ divisorBits / 32 + 1)
     (positive : 0 < divisor) :
-    phaseBudget numerator divisor numeratorBits divisorBits quotientBits (32 * numerator) ≤
+    phaseBudget numerator divisor numeratorBits divisorBits quotientBits (widthCutoff numerator divisor) ≤
       phaseSup numeratorBits divisorBits quotientBits := by
   obtain ⟨i, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : divisor ≠ 0)
-  apply (phaseBudget_mono_left ncap positive).trans
+  apply (phaseBudget_mono_left ncap).trans
   unfold phaseSup
   apply Finset.le_sup (f := fun (j : Nat) =>
     phaseBudget (numeratorBits/32+1) (j+1) numeratorBits divisorBits quotientBits
-      (32*(numeratorBits/32+1)))
+      (widthCutoff (numeratorBits/32+1) (j+1)))
   exact Finset.mem_range.mpr (by omega)
 
 end HermiteSVP.RiscvCandidate.ProgramDiv

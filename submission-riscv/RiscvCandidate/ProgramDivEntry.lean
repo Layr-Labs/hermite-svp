@@ -61,18 +61,17 @@ theorem run_entry (state : State) (divisor : List Nat)
     (quotientSafe : SlotSafe (state.getReg .x10))
     (numeratorSafe : SlotSafe (state.getReg .x11))
     (divisorSafe : SlotSafe (state.getReg .x12))
-    (remainderSafe : SlotSafe remainderAddress)
     (frameSafe : RegionSafe (ProgramFrame144.frameBase state) 144)
     (divisorFrame : RegionsDisjoint (state.getReg .x12) 4096
       (ProgramFrame144.frameBase state) 144) :
-    Runs Program.image state (divisionEntryEnd state) 38 38 := by
+    Runs Program.image state (divisionEntryEnd state) 35 35 := by
   have save := ProgramFrame144.run_save state 836 (Or.inr (Or.inr rfl)) pc frameSafe
   have headers := saved_divisor_headers state divisor divisorStored positive divisorSafe frameSafe divisorFrame
   have initialization := run_initialize (ProgramFrame144.saveEnd state) (saved_entry_pc state pc)
     (by rw [ProgramFrame144.saveEnd_registers state .x10 (by decide)]; exact quotientSafe)
     (by rw [ProgramFrame144.saveEnd_registers state .x11 (by decide)]; exact numeratorSafe)
     (by rw [ProgramFrame144.saveEnd_registers state .x12 (by decide)]; exact divisorSafe)
-    remainderSafe headers.1 headers.2
+    headers.1 headers.2
   exact save.thenDo initialization
 
 theorem divisionEntryEnd_pc (state : State) (divisor : List Nat)
@@ -83,7 +82,7 @@ theorem divisionEntryEnd_pc (state : State) (divisor : List Nat)
     (frameSafe : RegionSafe (ProgramFrame144.frameBase state) 144)
     (divisorFrame : RegionsDisjoint (state.getReg .x12) 4096
       (ProgramFrame144.frameBase state) 144) :
-    (divisionEntryEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 868) := by
+    (divisionEntryEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 930) := by
   have headers := saved_divisor_headers state divisor divisorStored positive divisorSafe frameSafe divisorFrame
   exact initializeEnd_pc _ (saved_entry_pc state pc) headers.1 headers.2
 
@@ -92,9 +91,21 @@ theorem divisionEntryEnd_quotient (state : State) :
   have stored := initializeEnd_quotient (ProgramFrame144.saveEnd state)
   simpa only [ProgramFrame144.saveEnd_registers state .x10 (by decide), divisionEntryEnd] using stored
 
-theorem divisionEntryEnd_remainder (state : State) :
-    Stores (divisionEntryEnd state) remainderAddress false [] :=
-  initializeEnd_remainder (ProgramFrame144.saveEnd state)
+theorem divisionEntryEnd_return (state : State) (divisor : List Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 836))
+    (divisorStored : Stores state (state.getReg .x12) false divisor)
+    (positive : 0 < limbValue divisor)
+    (divisorSafe : SlotSafe (state.getReg .x12))
+    (frameSafe : RegionSafe (ProgramFrame144.frameBase state) 144)
+    (divisorFrame : RegionsDisjoint (state.getReg .x12) 4096
+      (ProgramFrame144.frameBase state) 144) :
+    (divisionEntryEnd state).getReg .x1 = BitVec.ofNat 64 (4096 + 4 * 868) := by
+  have headers := saved_divisor_headers state divisor divisorStored positive divisorSafe frameSafe divisorFrame
+  exact initializeEnd_return _ (saved_entry_pc state pc) headers.1 headers.2
+
+theorem divisionEntryEnd_destination (state : State) :
+    (divisionEntryEnd state).getReg .x10 = remainderAddress :=
+  initializeEnd_destination _
 
 theorem divisionEntryEnd_sp (state : State) :
     (divisionEntryEnd state).getReg .x2 = ProgramFrame144.frameBase state := by
@@ -143,15 +154,13 @@ theorem divisionEntryEnd_counter (state : State) (negative : Bool) (numerator : 
 
 theorem divisionEntryEnd_memory (state : State) (address : Word)
     (outsideQ : OutsideSlot address (state.getReg .x10))
-    (outsideR : OutsideSlot address remainderAddress)
+    (_outsideR : OutsideSlot address remainderAddress)
     (outsideFrame : ∀ i < 17, address ≠ wordAddress (ProgramFrame144.frameBase state) (8 * i)) :
     (divisionEntryEnd state).getMem address = state.getMem address := by
   rw [divisionEntryEnd, initializeEnd_memory,
     ProgramFrame144.saveEnd_registers state .x10 (by decide)]
   have neqQ0 : address ≠ state.getReg .x10 := by simpa [wordAddress] using outsideQ 0 (by decide)
-  have neqR0 : address ≠ remainderAddress := by simpa [wordAddress] using outsideR 0 (by decide)
   have neqQ8 : address ≠ state.getReg .x10 + 8 := outsideQ 8 (by decide)
-  have neqR8 : address ≠ remainderAddress + 8 := outsideR 8 (by decide)
   rw [if_neg (by tauto)]
   exact ProgramFrame144.saveEnd_memory_frame state address outsideFrame
 
@@ -175,11 +184,8 @@ theorem divisionEntryEnd_source (state : State) (base : Word) (negative : Bool) 
 
 theorem divisionEntryEnd_intact (state : State)
     (quotientSafe : SlotSafe (state.getReg .x10))
-    (remainderSafe : SlotSafe remainderAddress)
     (frameSafe : RegionSafe (ProgramFrame144.frameBase state) 144)
     (quotientDisjoint : RegionsDisjoint (state.getReg .x10) 4096
-      (ProgramFrame144.frameBase state) 144)
-    (remainderDisjoint : RegionsDisjoint remainderAddress 4096
       (ProgramFrame144.frameBase state) 144) :
     ProgramFrame144.Intact state (divisionEntryEnd state) := by
   refine ⟨divisionEntryEnd_sp state, ?_⟩
@@ -190,26 +196,12 @@ theorem divisionEntryEnd_intact (state : State)
       wordAddress (ProgramFrame144.frameBase state) (8 * i.val) ≠
         wordAddress (state.getReg .x10) offset :=
     wordAddress_separate frameSafe quotientSafe quotientDisjoint.symm _ offset (by omega) inside
-  have separateR (offset : Nat) (inside : offset < 4096) :
-      wordAddress (ProgramFrame144.frameBase state) (8 * i.val) ≠ wordAddress remainderAddress offset :=
-    wordAddress_separate frameSafe remainderSafe remainderDisjoint.symm _ offset (by omega) inside
-  have neqQ0 := separateQ 0 (by decide)
-  have neqQ8 := separateQ 8 (by decide)
-  have neqR0 := separateR 0 (by decide)
-  have neqR8 := separateR 8 (by decide)
+  have nq8 := separateQ 8 (by decide)
   have nq0 : wordAddress (ProgramFrame144.frameBase state) (8 * i.val) ≠ state.getReg .x10 := by
-    simpa [wordAddress] using neqQ0
-  have nr0 : wordAddress (ProgramFrame144.frameBase state) (8 * i.val) ≠ remainderAddress := by
-    simpa [wordAddress] using neqR0
-  have outside : ¬(wordAddress (ProgramFrame144.frameBase state) (8 * i.val) = remainderAddress + 8 ∨
-      wordAddress (ProgramFrame144.frameBase state) (8 * i.val) = remainderAddress ∨
-      wordAddress (ProgramFrame144.frameBase state) (8 * i.val) = state.getReg .x10 + 8 ∨
-      wordAddress (ProgramFrame144.frameBase state) (8 * i.val) = state.getReg .x10) := by
-    rintro (h | h | h | h)
-    · exact neqR8 h
-    · exact nr0 h
-    · exact neqQ8 h
-    · exact nq0 h
+    simpa only [wordAddress, BitVec.add_zero] using separateQ 0 (by decide)
+  have outside : ¬(wordAddress (ProgramFrame144.frameBase state) (8 * i.val) = state.getReg .x10 + 8 ∨
+      wordAddress (ProgramFrame144.frameBase state) (8 * i.val) = state.getReg .x10) :=
+    not_or.mpr ⟨nq8,nq0⟩
   rw [if_neg outside]
   exact ProgramFrame144.saveEnd_saved state frameSafe i
 

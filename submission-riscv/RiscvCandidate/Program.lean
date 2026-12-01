@@ -972,7 +972,7 @@ def code : List (BitVec 32) := [
   0x00080513, -- addi x10,x16,0
   0xa91ff0ef, -- jal x1,zero
   0x00218537, -- lui x10,536
-  0xa89ff0ef, -- jal x1,zero
+  0x0fc000ef, -- jal x1,div_seed
   -- div_bit:
   0x060a0863, -- beq x20,x0,div_unsigned_done
   0xfffa0a13, -- addi x20,x20,-1
@@ -1039,7 +1039,31 @@ def code : List (BitVec 32) := [
   0x07813f03, -- ld x30,x2,120
   0x08013f83, -- ld x31,x2,128
   0x09010113, -- addi x2,x2,144
-  0x00008067 -- jalr x0,x1,0
+  0x00008067, -- jalr x0,x1,0
+  -- div_seed:
+  0x00053023, -- sd x0,0(x10)
+  0x00893283, -- ld x5,8(x18)
+  0xfff28293, -- addi x5,x5,-1
+  0x005a5313, -- srli x6,x20,5
+  0x0062e463, -- bltu x5,x6,div_seed_count
+  0x00030293, -- addi x5,x6,0
+  -- div_seed_count:
+  0x00553423, -- sd x5,8(x10)
+  0x405303b3, -- sub x7,x6,x5
+  0x00539a13, -- slli x20,x7,5
+  0x00339393, -- slli x7,x7,3
+  0x007883b3, -- add x7,x17,x7
+  0x00050413, -- addi x8,x10,0
+  0x00028e63, -- beq x5,x0,div_seed_return
+  -- div_seed_copy:
+  0x0103b483, -- ld x9,16(x7)
+  0x00943823, -- sd x9,16(x8)
+  0x00838393, -- addi x7,x7,8
+  0x00840413, -- addi x8,x8,8
+  0xfff28293, -- addi x5,x5,-1
+  0xfe0296e3, -- bne x5,x0,div_seed_copy
+  -- div_seed_return:
+  0x00008067, -- jalr x0,x1,0
 ]
 
 def image : Image := ⟨code, []⟩

@@ -1,5 +1,5 @@
 import RiscvCandidate.ProgramDivIteration
-import RiscvCandidate.ProgramDivBounds
+import RiscvCandidate.ProgramDivSeedMath
 
 /-! Iteration of the submitted program's binary division loop, with exact
 quotient/remainder values and a proved linear bound in the number of input bits. -/
@@ -187,9 +187,9 @@ theorem run_divisionLoop (state : State) (negative : Bool) (numerator divisor : 
     (numeratorBits divisorBits quotientBits : Nat) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 868))
     (numeratorStored : Stores state (state.getReg .x17) negative numerator)
     (quotientStored : Stores state (state.getReg .x16) false [])
-    (remainderStored : Stores state remainderAddress false [])
+    (remainderStored : Stores state remainderAddress false (seedDigits numerator divisor))
     (divisorStored : Stores state (state.getReg .x18) false divisor)
-    (counter : state.getReg .x20 = BitVec.ofNat 64 (32 * numerator.length))
+    (counter : state.getReg .x20 = BitVec.ofNat 64 (32 * seedSkip numerator divisor))
     (numeratorBound : limbValue numerator ≤ 2 ^ numeratorBits)
     (divisorBound : limbValue divisor ≤ 2 ^ divisorBits)
     (quotientBound : limbValue numerator / limbValue divisor ≤ 2 ^ quotientBits)
@@ -197,11 +197,12 @@ theorem run_divisionLoop (state : State) (negative : Bool) (numerator divisor : 
     (layout : LoopLayout state) :
     ∃ finish steps outputQ outputR, Runs Program.image state finish steps steps ∧
       steps ≤ divisionLoopBudget numeratorBits divisorBits quotientBits ∧ LoopResult state finish negative numerator divisor outputQ outputR := by
-  have initial := PrefixInvariant.initial (limbValue numerator) (limbValue divisor)
-    (32 * numerator.length) positive (limbValue_lt_width numerator numeratorStored.2.2.2.1)
+  have initial := seedDigits_invariant numerator divisor numeratorStored.2.2.2.1
+    divisorStored.2.2.2.2.2.1 positive
+  have skipBound : seedSkip numerator divisor ≤ numerator.length := Nat.sub_le _ _
   obtain ⟨finish, steps, outputQ, outputR, run, budget, result⟩ :=
-    run_remaining state negative numerator [] [] divisor (32 * numerator.length) numeratorBits divisorBits quotientBits pc
-      numeratorStored quotientStored remainderStored divisorStored counter le_rfl
+    run_remaining state negative numerator [] (seedDigits numerator divisor) divisor (32 * seedSkip numerator divisor) numeratorBits divisorBits quotientBits pc
+      numeratorStored quotientStored remainderStored divisorStored counter (by omega)
       numeratorBound divisorBound quotientBound numRoom denRoom initial layout
   have length := LimbCapacity.length_le_of_le_pow numerator numeratorBits
     numeratorStored.2.2.2.2.2.1 numeratorBound
@@ -211,6 +212,11 @@ theorem run_divisionLoop (state : State) (negative : Bool) (numerator divisor : 
     apply List.length_pos_of_ne_nil
     intro empty
     simp [empty, limbValue] at positive
+  have width : 32 * seedSkip numerator divisor = widthCutoff numerator.length divisor.length := by
+    rcases seedSkip_eq numerator divisor with equal | empty
+    · rw [equal, widthCutoff]
+    · omega
+  rw [width] at budget
   exact ⟨finish, steps, outputQ, outputR, run,
     budget.trans (phaseBudget_le_sup length divisorLength divisorHasLimb), result⟩
 

@@ -28,7 +28,7 @@ structure CallResult (start finish : State) (negative : Bool)
     OutsideCallStack start address → finish.getMem address = start.getMem address
 
 def divisionCallBudgetWithQuotient (numeratorBits divisorBits quotientBits : Nat) : Nat :=
-  divisionLoopBudget numeratorBits divisorBits quotientBits + 43 * (quotientBits / 32 + 1) + 183
+  divisionLoopBudget numeratorBits divisorBits quotientBits + 43 * (quotientBits / 32 + 1) + 194 + 6 * (divisorBits / 32 + 1)
 
 def divisionCallBudget (numeratorBits divisorBits : Nat) : Nat :=
   divisionCallBudgetWithQuotient numeratorBits divisorBits numeratorBits
