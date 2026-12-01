@@ -57,15 +57,16 @@ structure PrefixResult (start finish : State) (negative : Bool)
     OutsideCallStack start address → finish.getMem address = start.getMem address
 
 theorem run_prefix (state : State) (negative : Bool) (numerator divisor : List Nat)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 836))
+    (numeratorBits divisorBits : Nat) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 836))
     (numeratorStored : Stores state (state.getReg .x11) negative numerator)
     (divisorStored : Stores state (state.getReg .x12) false divisor)
     (oneStored : Stores state oneAddress false [1])
-    (numeratorBound : limbValue numerator ≤ 2 ^ 5506)
-    (divisorBound : limbValue divisor ≤ 2 ^ 5506) (positive : 0 < limbValue divisor)
+    (numeratorBound : limbValue numerator ≤ 2 ^ numeratorBits)
+    (divisorBound : limbValue divisor ≤ 2 ^ divisorBits)
+    (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506) (positive : 0 < limbValue divisor)
     (layout : CallLayout state) :
     ∃ finish steps outputQ outputR, Runs Program.image state finish steps steps ∧
-      steps ≤ 110720039 ∧ PrefixResult state finish negative numerator divisor outputQ outputR := by
+      steps ≤ divisionLoopBudget numeratorBits divisorBits + 39 ∧ PrefixResult state finish negative numerator divisor outputQ outputR := by
   have frame := layout.outerSafe state
   have entryRun := run_entry state divisor pc divisorStored positive
     (layout.safe .quotient) (layout.safe .numerator) (layout.safe .divisor)
@@ -93,11 +94,11 @@ theorem run_prefix (state : State) (negative : Bool) (numerator divisor : List N
     rw [divisionEntryEnd_q]
     exact divisionEntryEnd_quotient state
   obtain ⟨looped, loopSteps, outputQ, outputR, loopRun, loopCost, result⟩ :=
-    run_divisionLoop (divisionEntryEnd state) negative numerator divisor entryPC entryN entryQ
+    run_divisionLoop (divisionEntryEnd state) negative numerator divisor numeratorBits divisorBits entryPC entryN entryQ
       (divisionEntryEnd_remainder state) entryD
       (divisionEntryEnd_counter state negative numerator numeratorStored
         (layout.safe .numerator) frame (layout.outerSeparate state .numerator))
-      numeratorBound divisorBound positive (layout.entryLayout state)
+      numeratorBound divisorBound numRoom denRoom positive (layout.entryLayout state)
   have loopFrame : ProgramFrame144.frameBase (divisionEntryEnd state) = callFrameBase state :=
     nestedFrame_of_sp state _ (divisionEntryEnd_sp state)
   have registers (reg : Reg) (member : reg ∈ [Reg.x2, .x16, .x17, .x18, .x19]) :

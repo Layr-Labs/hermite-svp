@@ -27,24 +27,29 @@ structure CallResult (start finish : State) (negative : Bool)
     OutsideSlot address remainderAddress → OutsideSlot address scratchAddress →
     OutsideCallStack start address → finish.getMem address = start.getMem address
 
+def divisionCallBudget (numeratorBits divisorBits : Nat) : Nat :=
+  divisionLoopBudget numeratorBits divisorBits + 11148
+
 theorem run_callable (state : State) (negative : Bool) (numerator divisor : List Nat)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 836))
+    (numeratorBits divisorBits : Nat) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 836))
     (numeratorStored : Stores state (state.getReg .x11) negative numerator)
     (divisorStored : Stores state (state.getReg .x12) false divisor)
     (oneStored : Stores state oneAddress false [1])
-    (numeratorBound : limbValue numerator ≤ 2 ^ 5506)
-    (divisorBound : limbValue divisor ≤ 2 ^ 5506) (positive : 0 < limbValue divisor)
+    (numeratorBound : limbValue numerator ≤ 2 ^ numeratorBits)
+    (divisorBound : limbValue divisor ≤ 2 ^ divisorBits)
+    (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506) (positive : 0 < limbValue divisor)
     (layout : CallLayout state) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧
-      steps ≤ 110732000 ∧ CallResult state finish negative numerator divisor := by
+      steps ≤ divisionCallBudget numeratorBits divisorBits ∧ CallResult state finish negative numerator divisor := by
   obtain ⟨ready, prefixSteps, quotient, remainder, prefixRun, prefixCost, result⟩ :=
-    run_prefix state negative numerator divisor pc numeratorStored divisorStored oneStored
-      numeratorBound divisorBound positive layout
+    run_prefix state negative numerator divisor numeratorBits divisorBits pc numeratorStored divisorStored oneStored
+      numeratorBound divisorBound numRoom denRoom positive layout
   have frame := nestedFrame_of_sp state ready result.sp
   have quotientRoom : quotient.length < 256 := by
     apply LimbCapacity.length_lt_256 quotient result.quotientStored.2.2.2.2.2.1
     rw [result.quotientValue]
-    exact (Nat.div_le_self _ _).trans numeratorBound
+    exact (Nat.div_le_self _ _).trans
+      (numeratorBound.trans (Nat.pow_le_pow_right (by decide) numRoom))
   have readyQ : Stores ready (ready.getReg .x16) false quotient := by
     rw [result.q]
     exact result.quotientStored
@@ -95,7 +100,7 @@ theorem run_callable (state : State) (negative : Bool) (numerator divisor : List
     · rw [result.remainderValue]
       exact Nat.mod_lt _ positive
   refine ⟨ProgramFrame144.returnEnd beforeReturn, prefixSteps + footerSteps + 19,
-    (prefixRun.thenDo footerRun).thenDo returnRun, by omega, ?_⟩
+    (prefixRun.thenDo footerRun).thenDo returnRun, by unfold divisionCallBudget; omega, ?_⟩
   refine ⟨⟨outSign, digits, ?_, exactDivision⟩, ?_, ?_, ?_,
     ProgramFrame144.intact_return_pc state beforeReturn intact,
     ProgramFrame144.intact_return_sp state beforeReturn intact,

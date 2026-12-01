@@ -73,7 +73,7 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 132000003*count ∧
+      cycles ≤ 33310003*count ∧
       ReduceSweepResult state finish
         (reductionFold k count inside (visited.foldl (reduceColumn k) initial)) k := by
   induction count generalizing state visited with
@@ -153,7 +153,7 @@ theorem run_sizeReduce {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (before : NativeStored state (nativeOuter basis hn fuel).state)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1000000000 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 234000000 ∧
       ReduceSweepResult state finish ((nativeOuter basis hn fuel).state.sizeReduce k.val) k := by
   obtain ⟨finish,steps,cycles,run,cost,result⟩ :=
     run_reduceRemaining (nativeOuter basis hn fuel).state k nle

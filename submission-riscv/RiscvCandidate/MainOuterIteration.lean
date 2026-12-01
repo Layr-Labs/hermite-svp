@@ -16,7 +16,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
     (stored : OuterStored state basis hn processed) :
     ∃ (finish : State) (instructions cycles swaps : Nat),
       Runs Program.image state finish instructions cycles ∧
-      cycles ≤ 1010000002 + 1499999998 * swaps ∧
+      cycles ≤ 240000002 + 49999998 * swaps ∧
       ProgressTrace n (nativeOuter basis hn processed).state.potential
         (nativeOuter basis hn processed).index
         (nativeOuter basis hn (processed+1)).state.potential

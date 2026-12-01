@@ -29,21 +29,20 @@ theorem run_nearestQuotient (state : State) (index : Nat) (a : Int) (d : Nat)
     (dStored : StoresInt state (workSlot (192+index)) (d:Int))
     (oneStored : StoresInt state (workSlot 282) 1)
     (doubleBound : (2*a).natAbs ≤ 2^5506)
-    (numeratorBound : (2*a+(d:Int)).natAbs ≤ 2^5506)
+    (numeratorBound : (2*a+(d:Int)).natAbs ≤ 2^4896)
     (dBound : d ≤ 2^304) (positive : 0 < d)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 110750000 ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 13300000 ∧
       QuotientResult state finish (LLLState.nearestQuotient a d) := by
   have divisorBound : (d:Int).natAbs ≤ 2^5506 := by
     change d ≤ 2^5506
     exact dBound.trans (Nat.pow_le_pow_right (by decide) (by decide))
-  have doubleDivisorBound : ((d:Int)+(d:Int)).natAbs ≤ 2^5506 := by
+  have doubleDivisorBound : ((d:Int)+(d:Int)).natAbs ≤ 2^305 := by
     have double : 2*d ≤ 2^305 := by
       calc 2*d ≤ 2*2^304 := Nat.mul_le_mul_left 2 dBound
            _ = 2^305 := by rw [show 305=304+1 by rfl, pow_succ]; omega
-    have power : 2^305 ≤ 2^5506 := Nat.pow_le_pow_right (by decide) (by decide)
     rw [← Int.natCast_add, Int.natAbs_natCast]
-    simpa only [two_mul] using double.trans power
+    simpa only [two_mul] using double
   let numStart := quotientSetup .numerator state
   have numFields := quotientSetup_fields .numerator state index pc counter
   have numSetup := quotientSetup_effect .numerator state
@@ -86,12 +85,13 @@ theorem run_nearestQuotient (state : State) (index : Nat) (a : Int) (d : Nat)
   have one3 := divSetup.frame 282 (by decide) (by simp)
     (denEffect.frame 282 (by decide) (by simp) oneStored)
   obtain ⟨finish,divSteps,divRun,divCost,divResult⟩ :=
-    run_workDiv divStart 272 257 258 (2*a+(d:Int)) ((d:Int)+(d:Int)) divFields.1
+    run_workDiv divStart 272 257 258 (2*a+(d:Int)) ((d:Int)+(d:Int)) 4896 305 divFields.1
       divFields.2.2.1 divFields.2.2.2.1 divFields.2.2.2.2
       numerator3 divisor3 one3 (by decide) (by decide) (by decide) (by decide) (by decide)
-      numeratorBound doubleDivisorBound (by exact_mod_cast Nat.add_pos_left positive d)
+      numeratorBound doubleDivisorBound (by decide) (by decide) (by exact_mod_cast Nat.add_pos_left positive d)
       ((divSetup.main .x2 (by simp [MainRegister])).trans
         ((denEffect.main .x2 (by simp [MainRegister])).trans sp))
+  change divSteps ≤ 13272396 at divCost
   have fullRun := ((((run_quotientSetup .numerator state pc).thenDo numRun).thenDo
     (run_quotientSetup .denominator numEnd numPc)).thenDo denRun).thenDo
     ((run_quotientSetup .divide denEnd denPc).thenDo divRun)

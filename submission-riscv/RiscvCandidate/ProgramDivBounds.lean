@@ -65,43 +65,43 @@ theorem limbValue_lt_width (digits : List Nat) (valid : ValidLimbs digits) :
     limbValue digits < 2 ^ (32 * digits.length) := by
   simpa only [limbBase, ← pow_mul] using limbValue_lt_pow digits valid
 
-theorem boundary_lengths (numerator divisor remaining : Nat)
+theorem boundary_lengths (numerator divisor remaining numeratorBits divisorBits : Nat)
     (quotientDigits remainderDigits divisorDigits : List Nat)
     (qCanonical : quotientDigits ≠ [] → quotientDigits.getLast! ≠ 0)
     (rCanonical : remainderDigits ≠ [] → remainderDigits.getLast! ≠ 0)
     (dCanonical : divisorDigits ≠ [] → divisorDigits.getLast! ≠ 0)
     (divisorValue : limbValue divisorDigits = divisor)
-    (numeratorBound : numerator ≤ 2 ^ 5506) (divisorBound : divisor ≤ 2 ^ 5506)
+    (numeratorBound : numerator ≤ 2 ^ numeratorBits) (divisorBound : divisor ≤ 2 ^ divisorBits)
     (invariant : PrefixInvariant numerator divisor remaining
       (limbValue quotientDigits) (limbValue remainderDigits)) :
-    quotientDigits.length ≤ 173 ∧ remainderDigits.length ≤ 173 ∧ divisorDigits.length ≤ 173 := by
-  refine ⟨LimbCapacity.length_le_173 quotientDigits qCanonical
+    quotientDigits.length ≤ numeratorBits / 32 + 1 ∧
+      remainderDigits.length ≤ divisorBits / 32 + 1 ∧
+      divisorDigits.length ≤ divisorBits / 32 + 1 := by
+  refine ⟨LimbCapacity.length_le_of_le_pow quotientDigits numeratorBits qCanonical
     (invariant.quotient_le.trans numeratorBound), ?_, ?_⟩
-  · exact LimbCapacity.length_le_173 remainderDigits rCanonical
+  · exact LimbCapacity.length_le_of_le_pow remainderDigits divisorBits rCanonical
       (invariant.2.le.trans divisorBound)
-  · apply LimbCapacity.length_le_173 divisorDigits dCanonical
+  · apply LimbCapacity.length_le_of_le_pow divisorDigits divisorBits dCanonical
     rw [divisorValue]
     exact divisorBound
 
-theorem shifted_remainder_length (digits : List Nat) (divisor carry : Nat)
+theorem shifted_remainder_length (digits : List Nat) (divisor carry divisorBits : Nat)
     (valid : ValidLimbs digits) (canonical : digits ≠ [] → digits.getLast! ≠ 0)
-    (small : limbValue digits < divisor) (bounded : divisor ≤ 2 ^ 5506) (bit : carry < 2) :
-    (shiftedDigits digits carry).length ≤ 173 := by
-  have value : limbValue (shiftedDigits digits carry) < 2 ^ 5507 := by
+    (small : limbValue digits < divisor) (bounded : divisor ≤ 2 ^ divisorBits) (bit : carry < 2) :
+    (shiftedDigits digits carry).length ≤ divisorBits / 32 + 1 := by
+  have value : limbValue (shiftedDigits digits carry) < 2 ^ (divisorBits + 1) := by
     rw [shiftedDigits_value digits carry valid bit]
-    have power : (2 : Nat) ^ 5507 = 2 ^ 5506 * 2 := by rw [show 5507 = 5506 + 1 from rfl, pow_succ]
-    rw [power]
+    rw [pow_succ]
     omega
-  have result := LimbCapacity.length_le_of_lt_pow (shiftedDigits digits carry) 5507
+  have result := LimbCapacity.length_le_of_lt_pow (shiftedDigits digits carry) (divisorBits + 1)
     (shiftedDigits_canonical digits carry valid bit canonical) value
-  norm_num at result
-  exact result
+  omega
 
-theorem headDigits_length (state : State) (digits : List Nat) (divisor : Nat)
+theorem headDigits_length (state : State) (digits : List Nat) (divisor divisorBits : Nat)
     (stored : Stores state remainderAddress false digits)
-    (small : limbValue digits < divisor) (bounded : divisor ≤ 2 ^ 5506) :
-    (headDigits state digits).length ≤ 173 :=
-  shifted_remainder_length digits divisor (selectedBit state).toNat stored.2.2.2.1
+    (small : limbValue digits < divisor) (bounded : divisor ≤ 2 ^ divisorBits) :
+    (headDigits state digits).length ≤ divisorBits / 32 + 1 :=
+  shifted_remainder_length digits divisor (selectedBit state).toNat divisorBits stored.2.2.2.1
     stored.2.2.2.2.2.1 small bounded (selectedBit_lt_two state)
 
 end HermiteSVP.RiscvCandidate.ProgramDiv

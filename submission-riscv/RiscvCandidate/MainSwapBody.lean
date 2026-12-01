@@ -17,7 +17,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values)
     (detBound : ∀ j,j≤n → (values.determinant j).natAbs≤2^304)
     (pivotPositive : 0<values.determinant k)
     (coefficientBound : ∀ r,r<n → ∀ c,c<r → (values.coefficient r c).natAbs≤2^610) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤1499999996 ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤49999996 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧ MainSwapRows.Control finish n k n ∧
       MainSwapRows.MainExceptColumn state finish ∧ OutputStored state finish n k values := by
   have bound : k<8 := by omega

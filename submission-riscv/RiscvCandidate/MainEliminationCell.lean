@@ -57,7 +57,7 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     (ha : a.natAbs≤2^304) (hb : b.natAbs≤2^304)
     (hc : c.natAbs≤2^304) (hd : d.natAbs≤2^304)
     (hp : previous.natAbs≤2^304) (positive : 0<previous) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles≤113000000 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles≤3000000 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*157) ∧
       StoresInt finish (workSlot (gramIndex i j)) ((a*b-c*d)/previous) ∧
       WorkEffect state finish [256,257,258,259,280,281,gramIndex i j] := by
@@ -103,8 +103,8 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     (temporarySlot_work 3) (temporarySlot_work 2) (determinantSlot_index k)
     result2.stored (effect012.frame _ (by omega) (by simp;omega) previousStored)
     (by decide) (by decide) (by omega) (by decide) (by omega)
-    (widen (by decide : 609≤5506) (numerator_bound a b c d ha hb hc hd))
-    (widen (by decide : 304≤5506) hp)
+    (numerator_bound a b c d ha hb hc hd)
+    hp
     (effect012.frame 282 (by decide) (by simp) oneStored) positive
     (reg_after effect012 .x2 (by simp [MainRegister]) _ sp)
   have effect0123:=effect012.trans result3.effect

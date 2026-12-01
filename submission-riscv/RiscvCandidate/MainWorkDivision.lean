@@ -106,7 +106,7 @@ structure WorkDivisionResult (start finish : State) (destination : Nat) (value :
   effect : WorkEffect start finish [destination,280,281]
 
 theorem run_workDiv (state : State) (dest num den : Nat) (numerator divisor : Int)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 836))
+    (numeratorBits divisorBits : Nat) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 836))
     (destination : state.getReg .x10 = workSlot dest)
     (numPointer : state.getReg .x11 = workSlot num)
     (denPointer : state.getReg .x12 = workSlot den)
@@ -115,15 +115,16 @@ theorem run_workDiv (state : State) (dest num den : Nat) (numerator divisor : In
     (oneStored : StoresInt state (workSlot 282) 1)
     (hd : dest < 280) (hn : num < 280) (hv : den < 280)
     (numApart : dest ≠ num) (denApart : dest ≠ den)
-    (numBound : numerator.natAbs ≤ 2^5506) (denBound : divisor.natAbs ≤ 2^5506)
+    (numBound : numerator.natAbs ≤ 2^numeratorBits) (denBound : divisor.natAbs ≤ 2^divisorBits)
+    (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506)
     (positive : 0 < divisor)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 110732000 ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ ProgramDiv.divisionCallBudget numeratorBits divisorBits ∧
       WorkDivisionResult state finish dest (numerator/divisor) := by
   have layout := workDivisionLayout state dest num den destination numPointer denPointer hd hn hv numApart denApart sp
-  obtain ⟨finish,steps,run,cost,result⟩ := run_div_int state numerator divisor pc
+  obtain ⟨finish,steps,run,cost,result⟩ := run_div_int state numerator divisor numeratorBits divisorBits pc
     (by rwa [numPointer]) (by rwa [denPointer])
-    (by simpa only [divisionOne_work] using oneStored) numBound denBound positive layout
+    (by simpa only [divisionOne_work] using oneStored) numBound denBound numRoom denRoom positive layout
   exact ⟨finish,steps,run,cost,⟨by simpa only [destination] using result.stored,
     result.pc,result.effect layout dest destination (by omega) sp⟩⟩
 

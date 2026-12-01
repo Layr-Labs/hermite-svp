@@ -18,7 +18,7 @@ theorem run_current (state : State) (n k i : Nat) (d a B b den : Int)
     (dBound : d.natAbs≤2^304) (aBound : a.natAbs≤2^610)
     (BBound : B.natAbs≤2^610) (bBound : b.natAbs≤2^610)
     (denBound : den.natAbs≤2^304) (positive : 0<den) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤112979673 ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤3894949 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*469) ∧ MainSwapRows.Control finish n k i ∧
       StoresInt finish (workSlot 259) ((d*a-B*b)/den) ∧
       WorkEffect state finish [256,257,258,259,280,281] := by
@@ -54,8 +54,7 @@ theorem run_current (state : State) (n k i : Nat) (d a B b den : Int)
   obtain ⟨s4,t4,run4,budget4,pc4,result4,effect4⟩ :=
     run_divCall .divideCurrent s3 n k i (d*a-B*b) den (by simp [IsDivision]) hk hi
       result3.pc (control.after effect123.main) num3 den3 one3
-      (numerator.trans (Nat.pow_le_pow_right (by decide) (by omega)))
-      (denBound.trans (Nat.pow_le_pow_right (by decide) (by omega))) positive
+      numerator denBound positive
   have effect := effect123.trans effect4
   refine ⟨s4,t1+t2+t3+t4,c1+c2+t3+t4,((run1.thenDo run2).thenDo run3).thenDo run4,
     by omega,pc4,control.after effect.main,result4,?_⟩

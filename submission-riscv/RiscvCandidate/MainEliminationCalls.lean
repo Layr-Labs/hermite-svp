@@ -150,20 +150,21 @@ theorem run_divStage (stage : Stage) (state : State)
     (rightStored : StoresInt state (workSlot rhs) right)
     (hd : dest<280) (hl : lhs<280) (hr : rhs<280)
     (leftApart : lhs≠dest) (rightApart : rhs≠dest)
-    (leftBound : left.natAbs≤2^5506) (rightBound : right.natAbs≤2^5506)
+    (leftBound : left.natAbs≤2^609) (rightBound : right.natAbs≤2^304)
     (oneStored : StoresInt state (workSlot 282) 1) (positive : 0<right)
     (sp : state.getReg .x2=BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤110732013 ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤704281 ∧
       StageCallResult stage state finish dest (left/right) [dest,280,281] := by
   have args:=setupEnd_arguments stage state k i j kreg ireg jreg
   have prep:=setupEnd_effect stage state notPivot
   have preSp : (setupEnd stage state).getReg .x2=BitVec.ofNat 64 Program.stackTop :=
     (prep.main .x2 (Or.inl rfl)).trans sp
-  obtain ⟨finish,steps,run,cost,result⟩:=run_workDiv (setupEnd stage state) dest lhs rhs left right 
+  obtain ⟨finish,steps,run,cost,result⟩:=run_workDiv (setupEnd stage state) dest lhs rhs left right 609 304
     (by simpa only [kind,ProgramAddSub.entryIndex,ite_true] using setupEnd_pc stage state pc)
     (args.1.trans destEq) (args.2.1.trans leftEq) (args.2.2.1.trans rightEq)
     (setupEnd_stored stage state _ _ leftStored) (setupEnd_stored stage state _ _ rightStored)
-    (setupEnd_stored stage state _ _ oneStored) hd hl hr (Ne.symm leftApart) (Ne.symm rightApart) leftBound rightBound positive preSp
+    (setupEnd_stored stage state _ _ oneStored) hd hl hr (Ne.symm leftApart) (Ne.symm rightApart) leftBound rightBound (by decide) (by decide) positive preSp
+  change steps ≤ 704268 at cost
   refine ⟨finish,(setupInstructions stage).length+steps,(run_setup stage state pc).thenDo run,?_,
     ⟨result.stored,result.pc.trans (setupEnd_return_mask stage state pc),?_⟩⟩
   · have size : (setupInstructions stage).length≤13 := by cases stage <;> decide

@@ -40,8 +40,8 @@ theorem run_pivotDivideCall (state : State) (k : Nat) (num den : Int)
     (numeratorStored : StoresInt state (workSlot 278) num)
     (denominatorStored : StoresInt state (workSlot 273) den)
     (oneStored : StoresInt state (workSlot 282) 1)
-    (numBound : num.natAbs ≤ 2^5506) (denBound : den.natAbs ≤ 2^5506) (positive : 0 < den) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 110732004 ∧
+    (numBound : num.natAbs ≤ 2^1221) (denBound : den.natAbs ≤ 2^304) (positive : 0 < den) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 1647280 ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 355) ∧
       StoresInt finish (workSlot 256) (num/den) ∧
       WorkEffect state finish [256,280,281] := by
@@ -49,13 +49,14 @@ theorem run_pivotDivideCall (state : State) (k : Nat) (num den : Int)
   have fields := callEnd_control .pivotDivide state pc
   have prepare := callEnd_effect .pivotDivide state
   obtain ⟨finish,steps,run,budget,result⟩ :=
-    run_workDiv (callEnd .pivotDivide state) 256 278 273 num den fields.1
+    run_workDiv (callEnd .pivotDivide state) 256 278 273 num den 1221 304 fields.1
       (args.1 (by decide)) args.2.1 (args.2.2 (by decide) (by decide) (by decide))
       (prepare.frame _ (by decide) (by simp) numeratorStored)
       (prepare.frame _ (by decide) (by simp) denominatorStored)
       (prepare.frame _ (by decide) (by simp) oneStored)
       (by decide) (by decide) (by decide) (by decide) (by decide)
-      numBound denBound positive (control.after prepare.main).stack
+      numBound denBound (by decide) (by decide) positive (control.after prepare.main).stack
+  change steps ≤ 1647276 at budget
   refine ⟨finish,4+steps,(run_callSetup .pivotDivide state pc).thenDo run,by omega,
     ?_,result.stored,?_⟩
   · rw [result.pc,fields.2,return_aligned]

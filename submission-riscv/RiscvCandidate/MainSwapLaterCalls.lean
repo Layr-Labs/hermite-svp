@@ -96,8 +96,8 @@ theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int
     (numeratorStored : StoresInt state (workSlot (leftIndex block k i)) num)
     (denominatorStored : StoresInt state (workSlot (rightIndex block)) den)
     (oneStored : StoresInt state (workSlot 282) 1)
-    (numBound : num.natAbs≤2^5506) (denBound : den.natAbs≤2^5506) (positive : 0<den) :
-    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps≤110732004 ∧
+    (numBound : num.natAbs≤2^1221) (denBound : den.natAbs≤2^304) (positive : 0<den) :
+    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps≤1647280 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*returnIndex block) ∧
       StoresInt finish (workSlot (destination block k i)) (num/den) ∧
       WorkEffect state finish [destination block k i,280,281] := by
@@ -109,13 +109,14 @@ theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int
   have prepare:=callEnd_effect block state
   obtain ⟨finish,steps,run,budget,result⟩ :=
     run_workDiv (callEnd block state) (destination block k i) (leftIndex block k i)
-      (rightIndex block) num den (by simpa only [target.1] using fields.1)
+      (rightIndex block) num den 1221 304 (by simpa only [target.1] using fields.1)
       args.1 args.2.1 (args.2.2 target.2.1)
       (prepare.frame _ (by omega) (by simp) numeratorStored)
       (prepare.frame _ (by omega) (by simp) denominatorStored)
       (prepare.frame _ (by decide) (by simp) oneStored)
       ids.1 ids.2.1 ids.2.2.1 (Ne.symm ids.2.2.2.1) (Ne.symm ids.2.2.2.2)
-      numBound denBound positive (control.after prepare.main).stack
+      numBound denBound (by decide) (by decide) positive (control.after prepare.main).stack
+  change steps ≤ 1647276 at budget
   refine ⟨finish,(instructions block).length+steps,(run_setup block state pc).thenDo run,
     by have h:=target.2.2; omega,?_,result.stored,?_⟩
   · rw [result.pc,fields.2]; exact return_aligned block
