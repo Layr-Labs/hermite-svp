@@ -206,6 +206,8 @@ theorem run_divisionLoop (state : State) (negative : Bool) (numerator divisor : 
       numeratorBound divisorBound quotientBound numRoom denRoom initial layout
   have length := LimbCapacity.length_le_of_le_pow numerator numeratorBits
     numeratorStored.2.2.2.2.2.1 numeratorBound
+  have jointLength := numerator_length_from_quotient numerator divisor quotientBits
+    numeratorStored.2.2.2.2.2.1 divisorStored.2.2.2.1 positive quotientBound
   have divisorLength := LimbCapacity.length_le_of_le_pow divisor divisorBits
     divisorStored.2.2.2.2.2.1 divisorBound
   have divisorHasLimb : 0 < divisor.length := by
@@ -218,6 +220,6 @@ theorem run_divisionLoop (state : State) (negative : Bool) (numerator divisor : 
     · omega
   rw [width] at budget
   exact ⟨finish, steps, outputQ, outputR, run,
-    budget.trans (phaseBudget_le_sup length divisorLength divisorHasLimb), result⟩
+    budget.trans (phaseBudget_le_sup (le_min length jointLength) divisorLength divisorHasLimb), result⟩
 
 end HermiteSVP.RiscvCandidate.ProgramDiv

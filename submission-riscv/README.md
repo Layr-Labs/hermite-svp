@@ -1,10 +1,10 @@
-This RISC-V submission claims **3,186,972,663 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
+This RISC-V submission claims **3,073,613,685 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
 
 The program uses exact integer LLL with Lovász parameter 77/96 and size-reduction parameter 1/2. `RiscvCandidate/LLLBridge.lean` connects the mathematical algorithm to the challenge's length, nonzero, and lattice-membership requirements. The initialization proof sums the squares of the trailing block sizes, charging at most 140 fraction-free cell updates. The execution proofs also cover input decoding, Gram matrix construction, fraction-free elimination, every reduction and swap, output serialization, and HALT.
 
 `RiscvCandidate/Program.lean` contains the actual 950-word RV64IM image (3,800 bytes), with an assembly comment beside each word. `programs.json` contains the same image and no constant data. The public certificate binds the checked execution to that exact delivered image.
 
-The division routine copies the highest dividend limbs directly into the remainder, up to one fewer limb than the divisor occupies. The division proof splits the remaining scan at the last bit before the prefix can reach the divisor’s limb width. Early iterations take the length-only comparison path with a zero quotient. The cutoff also uses the exact dividend-bit cap and, for size-reduction calls, the proved 29-bit quotient magnitude cap. Later iterations use separate remainder and quotient length bounds derived from these caps. The signed-division footer also prices its increment and copy by the quotient width.
+The division routine copies the highest dividend limbs directly into the remainder, up to one fewer limb than the divisor occupies. The division proof splits the remaining scan at the last bit before the prefix can reach the divisor’s limb width. Early iterations take the length-only comparison path with a zero quotient. The dividend limb allowance uses its own bit cap and the length implied by the quotient and divisor. The cutoff also uses the exact dividend-bit cap and, for size-reduction calls, the proved 29-bit quotient magnitude cap. Later iterations use separate remainder and quotient length bounds derived from these caps. The signed-division footer also prices its increment and copy by the quotient width.
 
 The multiplication proof charges the clearing and normalization passes by the combined operand lengths and the schoolbook rows by the two lengths separately. The size-reduction proof bounds the active Gram–Schmidt coefficients relative to their own determinants, allowing smaller dividend and quotient widths. Each reduction sweep uses earlier rows’ half-determinant coefficient bound to limit growth of the active normalized coefficients and keep the quotient in one 32-bit limb. The squared Gram–Schmidt norm at prefix index i is at least 2^(-i), since the first squared norm is a positive integer and each successive norm is at least half its predecessor. The basis-coordinate and coefficient updates use separate bounds for their operands, including a 19-bit magnitude exponent for source basis coordinates and a 52-bit exponent during the target row sweep. The descending sweep sums a separate charge for every source column, using the width of its own leading determinant and the length of its coefficient prefix. The probe and quotient preparation also price the signed additions and comparison by the actual operand caps.
 
@@ -15,9 +15,9 @@ The outer-loop proof sums the index-dependent advance costs across the run. It c
 | Component | Proved cycle bound |
 | --- | ---: |
 | Initialization for dimensions 2 through 8 | 54,100,968 |
-| Complete LLL loop | 3,132,871,537 |
+| Complete LLL loop | 3,019,512,559 |
 | Output and successful HALT | 158 |
-| Combined bound | 3,186,972,663 |
+| Combined bound | 3,073,613,685 |
 
 Dimension one takes seven cycles. The claimed bound covers every dimension. The score is the universal bound on the fixed executor’s modeled cycles.
 

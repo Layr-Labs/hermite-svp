@@ -222,22 +222,47 @@ theorem phaseBudget_mono_left {first second divisor numeratorBits divisorBits qu
   exact Nat.add_le_add (Nat.mul_le_mul_left _ cheap_mono)
     (Nat.mul_le_mul expensive_mono (min_le_min width_mono cutoff_mono))
 
+theorem numerator_length_from_quotient (numerator divisor : List Nat) (qBits : Nat)
+    (numCanonical : numerator ≠ [] → numerator.getLast! ≠ 0)
+    (denValid : ValidLimbs divisor) (denPositive : 0 < limbValue divisor)
+    (bounded : limbValue numerator / limbValue divisor ≤ 2^qBits) :
+    numerator.length ≤ divisor.length + (qBits+32)/32 := by
+  have numBound : limbValue numerator < (2^qBits+1)*limbValue divisor :=
+    (Nat.div_lt_iff_lt_mul denPositive).mp (Nat.lt_succ_of_le bounded)
+  have next : 2^qBits+1 ≤ 2^(qBits+1) := by
+    rw [pow_succ]
+    have one := Nat.two_pow_pos qBits
+    omega
+  have widened := numBound.trans_le (Nat.mul_le_mul_right (limbValue divisor) next)
+  have bound := widened.trans (Nat.mul_lt_mul_of_pos_left
+    (limbValue_lt_width divisor denValid) (Nat.two_pow_pos (qBits+1)))
+  rw [← pow_add] at bound
+  have lengths := LimbCapacity.length_le_of_lt_pow numerator _ numCanonical bound
+  omega
+
+/-- The dividend fits both its own bit cap and the size implied by its quotient. -/
+def phaseNumeratorCap (numeratorBits quotientBits divisorLength : Nat) : Nat :=
+  min (numeratorBits / 32 + 1) (divisorLength + (quotientBits + 32) / 32)
+
 def phaseSup (numeratorBits divisorBits quotientBits : Nat) : Nat :=
-  let numeratorCap := numeratorBits / 32 + 1
   (Finset.range (divisorBits / 32 + 1)).sup fun i =>
-    phaseBudget numeratorCap (i+1) numeratorBits divisorBits quotientBits (widthCutoff numeratorCap (i+1))
+    let divisorLength := i+1
+    let numeratorCap := phaseNumeratorCap numeratorBits quotientBits divisorLength
+    phaseBudget numeratorCap divisorLength numeratorBits divisorBits quotientBits
+      (widthCutoff numeratorCap divisorLength)
 
 theorem phaseBudget_le_sup {numerator divisor numeratorBits divisorBits quotientBits : Nat}
-    (ncap : numerator ≤ numeratorBits / 32 + 1) (dcap : divisor ≤ divisorBits / 32 + 1)
-    (positive : 0 < divisor) :
+    (ncap : numerator ≤ phaseNumeratorCap numeratorBits quotientBits divisor)
+    (dcap : divisor ≤ divisorBits / 32 + 1) (positive : 0 < divisor) :
     phaseBudget numerator divisor numeratorBits divisorBits quotientBits (widthCutoff numerator divisor) ≤
       phaseSup numeratorBits divisorBits quotientBits := by
   obtain ⟨i, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : divisor ≠ 0)
   apply (phaseBudget_mono_left ncap).trans
   unfold phaseSup
   apply Finset.le_sup (f := fun (j : Nat) =>
-    phaseBudget (numeratorBits/32+1) (j+1) numeratorBits divisorBits quotientBits
-      (widthCutoff (numeratorBits/32+1) (j+1)))
+    phaseBudget (phaseNumeratorCap numeratorBits quotientBits (j+1)) (j+1)
+      numeratorBits divisorBits quotientBits
+      (widthCutoff (phaseNumeratorCap numeratorBits quotientBits (j+1)) (j+1)))
   exact Finset.mem_range.mpr (by omega)
 
 end HermiteSVP.RiscvCandidate.ProgramDiv
