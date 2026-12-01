@@ -4,7 +4,6 @@ import ast
 import json
 import os
 from pathlib import Path
-import tempfile
 import textwrap
 import unittest
 
@@ -25,37 +24,24 @@ class WorkflowTests(unittest.TestCase):
 
     def test_only_same_repository_submission_only_pr_is_delegated(self):
         gate = self.inline_function("needs_benchmark")
-        self.assertFalse(gate("pull_request", True, "submissions/123",
-                              [b"submission/Main.lean", b"submission/programs.json"]))
+        for root in (b"submission-turing", b"submission-riscv"):
+            self.assertFalse(gate("pull_request", True, "submissions/123",
+                                  [root + b"/Main.lean", root + b"/programs.json"]))
+            self.assertFalse(gate("pull_request", True, "submissions/123", [root]))
         cases = [
-            ("workflow_dispatch", True, "submissions/123", [b"submission/Main.lean"]),
-            ("pull_request", False, "submissions/123", [b"submission/Main.lean"]),
-            ("pull_request", True, "feature", [b"submission/Main.lean"]),
+            ("workflow_dispatch", True, "submissions/123", [b"submission-turing/TuringMain.lean"]),
+            ("pull_request", False, "submissions/123", [b"submission-riscv/RiscvMain.lean"]),
+            ("pull_request", True, "feature", [b"submission-turing/TuringMain.lean"]),
             ("pull_request", True, "submissions/123", [b"theorem/Challenge.lean"]),
-            ("pull_request", True, "submissions/123", [b"submission/Main.lean", b".yukon/verify.py"]),
-            ("pull_request", True, "submissions/123", [b"submission/Main.lean", b"theorem/Main.lean"]),
+            ("pull_request", True, "submissions/123", [b"submission-turing/TuringMain.lean", b".yukon/verify.py"]),
+            ("pull_request", True, "submissions/123", [b"submission-riscv/RiscvMain.lean", b"theorem/Main.lean"]),
+            ("pull_request", True, "submissions/123", [b"submission-riscv/RiscvMain.lean", b"submission-turing/TuringMain.lean"]),
+            ("pull_request", True, "submissions/123", [b"submission-turing-extra/Main.lean"]),
             ("pull_request", True, "submissions/123", []),
         ]
         for case in cases:
             with self.subTest(case=case):
                 self.assertTrue(gate(*case))
-
-    def test_only_absent_submission_can_skip_proof_verification(self):
-        only_contract = self.inline_function("only_contract_available")
-        with tempfile.TemporaryDirectory() as directory:
-            submission = Path(directory) / "submission"
-            self.assertTrue(only_contract(submission))
-            submission.mkdir()
-            self.assertFalse(only_contract(submission), "An empty submission must fail the full verifier.")
-            (submission / "claim.json").write_text("{}")
-            self.assertFalse(only_contract(submission), "A partial submission must fail the full verifier.")
-            (submission / "claim.json").unlink()
-            submission.rmdir()
-            submission.symlink_to(Path(directory) / "missing")
-            self.assertFalse(only_contract(submission), "Broken symlinks must not bypass verification.")
-            submission.unlink()
-            submission.write_text("not a submission directory")
-            self.assertFalse(only_contract(submission))
 
     def test_path_handling_and_exact_commit_inputs(self):
         source = (ROOT / ".github/workflows/test-pr.yml").read_text()
@@ -68,39 +54,49 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("python3 .yukon/", source)
         self.assertIn("persist-credentials: false", source)
         self.assertIn("fetch-depth: 0", source)
-        self.assertIn("uses: ./.github/workflows/benchmark.yml", source)
-        self.assertIn("contract_only: ${{ needs.changes.outputs.contract_only == 'true' }}", source)
+        for track in ("turing", "riscv"):
+            self.assertIn(f"uses: ./.github/workflows/benchmark-{track}.yml", source)
+        self.assertNotIn("lexists", source)
+        self.assertNotIn("contract_only", source)
 
     def test_production_dispatch_cannot_skip_proof_or_emit_a_fake_score(self):
         source = (ROOT / ".github/workflows/benchmark.yml").read_text()
-        dispatch = source.split("  workflow_dispatch:", 1)[1].split("  workflow_call:", 1)[0]
-        self.assertEqual(dispatch.strip(), "", "Production dispatch exposes no verification bypass.")
-        declaration = source.split("      contract_only:", 1)[1].split("\npermissions:", 1)[0]
-        self.assertIn("type: boolean", declaration)
-        self.assertIn("default: false", declaration)
+        self.assertNotIn("contract_only", source)
         steps = source.split("      - name: ")
-        for name in ["Benchmark proof", "Prepare score artifact", "Upload score"]:
+        for name in ["Benchmark certified", "Prepare score artifact", "Upload score",
+                     "Setup pinned Lean", "Test program binding", "Benchmark submission preflight"]:
             step = next(step for step in steps if step.startswith(name))
-            self.assertIn("if: ${{ !inputs.contract_only }}", step)
-        for name in ["Setup pinned Lean", "Test program binding"]:
-            step = next(step for step in steps if step.startswith(name))
-            self.assertNotIn("if:", step, "Contract checks must run even without a submission.")
+            self.assertNotIn("if:", step, "Missing submissions must not skip verification.")
+        self.assertLess(source.index("check-submission"), source.index("bash .yukon/setup.sh"))
 
     def test_production_runner_and_artifact_match_manifest(self):
         manifest = json.loads((ROOT / "benchmark.json").read_text())
-        workflow = (ROOT / ".github/workflows" / manifest["runner"]["workflow"]).read_text()
-        self.assertEqual(manifest["schemaVersion"], 1)
-        self.assertEqual(manifest["editablePaths"], ["submission"])
-        self.assertNotIn("tracks", manifest)
-        self.assertIn("workflow_dispatch:", workflow)
-        self.assertNotIn("pull_request:", workflow)
-        self.assertIn("ref: ${{ inputs.ref || github.sha }}", workflow)
+        workflow = (ROOT / ".github/workflows/benchmark.yml").read_text()
+        self.assertEqual(manifest["schemaVersion"], 2)
+        self.assertEqual(set(manifest), {"schemaVersion", "name", "tracks"})
+        self.assertEqual([track["name"] for track in manifest["tracks"]], ["turing", "riscv"])
+        for track in manifest["tracks"]:
+            name = track["name"]
+            self.assertEqual(track["editablePaths"], [f"submission-{name}"])
+            self.assertEqual(track["scorePath"], f".yukon/{name}/score.json")
+            self.assertEqual(track["setupCommand"], ["bash", ".yukon/setup.sh", "--track", name])
+            self.assertEqual(track["benchmarkCommand"], ["bash", ".yukon/run.sh", "--track", name])
+            self.assertEqual(track["runner"]["scoreArtifactName"], f"hermite-svp-{name}-score")
+            wrapper = (ROOT / ".github/workflows" / track["runner"]["workflow"]).read_text()
+            self.assertIn("workflow_dispatch:\n", wrapper)
+            dispatch = wrapper.split("  workflow_dispatch:", 1)[1].split("  workflow_call:", 1)[0]
+            self.assertEqual(dispatch.strip(), "")
+            self.assertIn(f"track: {name}", wrapper)
+            self.assertIn("ref: ${{ inputs.ref || github.sha }}", wrapper)
+            self.assertIn("uses: ./.github/workflows/benchmark.yml", wrapper)
+            self.assertNotIn("pull_request:", wrapper)
+            self.assertNotIn("contract_only", wrapper)
         self.assertIn("Setup pinned Lean", workflow)
-        self.assertIn("Benchmark proof", workflow)
+        self.assertIn("Benchmark certified", workflow)
         self.assertIn("include-hidden-files: true", workflow)
         self.assertIn("if-no-files-found: error", workflow)
-        self.assertIn(manifest["runner"]["scoreArtifactName"], workflow)
-        self.assertIn("cp " + manifest["scorePath"], workflow)
+        self.assertIn("name: hermite-svp-${{ inputs.track }}-score", workflow)
+        self.assertIn('cp ".yukon/$TRACK/score.json"', workflow)
         self.assertIn(".yukon/artifact/.yukon/", workflow)
         self.assertIn("blacksmith-16vcpu-ubuntu-2404", workflow)
 
@@ -108,12 +104,14 @@ class WorkflowTests(unittest.TestCase):
         dockerfile = (ROOT / ".yukon/Dockerfile").read_text()
         self.assertIn("COPY tests/ tests/", dockerfile)
         self.assertIn("+ContractTests:olean", dockerfile)
-        self.assertIn("+Reference:olean", dockerfile)
+        self.assertIn("+TuringReference:olean", dockerfile)
+        self.assertIn("+RiscvReference:olean", dockerfile)
         self.assertNotIn("COPY submission", dockerfile)
         import verify
         self.assertTrue(all(path in verify.fixed_files() for path in (ROOT / "tests").rglob("*.lean")))
         self.assertTrue(all(path in verify.fixed_files() for path in (ROOT / "theorem").rglob("*.lean")))
-        self.assertIn(ROOT / ".yukon/Reference.lean.in", verify.fixed_files())
+        for track in ("Turing", "Riscv"):
+            self.assertIn(ROOT / f".yukon/{track}Reference.lean.in", verify.fixed_files())
 
 
 if __name__ == "__main__":

@@ -1,168 +1,182 @@
-# Hermite-SVP: proved asymptotic runtime
+# Hermite-SVP: proved worst-case algorithms
 
-Prove that one deterministic algorithm solves Hermite-SVP in every positive
-dimension, and improve its **worst-case exponential runtime coefficient**.
-Submissions contain a finite machine program and a Lean proof about that exact
-program. The score is a nonnegative rational number **c; lower is better**.
+Supply a concrete machine program and a Lean proof that it always finds a
+sufficiently short nonzero lattice vector. This schema-v2 challenge has two
+independent tracks:
 
-The complete mathematical statement is in
-[theorem/Challenge.lean](theorem/Challenge.lean), with the executor in
-[theorem/Machine.lean](theorem/Machine.lean).
-This branch contains **the challenge only**. No algorithm submission, baseline
-exponent, or score is included.
+| Track | Inputs | Score (lower is better) |
+| --- | --- | --- |
+| `turing` | Every positive dimension; arbitrary integer entry sizes | Proved asymptotic exponential runtime coefficient |
+| `riscv` | Dimensions 1–8; integer entries from −65,535 through 65,535 | Proved absolute worst-case RV64IM cycle bound |
 
-## What must be proved?
+The complete mathematical statement and both input/output interfaces are in
+[theorem/Challenge.lean](theorem/Challenge.lean). The executors are
+[theorem/Machine.lean](theorem/Machine.lean) and
+[theorem/RiscvMachine.lean](theorem/RiscvMachine.lean).
+No algorithm submission, baseline score, or algorithm proof is included.
 
-The input is a full-rank integer matrix $B\in\mathbb Z^{n\times n}$, for any
-positive dimension $n$. Its columns generate the lattice $B\mathbb Z^n$, whose
-covolume is $|\det B|$. The program must terminate and output integer ambient
-coordinates of a vector satisfying
+## Shared lattice guarantee
+
+An input is a full-rank integer matrix $B\in\mathbb Z^{n\times n}$. Its columns
+generate the lattice $B\mathbb Z^n$, whose covolume is $|\det B|$. The program
+must halt and output integer ambient coordinates of a vector satisfying
 
 $$
 0\ne v\in B\mathbb Z^n,\qquad
 \lVert v\rVert\le\sqrt n\,|\det B|^{1/n}.
 $$
 
-The guarantee applies to **every input basis**, including poorly conditioned
-bases and arbitrarily large entries. It makes no Gaussian-heuristic or
-random-lattice assumption. The mathematical length test is the exact integer
-inequality
+Membership means $v=Bz$ for some integer vector $z$. The vector must actually
+be written by the submitted program. The length condition is expressed exactly
+using integer arithmetic:
 
 $$
-\left(\sum_{i=1}^{n}v_i^2\right)^n
-\le n^n(\det B)^2.
+\left(\sum_{i=1}^{n}v_i^2\right)^n\le n^n(\det B)^2.
 $$
 
-`lengthBound_iff` proves in Lean that this test is equivalent to the square-root
-formula above. A separate condition proves membership in the column lattice by
-an integer linear combination; merely outputting a short integer vector is
-insufficient. Zero is explicitly excluded.
+`lengthBound_iff` proves that this test is equivalent to the Euclidean formula.
+Both tracks use this same `ShortVector` predicate. There is no Gaussian-heuristic
+or random-lattice assumption, and zero is explicitly excluded.
 
-## Runtime and score
+## Turing track: asymptotic runtime
 
-A claim $c\ge0$ must satisfy the following quantifiers:
+One finite deterministic three-tape program must solve every full-rank integer
+basis in every positive dimension. Correctness and termination include all
+entry sizes and all dimensions below any asymptotic threshold.
+
+For a claimed rational coefficient $c\ge0$, the runtime theorem is
 
 $$
 \exists k\in\mathbb N,\quad
 \forall\varepsilon>0,\quad
 \exists K>0,\ N\ge1,\quad
 \forall n\ge N,\ b\ge1,\quad
-\forall B\in\mathbb Z^{n\times n},
-$$
-
-whenever $\det B\ne0$ and $|B_{ij}|<2^b$ for every entry, the same submitted
-program must produce a qualifying vector within
-
-$$
 T(B)\le K\,(nb)^k\,2^{(c+\varepsilon)n}
 $$
 
-machine steps. Thus the target is $2^{(c+o(1))n}\,\mathrm{poly}(n,b)$ worst-case
-time. The degree $k$ is fixed before $\varepsilon$. The constants $K,N$ cannot
-depend on $b$ or on the input matrix. The program receives the basis and its
-dimension, not the auxiliary bound $b$.
+for every nonsingular $n\times n$ integer matrix with $|B_{ij}|<2^b$.
+The polynomial degree $k$ is fixed before $\varepsilon$. The constants $K,N$
+cannot depend on $b$ or the basis. The score is $c$; it ignores polynomial factors
+and multiplicative constants. Score zero permits subexponential time and does
+not imply polynomial time. Practical speed is not determined by this score.
 
-Correctness and termination are also required **in every positive dimension**,
-including dimensions below $N$. There are valid inputs at arbitrarily large
-dimensions; the input family never becomes empty because of a memory ceiling.
+Each tape has unbounded integer addresses and symbols `blank`, `zero`, `one`.
+One transition reads the three scanned cells, writes one symbol per tape, and
+moves each head left, right, or nowhere. It costs one step. Programs contain
+1–4,096 states, each with all 27 symbol-triple transitions. This finite code-size
+cap does not limit tape memory or input dimension. Missing transitions fault;
+exhausting a proposed step bound does not count as successful termination.
 
-Score zero means subexponential dimension dependence, and need not mean
-polynomial time. The score ignores multiplicative constants and polynomial
-factors, so a better asymptotic score need not imply a faster practical
-implementation. Published bounds for other computational models require a
-proved translation before they establish this challenge's exponent.
+Control and all heads start at zero. Tape zero contains the dimension followed
+by the matrix entries in row-major order. Signed integers use a sign bit and
+binary magnitude with a unary *digit-count* prefix. Tape one must end with the
+canonical encoding of exactly $n$ output coordinates at address zero and blanks
+elsewhere. Tape two is scratch space, and the input tape may also be modified.
+The program receives the dimension and basis, not the auxiliary bit bound $b$.
 
-## Fixed machine model
+The certificate is `Certificate program exponent`: program validity, correctness
+on every input, and the asymptotic runtime theorem.
 
-The program is a deterministic, three-tape machine:
+## RISC-V track: worst-case cycles over a finite range
 
-- Each tape extends over all integer addresses and contains `blank`, `zero`, or
-  `one`. There is no memory or dimension limit.
-- One transition reads the three scanned cells, writes one symbol on each tape,
-  and moves each head left, right, or nowhere. It costs **one step**.
-- There are 27 transitions per control state, indexed by
-  `9 * inputSymbol + 3 * outputSymbol + scratchSymbol`, with symbols numbered
-  `blank = 0`, `zero = 1`, and `one = 2`.
-- A transition either selects the next control state or halts after its writes
-  and moves. Invalid transitions fault. Running out of a proposed step bound
-  does not count as successful termination.
-- Programs have **1–4,096 control states**. This is an explicit program-size
-  restriction; it does not limit input size or working memory.
+One RV64IM instruction image must solve **every** nonsingular integer matrix with
+$1\le n\le8$ and $|B_{ij}|<2^{16}$. Negative entries are allowed; this is 16
+magnitude bits, rather than a signed 16-bit range. The score is a positive integer
+cycle bound $C\le2^{48}$, proved to hold uniformly over that entire input family.
+There is no average-case test set or asymptotic runtime claim in this track.
 
-This adapts [commit.golf](https://github.com/Layr-Labs/commit.golf)'s relationship
-between delivered code, execution semantics, and a proved cost. The unbounded
-bit machine replaces its RV64IM interpreter so the theorem can cover
-$n\to\infty$. The score counts this model's transitions, not RISC-V instructions,
-processor cycles, elapsed seconds, or the time taken to check the Lean proof.
+The executor adapts [commit.golf](https://github.com/Layr-Labs/commit.golf)'s
+RV64IM machinery, including its pinned `riscv-zkvm` decoder and instruction
+semantics, W-suffixed operations, alignment and memory checks, and cycle prices.
+It retains 64 GiB of addressable memory and a combined code/data image size
+strictly below 1 MiB. Integer multiplication, division, and remainder cost four
+modeled cycles; other ordinary instructions cost one. Successful HALT costs one.
+These prices are part of the formal model, not measurements of a physical CPU.
 
-Initially all heads are at address zero and control is in state zero. Tape zero
-contains the literal serialized input; the other tapes are blank. Input loading
-is an interface operation, but reading and processing those symbols takes
-machine steps. There are no precomputed input-dependent tables, primitive
-lattice operations, external calls, or random oracles.
+The only permitted syscall is HALT: `ECALL` with `t0 = 1` and `a0 = 0` succeeds.
+A nonzero exit code fails. Oracle, randomness, and every other syscall fail.
+Invalid instructions, misaligned or out-of-bounds memory accesses, and exhausted
+instruction fuel fail. All computation must be performed by the delivered image.
 
-Integers are serialized using a sign bit and binary magnitude. Each magnitude
-has a self-delimiting unary **digit-count** prefix, so an entry of $b$ magnitude
-bits uses at most $2b+2$ tape cells. Dimension is encoded first, followed by the
-$n^2$ matrix entries in row-major order. Zero has an empty magnitude payload.
+The ABI is fixed:
 
-Tape one must contain exactly the canonical encoding of the $n$ output
-coordinates, starting at address zero, and blanks everywhere else. The proof
-cannot hide computation in an output decoder or substitute an unrelated
-abstract vector. Final head positions and the contents of the other tapes are
-unrestricted.
+| Location | Meaning |
+| --- | --- |
+| PC `0x1000` | First instruction in the immutable code image |
+| Memory `0x10000` | Unsigned 64-bit dimension, then $n^2$ signed 64-bit matrix entries, row-major |
+| Memory `0x20000` | $n$ signed 64-bit output coordinates |
+| `a0` / `x10` initially | Input address `0x10000` |
+| `a1` / `x11` initially | Output address `0x20000` |
+| `a2` / `x12` initially | Dimension |
+| `sp` / `x2` initially | Base of the image's embedded data at the top of memory |
+
+Words use little-endian bytes and two's-complement signed coordinates. Other
+registers and memory start at zero except the literal input and embedded image
+data. The output is always read from its fixed buffer, regardless of the final
+register contents. Both input and output buffers must be disjoint from embedded
+data. The input may be overwritten as working memory.
+
+`RiscvCertificate image cycleBound` requires a nonempty valid image, an admitted
+cycle claim, and a successful execution producing a qualifying vector within
+that many cycles for every admitted basis. The cycle claim also supplies the
+instruction fuel: every successful instruction costs at least one cycle.
 
 ## Submission files
 
-Only `submission/` is solver-editable:
+Each track has its own solver-editable directory. Editing one track never grants
+permission to edit the other track or the protected statement.
 
-| File | Purpose |
-| --- | --- |
-| `programs.json` | The complete finite transition table. |
-| `claim.json` | Exact nonnegative numerator and positive denominator for $c$. |
-| `Main.lean` | The certificate and its linkage to the delivered program. |
-| `Candidate/*.lean` | Optional supporting proof modules. |
-| `README.md` | Optional explanation and reproducible development notes. |
+| Track | Editable directory | Proof entrypoint | Optional helper modules |
+| --- | --- | --- | --- |
+| `turing` | `submission-turing/` | `TuringMain.lean` | `TuringCandidate/*.lean` |
+| `riscv` | `submission-riscv/` | `RiscvMain.lean` | `RiscvCandidate/*.lean` |
 
-For example, `claim.json` may contain:
+Both require `programs.json`, `claim.json`, and their proof entrypoint. An optional
+`README.md` may explain the submission. Each expanded submission is limited to
+32 MiB. Submitted `.olean` files, symlinks, and special files are rejected.
+
+For `turing`, `claim.json` is an exact rational, for example:
 
 ```json
 {"numerator": 2, "denominator": 1}
 ```
 
-Both components are integers at most $10^{18}$; the denominator must be positive.
-The two corresponding literals in `Main.lean` must match the claim exactly.
-The reported floating-point score is rounded upward when necessary, while its
-exact numerator and denominator remain in the score metadata.
+Numerator and denominator must be integers at most $10^{18}$; numerator may be
+zero and denominator must be positive. Floating-point score conversion rounds
+upward when needed, with the exact fraction retained in metadata.
 
-`programs.json` has a `states` array. Every state contains exactly 27 objects:
+Its `programs.json` has a `states` array. Each state contains exactly 27 rules:
 
 ```json
 {"next": null, "write": [0, 0, 0], "move": [1, 1, 1]}
 ```
 
-Here `next: null` halts; otherwise `next` is a valid zero-based state index.
-`write` supplies the three symbols. Movements are numbered `left = 0`,
-`stay = 1`, and `right = 2`. This example rule only illustrates the format;
-a complete state needs all 27 rules.
+`next` is a valid state index or `null` to halt. Symbol codes are blank=0, zero=1,
+one=2; movement codes are left=0, stay=1, right=2. Rules are indexed within a
+state by `9*s0 + 3*s1 + s2`.
 
-The verifier generates an immutable `HermiteSVP.Artifact.program` from this
-manifest. The submission must prove both:
+For `riscv`, `claim.json` contains one positive integer:
 
-```lean
-certificate : HermiteSVP.Certificate program exponent
-program_matches_artifact : program = HermiteSVP.Artifact.program
+```json
+{"cycles": 1000000}
 ```
 
-The equality ties the certified program to the exact delivered transition
-table. The only Comparator definition hole is the candidate's `program`;
-the generated artifact, machine rules, lattice condition, and exponent
-definitions remain fixed.
+Its `programs.json` contains `code`, a nonempty array of unsigned 32-bit
+instruction encodings, and `data`, an array of unsigned bytes. Their combined
+size is `4 * code.length + data.length`, strictly below $2^{20}$ bytes.
+These numeric examples describe formats; they are not established scores.
 
-## Build and verify
+The verifier generates immutable `TuringArtifact` or `RiscvArtifact` modules
+from the delivered JSON. Each proof must establish its certificate and an
+explicit equality binding its certified program/image to that artifact. The
+only Comparator definition hole is the candidate program/image. Machine
+semantics, input domain, vector condition, generated artifact, and claimed
+score stay fixed.
 
-Lean and Mathlib are pinned. To compile the protected contract and its
-regressions:
+## Build, verify, and CI
+
+Lean, Mathlib, and the RISC-V dependency are pinned. Compile the protected
+statements and regressions with:
 
 ```sh
 lake exe cache get
@@ -170,68 +184,49 @@ lake build
 python3 -m unittest discover -s .yukon -p 'test_*.py'
 ```
 
-Once you add a submission, generate its artifact and compile it for local proof
-development:
+After adding a submission, generate its artifact and compile its proof locally:
 
 ```sh
-python3 .yukon/generate_artifact.py
-lake build Main
+python3 .yukon/generate_artifact.py --track turing
+lake build TuringMain
+# or:
+python3 .yukon/generate_artifact.py --track riscv
+lake build RiscvMain
 ```
 
-Regenerate after changing `programs.json`. The local generated module is
-ignored by Git and is never trusted by official verification.
-A successful Lake build is not an accepted challenge certificate.
-The verifier's reference template contains an intentional `sorry` to specify the
-required theorem; submissions must supply a complete proof.
+Generated files are ignored by Git and never trusted by official verification.
+The verifier independently regenerates artifacts and specializes the fixed
+reference template from the selected track's numeric claim. Reference `sorry`
+placeholders specify required theorems; candidate proofs must be complete.
 
-Official verification runs on an unprivileged Linux x86-64 account with Docker,
-Bubblewrap, Git, and Zstandard:
+Official verification requires Linux x86-64, Docker, Bubblewrap, Git, and
+Zstandard. Yukon selects the appropriate schema-v2 track:
 
 ```sh
-bash .yukon/setup.sh
-bash .yukon/run.sh
+yukon setup --track turing
+yukon run --track turing
+# or:
+yukon setup --track riscv
+yukon run --track riscv
 ```
 
-Setup builds a trusted image containing only the fixed contract, dependencies,
-and verification tools. Each run snapshots the submission, validates its data,
-and independently compiles the generated reference and candidate in isolated
-containers. Comparator rechecks their exported declarations and permits only
-`propext`, `Quot.sound`, and `Classical.choice`. Candidate `sorryAx` and additional
-axioms are rejected. Only successful verification writes `.yukon/score.json`.
-A failed new attempt removes any previous score and acceptance receipt.
+Each run independently compiles the reference and candidate in isolated
+containers. Comparator rechecks their exported declarations, allowing only
+`propext`, `Quot.sound`, and `Classical.choice`. Candidate `sorryAx` and extra
+axioms are rejected. Only successful verification writes the selected track's
+`.yukon/<track>/score.json` and acceptance receipt. Failed attempts remove stale
+scores for that track without touching the sibling track's results.
 
-## Yukon and GitHub Actions
+The production workflows `benchmark-turing.yml` and `benchmark-riscv.yml` route
+to a shared workflow on `blacksmith-16vcpu-ubuntu-2404`. They check out the exact
+dispatched commit and upload separate artifacts retaining each exact score path.
+`test-pr.yml` runs both tracks for ordinary PRs and manual tests. Yukon-owned
+submission-only PRs use Yukon's scoring dispatch to avoid duplicate scoring runs.
 
-`benchmark.json` uses **schema 1** and defines one standalone scalar benchmark,
-with lower scores preferred and a 32 MiB expanded submission limit. Yukon can
-run the same entry points with `yukon setup` and `yukon run`.
+**A missing or incomplete submission fails verification.** There is no
+contract-only success path in the scoring workflows. This challenge-only branch
+can pass local statement and regression builds while its full PR benchmark jobs
+fail until valid submissions are supplied.
 
-The production `benchmark.yml` is dispatched by Yukon and checks out the exact
-dispatched commit. It uses `blacksmith-16vcpu-ubuntu-2404`, runs setup and the
-full benchmark, and uploads an artifact containing the exact path
-`.yukon/score.json` plus its acceptance receipt.
-
-`test-pr.yml` calls that same workflow for ordinary PRs and manual tests,
-passing the exact PR head. When the entire `submission/` path is absent, it
-runs setup and the contract/verifier tests without producing a score. As soon as
-any submission is present, it requires the full proof-and-score flow; an
-incomplete submission fails. Production Yukon dispatches always require a
-verified submission.
-
-Submission-only PRs on Yukon's same-repository
-`submissions/*` branches leave scoring to Yukon's dispatch to avoid duplicate
-runs. Contract changes, forks, and other branches still run the applicable PR
-checks. A baseline submission can be added on a later branch.
-
-Publishing/importing the challenge and installing its GitHub App are separate
-repository administration steps. Yukon owns official submission scoring and
-promotion; do not manually merge its submission PRs. Contract changes that
-invalidate pending scores should carry the `yukon-unsafe` label.
-
-Record reproducible context in submission notes. Use GitHub Discussions for
-partial research when enabled, and remove secrets and private data before
-posting notes or discussions.
-
-## Reuse
-
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSE](LICENSE).
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSE](LICENSE) for
+sources and licensing.

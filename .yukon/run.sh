@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-python3 .yukon/verify.py benchmark
+python3 .yukon/verify.py benchmark "$@"

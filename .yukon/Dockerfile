@@ -22,21 +22,24 @@ RUN git init /opt/lean4export \
     && lake build lean4export
 
 WORKDIR /workspace
-COPY lean-toolchain lakefile.toml lake-manifest.json comparator.json ./
+COPY lean-toolchain lakefile.toml lake-manifest.json ./
 COPY LICENSE THIRD_PARTY_NOTICES.md ./
 COPY theorem/ theorem/
 COPY tests/ tests/
-COPY .yukon/export.py .yukon/export-primitives.txt .yukon/artifact.py .yukon/generate_artifact.py /opt/
-COPY .yukon/Reference.lean.in /opt/Reference.lean.in
+COPY .yukon/comparator-turing.json .yukon/comparator-riscv.json .yukon/
+COPY .yukon/export.py .yukon/export-primitives.txt .yukon/artifact.py .yukon/generate_artifact.py .yukon/tracks.py /opt/
+COPY .yukon/TuringReference.lean.in .yukon/RiscvReference.lean.in /opt/
 
-# Fixed sources and a trusted setup fixture only. Editable submission/ never enters this image.
+# Fixed sources and trusted setup fixtures only. Editable submissions never enter this image.
 RUN test "$(cat lean-toolchain)" = "leanprover/lean4:v4.33.1" \
-    && python3 /opt/generate_artifact.py --placeholder --output /workspace/.yukon/generated/Artifact.lean \
-    && mkdir -p /workspace/.yukon/reference-generated \
-    && cp /opt/Reference.lean.in /workspace/.yukon/reference-generated/Reference.lean \
+    && python3 /opt/generate_artifact.py --track turing --placeholder --output /workspace/.yukon/generated/turing/TuringArtifact.lean \
+    && python3 /opt/generate_artifact.py --track riscv --placeholder --output /workspace/.yukon/generated/riscv/RiscvArtifact.lean \
+    && mkdir -p /workspace/.yukon/reference-generated/turing /workspace/.yukon/reference-generated/riscv \
+    && cp /opt/TuringReference.lean.in /workspace/.yukon/reference-generated/turing/TuringReference.lean \
+    && cp /opt/RiscvReference.lean.in /workspace/.yukon/reference-generated/riscv/RiscvReference.lean \
     && lake exe cache get Mathlib \
-    && lake build +Mathlib:olean +Challenge:olean +ContractTests:olean +Reference:olean \
-    && mkdir -p submission \
+    && lake build +Mathlib:olean +Challenge:olean +ContractTests:olean +RiscvMachineTests:olean +TuringReference:olean +RiscvReference:olean \
+    && mkdir -p submission-turing submission-riscv \
     && chmod -R a+rX /workspace/.lake /workspace/.yukon
 RUN for dependency in /workspace/.lake/packages/*; do \
       git config --system --add safe.directory "$dependency"; \

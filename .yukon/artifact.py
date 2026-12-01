@@ -14,6 +14,7 @@ import stat
 MAX_STATES = 4096
 RULES_PER_STATE = 27
 MAX_MANIFEST_BYTES = 16 * 1024 * 1024
+MAX_PROGRAM_BYTES = 2**20
 NEXT_RADIX = MAX_STATES + 1
 
 
@@ -56,12 +57,12 @@ def triple(value, label):
 
 DECODER_SOURCE = """import Challenge
 
-/-! Generated from validated submission/programs.json by the trusted verifier.
+/-! Generated from validated submission-turing/programs.json by the trusted verifier.
 Symbol codes: 0 blank, 1 zero, 2 one. Move codes: 0 left, 1 stay, 2 right.
 Rows are flattened in state order, then read-triple order 9*s0 + 3*s1 + s2.
 The small natural literals encode only the declared transition-table fields. -/
 
-namespace HermiteSVP.Artifact
+namespace HermiteSVP.TuringArtifact
 
 def decodeSymbol : Nat → Symbol
   | 0 => .blank
@@ -81,12 +82,14 @@ def decodeRule (packed : Nat) : Rule where
 """
 
 
-def packed_declarations(rules):
+def packed_declarations(rules, prefix="rules"):
     """Bound each list literal and use balanced joins to avoid deep elaboration."""
     lines = []
     names = []
+    if not rules:
+        return [f"def {prefix}_empty : List Nat := []"], f"{prefix}_empty"
     for index in range(0, len(rules), 32):
-        name = f"rules_{index // 32}"
+        name = f"{prefix}_{index // 32}"
         lines.append(f"def {name} : List Nat := [{', '.join(map(str, rules[index:index + 32]))}]")
         names.append(name)
     level = 0
@@ -96,7 +99,7 @@ def packed_declarations(rules):
             if index + 1 == len(names):
                 next_names.append(names[index])
                 continue
-            name = f"rules_join_{level}_{index // 2}"
+            name = f"{prefix}_join_{level}_{index // 2}"
             lines.append(f"def {name} : List Nat := {names[index]} ++ {names[index + 1]}")
             next_names.append(name)
         names = next_names
@@ -119,13 +122,13 @@ class Artifact:
         return DECODER_SOURCE + "\n".join([
             *lines, "",
             f"def program : HermiteSVP.Program := {root}.map decodeRule",
-            "", "end HermiteSVP.Artifact", "",
+            "", "end HermiteSVP.TuringArtifact", "",
         ])
 
 
 def parse_artifact(raw):
     if len(raw) > MAX_MANIFEST_BYTES:
-        raise ValueError("submission/programs.json exceeds 16 MiB.")
+        raise ValueError("programs.json exceeds 16 MiB.")
     try:
         value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_json_object,
                            parse_constant=reject_json_constant)
@@ -154,11 +157,68 @@ def parse_artifact(raw):
     return Artifact(raw, len(states), tuple(packed))
 
 
-def load_artifact(path):
-    return parse_artifact(read_regular_file(Path(path), MAX_MANIFEST_BYTES))
+@dataclass(frozen=True)
+class RiscvArtifact:
+    raw: bytes
+    code: tuple[int, ...]
+    data: tuple[int, ...]
+
+    @property
+    def digest(self):
+        return hashlib.sha256(self.raw).hexdigest()
+
+    @property
+    def byte_size(self):
+        return 4 * len(self.code) + len(self.data)
+
+    def lean_source(self):
+        code_lines, code_root = packed_declarations(self.code, "code")
+        data_lines, data_root = packed_declarations(self.data, "data")
+        return "\n".join([
+            "import Challenge", "",
+            "/-! Generated from validated submission-riscv/programs.json.",
+            "Code entries are exact 32-bit instruction words; data entries are bytes. -/",
+            "namespace HermiteSVP.RiscvArtifact", "",
+            *code_lines, *data_lines, "",
+            "def image : HermiteSVP.Riscv.Image where",
+            f"  code := {code_root}.map (BitVec.ofNat 32)",
+            f"  data := {data_root}.map (BitVec.ofNat 8)",
+            "", "end HermiteSVP.RiscvArtifact", "",
+        ])
 
 
-def placeholder_artifact():
+def parse_riscv_artifact(raw):
+    if len(raw) > MAX_MANIFEST_BYTES:
+        raise ValueError("programs.json exceeds 16 MiB.")
+    try:
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_json_object,
+                           parse_constant=reject_json_constant)
+    except RecursionError as error:
+        raise ValueError("programs.json nesting is too deep.") from error
+    exact_object(value, ("code", "data"), "programs.json")
+    code, data = value["code"], value["data"]
+    if type(code) is not list or not code or type(data) is not list:
+        raise ValueError("code must be a nonempty array; data must be an array.")
+    if 4 * len(code) + len(data) >= MAX_PROGRAM_BYTES:
+        raise ValueError("RISC-V code and data together must be strictly smaller than 1 MiB.")
+    for label, words, limit in (("code", code, 2**32), ("data", data, 256)):
+        if any(type(word) is not int or not 0 <= word < limit for word in words):
+            raise ValueError(f"{label} entries must be integers from 0 through {limit - 1}.")
+    return RiscvArtifact(raw, tuple(code), tuple(data))
+
+
+def load_artifact(path, track="turing"):
+    from tracks import get_track
+    get_track(track)
+    parser = parse_artifact if track == "turing" else parse_riscv_artifact
+    return parser(read_regular_file(Path(path), MAX_MANIFEST_BYTES))
+
+
+def placeholder_artifact(track="turing"):
     """Trusted setup fixture only; no editable submission enters the Docker image."""
+    from tracks import get_track
+    get_track(track)
+    if track == "riscv":
+        return parse_riscv_artifact(b'{"code":[115],"data":[]}')
     rule = {"next": None, "write": [0, 0, 0], "move": [1, 1, 1]}
     return parse_artifact(json.dumps({"states": [[rule] * RULES_PER_STATE]}).encode())

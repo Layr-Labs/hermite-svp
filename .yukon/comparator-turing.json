@@ -1,6 +1,6 @@
 {
-  "challenge_module": "Reference",
-  "solution_module": "Main",
+  "challenge_module": "TuringReference",
+  "solution_module": "TuringMain",
   "theorem_names": [
     "HermiteSVP.Challenge.certificate",
     "HermiteSVP.Challenge.program_matches_artifact"

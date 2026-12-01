@@ -14,9 +14,9 @@ concurrency:
 jobs:
   changes:
     runs-on: blacksmith-16vcpu-ubuntu-2404
+    timeout-minutes: 5
     outputs:
       benchmark: ${{ steps.scope.outputs.benchmark }}
-      contract_only: ${{ steps.scope.outputs.contract_only }}
     steps:
       - name: Checkout exact candidate commit
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -42,18 +42,19 @@ jobs:
           import subprocess
 
           def needs_benchmark(event, same_repository, branch, paths):
+              roots = (b"submission-turing", b"submission-riscv")
+              single_track = any(
+                  all(path == root or path.startswith(root + b"/") for path in paths)
+                  for root in roots
+              )
               delegated = (
                   event == "pull_request"
                   and same_repository
                   and branch.startswith("submissions/")
                   and bool(paths)
-                  and all(path.startswith(b"submission/") for path in paths)
+                  and single_track
               )
               return not delegated
-
-          def only_contract_available(submission_path="submission"):
-              # A partial directory, file, or broken symlink must face the full verifier.
-              return not os.path.lexists(submission_path)
 
           paths = []
           if os.environ["EVENT_NAME"] == "pull_request":
@@ -74,20 +75,22 @@ jobs:
           )
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write("benchmark=" + str(run).lower() + "\n")
-              output.write("contract_only=" + str(only_contract_available()).lower() + "\n")
           if not run:
               print("Submission-only branch: Yukon dispatches verification.")
-          elif only_contract_available():
-              print("No submission: validate the protected contract and verifier without a score.")
           else:
-              print("Submission present: full benchmark required.")
+              print("Both tracks require full verification; missing submissions fail.")
           PY
 
-  benchmark:
+  turing:
     needs: changes
     if: needs.changes.outputs.benchmark == 'true'
-    # A challenge-only PR checks setup and the contract; any submission gets the full flow.
-    uses: ./.github/workflows/benchmark.yml
+    uses: ./.github/workflows/benchmark-turing.yml
     with:
       ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      contract_only: ${{ needs.changes.outputs.contract_only == 'true' }}
+
+  riscv:
+    needs: changes
+    if: needs.changes.outputs.benchmark == 'true'
+    uses: ./.github/workflows/benchmark-riscv.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}

@@ -1,0 +1,10 @@
+{
+  "challenge_module": "RiscvReference",
+  "solution_module": "RiscvMain",
+  "theorem_names": [
+    "HermiteSVP.RiscvChallenge.certificate",
+    "HermiteSVP.RiscvChallenge.image_matches_artifact"
+  ],
+  "definition_names": ["HermiteSVP.RiscvChallenge.image"],
+  "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"]
+}

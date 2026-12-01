@@ -1,5 +1,5 @@
 name = "hermite_svp"
-defaultTargets = ["Challenge", "ContractTests"]
+defaultTargets = ["Challenge", "ContractTests", "RiscvMachineTests"]
 
 [leanOptions]
 autoImplicit = false
@@ -9,10 +9,20 @@ name = "mathlib"
 git = "https://github.com/leanprover-community/mathlib4"
 rev = "0df444a360eaa60ab8c11dca51a86af692955474"
 
+[[require]]
+name = "riscv-zkvm"
+git = "https://github.com/Verified-zkEVM/riscv-zkvm"
+rev = "4634e41b229da4256e4a1f1688b94133fffa4af0"
+
 [[lean_lib]]
 name = "Machine"
 srcDir = "theorem"
 roots = ["Machine"]
+
+[[lean_lib]]
+name = "RiscvMachine"
+srcDir = "theorem"
+roots = ["RiscvMachine"]
 
 [[lean_lib]]
 name = "ContractTests"
@@ -20,9 +30,9 @@ srcDir = "tests"
 roots = ["ContractTests"]
 
 [[lean_lib]]
-name = "Artifact"
-srcDir = ".yukon/generated"
-roots = ["Artifact"]
+name = "RiscvMachineTests"
+srcDir = "tests"
+roots = ["RiscvMachineTests"]
 
 [[lean_lib]]
 name = "Challenge"
@@ -30,16 +40,41 @@ srcDir = "theorem"
 roots = ["Challenge"]
 
 [[lean_lib]]
-name = "Reference"
-srcDir = ".yukon/reference-generated"
-roots = ["Reference"]
+name = "TuringArtifact"
+srcDir = ".yukon/generated/turing"
+roots = ["TuringArtifact"]
 
 [[lean_lib]]
-name = "Main"
-srcDir = "submission"
-roots = ["Main"]
+name = "RiscvArtifact"
+srcDir = ".yukon/generated/riscv"
+roots = ["RiscvArtifact"]
 
 [[lean_lib]]
-name = "Candidate"
-srcDir = "submission"
-globs = ["Candidate.+"]
+name = "TuringReference"
+srcDir = ".yukon/reference-generated/turing"
+roots = ["TuringReference"]
+
+[[lean_lib]]
+name = "RiscvReference"
+srcDir = ".yukon/reference-generated/riscv"
+roots = ["RiscvReference"]
+
+[[lean_lib]]
+name = "TuringMain"
+srcDir = "submission-turing"
+roots = ["TuringMain"]
+
+[[lean_lib]]
+name = "RiscvMain"
+srcDir = "submission-riscv"
+roots = ["RiscvMain"]
+
+[[lean_lib]]
+name = "TuringCandidate"
+srcDir = "submission-turing"
+globs = ["TuringCandidate.+"]
+
+[[lean_lib]]
+name = "RiscvCandidate"
+srcDir = "submission-riscv"
+globs = ["RiscvCandidate.+"]

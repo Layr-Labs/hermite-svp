@@ -3,9 +3,8 @@
 .yukon/reference-generated/
 .yukon/work/
 .yukon/tools/
-.yukon/image.json
-.yukon/score.json
-.yukon/accepted.json
+.yukon/turing/
+.yukon/riscv/
 .yukon/artifact/
 __pycache__/
 *.pyc
