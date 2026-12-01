@@ -10,6 +10,7 @@ set_option maxHeartbeats 2000000
 
 structure ColumnBounds {n : Nat} (s : LLLState n n) (j k : Fin n) : Prop where
   target : ActiveRowBound s k (2^4894)
+  pivot : ((s.ν.getRow k).get j).natAbs ≤ 2^624
   source : ActiveRowBound s j (2^610)
   positive : 0 < s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
   determinant : s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩ ≤ 2^304
@@ -36,7 +37,7 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     (doubleStored : StoresInt state (workSlot 256) (2*(s.ν.getRow k).get j))
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 14300000 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1720000 ∧
       ReduceColumnResult state finish s j k hjk := by
   let a := (s.ν.getRow k).get j
   let d := s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
@@ -48,10 +49,14 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
   have qBound : q.natAbs ≤ 2^4895 := temp.1
   have doubleBound : (2*a).natAbs ≤ 2^5506 :=
     grow_bound (mul_abs_pow_bound 2 a 1 4894 (by norm_num) aBound) (by decide)
+  have numeratorBound : (2*a+(d:Int)).natAbs ≤ 2^626 := by
+    apply add_abs_pow_bound _ _ 625
+    · exact mul_abs_pow_bound 2 a 1 624 (by decide) bounds.pivot
+    · exact grow_bound dBound (by decide)
   obtain ⟨quotientEnd,quotientSteps,quotientRun,quotientCost,quotientResult⟩ :=
     run_nearestQuotient state (j.val+1) a d pc rnext (by have := j.isLt; omega)
       doubleStored (by simpa only [determinantSlot_work] using before.determinants ⟨j.val+1,by omega⟩)
-      oneStored doubleBound temp.2.2.2 dBound bounds.positive sp
+      oneStored doubleBound numeratorBound dBound bounds.positive sp
   have lowFrame : ∀ index, index < 256 → SlotMemoryEq state quotientEnd (workSlot index) := by
     intro index hi
     apply quotientResult.effect.memory index (by omega)
@@ -123,7 +128,7 @@ theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
     (before : NativeStored state s) (bounds : ColumnBounds s j k)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 14310000 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1730000 ∧
       ReduceColumnResult state finish s j k hjk := by
   let headerEnd := probeHeader state
   have header := probeHeader_fields state j.val pc rj

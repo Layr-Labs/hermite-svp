@@ -1,4 +1,5 @@
 import RiscvCandidate.MainReduceColumn
+import RiscvCandidate.ReductionDividendBounds
 
 /-! The complete descending-column loop, refined to native size reduction. -/
 namespace HermiteSVP.RiscvCandidate.MainExecution
@@ -73,7 +74,7 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 14310003*count ∧
+      cycles ≤ 1730003*count ∧
       ReduceSweepResult state finish
         (reductionFold k count inside (visited.foldl (reduceColumn k) initial)) k := by
   induction count generalizing state visited with
@@ -136,16 +137,18 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
 theorem native_prefixBounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) (fuel : Nat) (k : Fin n) :
-    PrefixBounds (nativeOuter basis hn fuel).state k := by
+    (independent : basis.independent) (fuel : Nat) (k : Fin n)
+    (index : k.val = (nativeOuter basis hn fuel).index) : PrefixBounds (nativeOuter basis hn fuel).state k := by
   intro visited length j
   obtain ⟨ds,active,earlier⟩ := native_reduction_prefix_bounds hn nle basis fits independent fuel k visited length
-  exact ⟨active,earlier ⟨j.val,Nat.lt_trans j.isLt k.isLt⟩ j.isLt,(ds _).1,(ds _).2⟩
+  have pivot := native_reduction_scaled_bound hn nle basis fits independent fuel k index visited length j
+  exact ⟨active,pivot,earlier ⟨j.val,Nat.lt_trans j.isLt k.isLt⟩ j.isLt,(ds _).1,(ds _).2⟩
 
 theorem run_sizeReduce {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (hn : 0 < n) (nle : n ≤ 8)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent) (fuel : Nat) (k : Fin n) (kpos : 0 < k.val)
+    (index : k.val = (nativeOuter basis hn fuel).index)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*176))
     (rn : state.getReg .x18 = BitVec.ofNat 64 n)
     (rk : state.getReg .x19 = BitVec.ofNat 64 k.val)
@@ -153,11 +156,11 @@ theorem run_sizeReduce {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (before : NativeStored state (nativeOuter basis hn fuel).state)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 100171000 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 12111000 ∧
       ReduceSweepResult state finish ((nativeOuter basis hn fuel).state.sizeReduce k.val) k := by
   obtain ⟨finish,steps,cycles,run,cost,result⟩ :=
     run_reduceRemaining (nativeOuter basis hn fuel).state k nle
-      (native_prefixBounds hn nle basis fits independent fuel k)
+      (native_prefixBounds hn nle basis fits independent fuel k index)
       k.val state [] kpos (by omega) (by simp; have := k.isLt; omega)
       pc rn rk rj before oneStored sp
   exact ⟨finish,steps,cycles,run,by have := k.isLt; omega,

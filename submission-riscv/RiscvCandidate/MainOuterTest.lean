@@ -41,7 +41,7 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
     (running : (nativeOuter basis hn processed).index<n)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles≤101000000 ∧ OuterTestResult finish basis hn processed running := by
+      cycles≤12140000 ∧ OuterTestResult finish basis hn processed running := by
   let position := nativeOuter basis hn processed
   let k : Fin n := currentRow position running
   have kpos : 0<k.val := position.index_pos
@@ -61,7 +61,7 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
   have guardFuel : guardEnd.getReg .x23 = BitVec.ofNat 64 (16808-(processed+1)) := by
     convert guard.2.2.2.1 using 1 <;> congr 1 <;> omega
   obtain ⟨reducedEnd,reduceSteps,reduceCycles,reduceRun,reduceCost,reduceResult⟩ :=
-    run_sizeReduce guardEnd basis hn nle fits independent processed k kpos guard.2.1
+    run_sizeReduce guardEnd basis hn nle fits independent processed k kpos rfl guard.2.1
       guardDimension guardIndex guard.2.2.1 guardNative (constants_one guardConstants) guardStack
   have reducedIndex := (reduceResult.registers .x19 (by simp [MainRegister])
     (by decide) (by decide) (by decide)).trans guardIndex
