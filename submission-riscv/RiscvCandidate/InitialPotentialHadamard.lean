@@ -37,10 +37,4 @@ theorem native_gramDet_hadamard {n : Nat} (nle : n ≤ 8) (b : Hex.Matrix Int n 
       _ = _ := by rw [Finset.prod_const, Finset.card_range, ← pow_mul]
   exact_mod_cast product
 
-theorem native_initial_potential_hadamard {n : Nat} (nle : n ≤ 8) (b : Hex.Matrix Int n n)
-    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv b))
-    (independent : b.independent) : (LLLState.ofBasis b).potential ≤ 2 ^ 980 :=
-  native_initial_potential_le_of_det_bound nle b 35
-    (native_gramDet_hadamard nle b fits independent)
-
 end HermiteSVP.RiscvCandidate

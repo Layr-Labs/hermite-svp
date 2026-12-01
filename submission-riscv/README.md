@@ -1,17 +1,17 @@
-This RISC-V submission claims **47,604,791,096 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
+This RISC-V submission claims **42,927,374,726 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
 
 The program uses exact integer LLL with Lovász parameter 77/96 and size-reduction parameter 1/2. `RiscvCandidate/LLLBridge.lean` connects the mathematical algorithm to the challenge's length, nonzero, and lattice-membership requirements. The execution proofs cover input decoding, Gram matrix construction, fraction-free elimination, every reduction and swap, output serialization, and HALT.
 
 `RiscvCandidate/Program.lean` contains the actual 930-word RV64IM image (3,720 bytes), with an assembly comment beside each word. `programs.json` contains the same image and no constant data. The public certificate binds the checked execution to that exact delivered image.
 
-The division proof bounds the scanned bits from the numerator width and the per-bit cost from both operand widths. The multiplication proof charges the clearing and normalization passes by the combined operand lengths and the schoolbook rows by the two lengths separately. The size-reduction proof bounds the active Gram–Schmidt coefficients relative to their own determinants, allowing smaller dividend and quotient widths. The post-reduction pivot coefficient is bounded by half its determinant, which tightens the Lovász test and swap arithmetic. The outer-loop proof sums the index-dependent advance costs across the run. It charges each swap at most 15,348,790 cycles including any advance needed to recover the lost index. A trace of the executed loop bounds the number of swaps by 3,080 using Hadamard’s bound on the initial LLL potential. `RiscvCandidate/MainSolves.lean` combines the component bounds below.
+The division proof bounds the scanned bits from the numerator width and the per-bit cost from both operand widths. The multiplication proof charges the clearing and normalization passes by the combined operand lengths and the schoolbook rows by the two lengths separately. The size-reduction proof bounds the active Gram–Schmidt coefficients relative to their own determinants, allowing smaller dividend and quotient widths. The post-reduction pivot coefficient is bounded by half its determinant, which tightens the Lovász test and swap arithmetic. The outer-loop proof sums the index-dependent advance costs across the run. It charges a swap at the actual pivot index, including any advance needed to recover the lost index. A weighted potential uses Hadamard’s bound separately on each initial leading Gram determinant to limit swaps at that index. `RiscvCandidate/MainSolves.lean` combines the component bounds below.
 
 | Component | Proved cycle bound |
 | --- | ---: |
 | Initialization for dimensions 2 through 8 | 304,020,000 |
-| Complete LLL loop | 47,300,770,938 |
+| Complete LLL loop | 42,623,354,568 |
 | Output and successful HALT | 158 |
-| Combined bound | 47,604,791,096 |
+| Combined bound | 42,927,374,726 |
 
 Dimension one takes seven cycles. The claimed bound covers every dimension. These are universal bounds on the fixed executor's modeled cycles; wall-clock benchmark timings are not the score.
 

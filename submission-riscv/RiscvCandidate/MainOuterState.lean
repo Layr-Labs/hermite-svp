@@ -1,4 +1,4 @@
-import RiscvCandidate.LoopCycleBounds
+import RiscvCandidate.PivotCyclePotential
 import RiscvCandidate.MainOuterGuard
 import RiscvCandidate.NativeOuterStep
 
@@ -50,24 +50,17 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
     (independent : basis.independent)
     (step : ∀ (state : State) (processed : Nat), processed<16808 →
       (nativeOuter basis hn processed).index<n → OuterStored state basis hn processed →
-      ∃ (finish : State) (instructions cycles swaps : Nat),
-        Runs Program.image state finish instructions cycles ∧
-        cycles + advancePrefixCost (nativeOuter basis hn processed).index ≤
-          15348790 * swaps + advancePrefixCost (nativeOuter basis hn (processed + 1)).index ∧
-        ProgressTrace n (nativeOuter basis hn processed).state.potential
-          (nativeOuter basis hn processed).index
-          (nativeOuter basis hn (processed+1)).state.potential
-          (nativeOuter basis hn (processed+1)).index 1 swaps ∧
+      ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
+        cycles + advancePrefixCost (nativeOuter basis hn processed).index +
+            pivotPotential (nativeOuter basis hn (processed + 1)).state ≤
+          advancePrefixCost (nativeOuter basis hn (processed + 1)).index +
+            pivotPotential (nativeOuter basis hn processed).state ∧
         OuterStored finish basis hn (processed+1))
     (remaining : Nat) (state : State) (processed : Nat) (total : processed+remaining=16808)
     (stored : OuterStored state basis hn processed) :
-    ∃ finish instructions cycles iterations swaps,
-      Runs Program.image state finish instructions cycles ∧
+    ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
       cycles + advancePrefixCost (nativeOuter basis hn processed).index ≤
-        15348790 * swaps + advancePrefixCost n + 1 ∧
-      ProgressTrace n (nativeOuter basis hn processed).state.potential
-        (nativeOuter basis hn processed).index
-        (nativeOuter basis hn 16808).state.potential n iterations swaps ∧
+        advancePrefixCost n + pivotPotential (nativeOuter basis hn processed).state + 1 ∧
       OuterFinished finish basis hn := by
   induction remaining generalizing state processed with
   | zero =>
@@ -76,24 +69,17 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
       rw [same]
       exact nativeOuter_16808_done basis hn nle fits independent
     obtain ⟨run,finish⟩ := outer_finish state basis hn nle processed (by omega) stored done
-    refine ⟨outerTest state,1,1,0,0,run,by simp [done, Nat.add_comm],?_,finish⟩
-    rw [← nativeOuter_terminal_eq basis hn processed (by omega) done]
-    simpa only [done] using (ProgressTrace.refl (dimension := n)
-      (nativeOuter basis hn processed).state.potential (nativeOuter basis hn processed).index)
+    exact ⟨outerTest state,1,1,run,by simp only [done]; omega,finish⟩
   | succ remaining ih =>
     by_cases done : (nativeOuter basis hn processed).index=n
     · obtain ⟨run,finish⟩ := outer_finish state basis hn nle processed (by omega) stored done
-      refine ⟨outerTest state,1,1,0,0,run,by simp [done, Nat.add_comm],?_,finish⟩
-      rw [← nativeOuter_terminal_eq basis hn processed (by omega) done]
-      simpa only [done] using (ProgressTrace.refl (dimension := n)
-        (nativeOuter basis hn processed).state.potential (nativeOuter basis hn processed).index)
+      exact ⟨outerTest state,1,1,run,by simp only [done]; omega,finish⟩
     · have running : (nativeOuter basis hn processed).index<n :=
         Nat.lt_of_le_of_ne (nativeOuter basis hn processed).index_le done
-      obtain ⟨next,t1,c1,s1,run1,cost1,trace1,nextStored⟩ :=
+      obtain ⟨next,t1,c1,run1,cost1,nextStored⟩ :=
         step state processed (by omega) running stored
-      obtain ⟨finish,t2,c2,i2,s2,run2,cost2,trace2,finishStored⟩ :=
+      obtain ⟨finish,t2,c2,run2,cost2,finishStored⟩ :=
         ih next (processed+1) (by omega) nextStored
-      exact ⟨finish,t1+t2,c1+c2,1+i2,s1+s2,run1.thenDo run2,by omega,
-        trace1.append trace2,finishStored⟩
+      exact ⟨finish,t1+t2,c1+c2,run1.thenDo run2,by omega,finishStored⟩
 
 end HermiteSVP.RiscvCandidate.MainExecution
