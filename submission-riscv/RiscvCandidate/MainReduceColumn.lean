@@ -158,7 +158,7 @@ theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
   have headerFrame (address : BitVec 64) : SlotMemoryEq state headerEnd address :=
     fun _ _ => header.2.2.2 _
   have headerNative := before.workFrame nle (fun _ _ => headerFrame _)
-  obtain ⟨probeEnd,probeSteps,probeRun,probeCost,probeResult⟩ :=
+  obtain ⟨probeEnd,probeSteps,probeCycles,probeRun,probeCost,probeResult⟩ :=
     run_probe headerEnd k.val j.val ((s.ν.getRow k).get j)
       (s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩) header.1
       ((header.2.2.1 .x19 (by decide)).trans rk)
@@ -188,11 +188,11 @@ theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
         ((probeResult.effect.main .x24 (by simp [MainRegister])).trans header.2.1)
         probeNative bounds reduce probeResult.doubled probeOne
         ((probeRegs .x2 (by simp [MainRegister]) (by decide) (by decide)).trans sp)
-    exact ⟨finish,1+probeSteps+bodySteps,1+probeSteps+bodyCycles,
+    exact ⟨finish,1+probeSteps+bodySteps,1+probeCycles+bodyCycles,
       ((run_probeHeader state pc).thenDo probeRun).thenDo bodyRun,by unfold reductionColumnCycleBudget; omega,
       (fun no => False.elim (no reduce)),bodyResult.pc,bodyResult.native,probeRegs.trans bodyResult.registers,
       probeMemory.trans bodyResult.memory⟩
-  · refine ⟨probeEnd,1+probeSteps,1+probeSteps,(run_probeHeader state pc).thenDo probeRun,
+  · refine ⟨probeEnd,1+probeSteps,1+probeCycles,(run_probeHeader state pc).thenDo probeRun,
       by unfold reductionColumnCycleBudget; omega,(fun _ => by omega),?_,?_,probeRegs,probeMemory⟩
     · have raw : ¬s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩ <
           2*((s.ν.getRow k).get j).natAbs := reduce
