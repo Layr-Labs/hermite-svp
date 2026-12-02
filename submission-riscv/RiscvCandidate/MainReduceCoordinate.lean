@@ -1,6 +1,7 @@
 import RiscvCandidate.ReductionCycles
 import RiscvCandidate.MainReduceBlocks
 import RiscvCandidate.MainWorkCalls
+import RiscvCandidate.MainReduceBasisFast
 
 /-! The actual multiply/subtract/copy update of one row coordinate during
 LLL size reduction, for either the basis or the scaled coefficients. -/
@@ -26,7 +27,7 @@ structure ReduceCoordinateResult (start finish : State) (coefficients : Bool)
   pc : finish.pc = BitVec.ofNat 64 (4096 + 4 * (reduceRowIndex coefficients .copy + 7))
   effect : WorkEffect start finish [259,260,reduceRowWork coefficients k i]
 
-theorem run_reduceCoordinate (coefficients : Bool) (state : State)
+private theorem run_reduceCoordinateCalls (coefficients : Bool) (state : State)
     (k j i : Nat) (quotient source target : Int)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * reduceRowIndex coefficients .multiply))
     (rk : state.getReg .x19 = BitVec.ofNat 64 k)
@@ -38,7 +39,7 @@ theorem run_reduceCoordinate (coefficients : Bool) (state : State)
     (targetStored : StoresInt state (reduceRowSlot coefficients k i) target)
     (qBound : quotient.natAbs ≤ 2^29) (sourceBound : source.natAbs ≤ 2^coordinateSourceBits coefficients i)
     (targetBound : target.natAbs ≤ 2^coordinateUpdateBits coefficients i) (productBound : (quotient*source).natAbs ≤ 2^coordinateUpdateBits coefficients i)
-    (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
+    (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) (live : coefficients = true) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ coordinateCycleBudget coefficients i ∧
       ReduceCoordinateResult state finish coefficients k i (target-quotient*source) := by
   have sourceIndex := reduceRowWork_lt coefficients j i hj hi
@@ -121,18 +122,48 @@ theorem run_reduceCoordinate (coefficients : Bool) (state : State)
       (by omega) (by decide) (by omega) outputBound
       ((copySetup.main .x2 (by simp [MainRegister])).trans
         ((subEffect.main .x2 (by simp [MainRegister])).trans sp))
-  have fullRun := ((((run_reduceRowSetup coefficients .multiply state pc).thenDo mulRun).thenDo
-    (run_reduceRowSetup coefficients .subtract mulEnd mulPc)).thenDo subRun).thenDo
-    ((run_reduceRowSetup coefficients .copy subEnd subPc).thenDo copyRun)
+  have fullRun := ((((run_reduceRowSetup coefficients .multiply state pc live).thenDo mulRun).thenDo
+    (run_reduceRowSetup coefficients .subtract mulEnd mulPc live)).thenDo subRun).thenDo
+    ((run_reduceRowSetup coefficients .copy subEnd subPc live).thenDo copyRun)
   refine ⟨finish,8+mulSteps+8+subSteps+(7+copySteps),
     8+mulCycles+8+subSteps+(7+copySteps), fullRun, ?_, ?_⟩
   · have one : (29:Nat)/32+1 = 1 := rfl
     rw [one] at mulCost
+    subst live
     unfold coordinateCycleBudget
+    simp only [↓reduceIte]
     omega
   · refine ⟨by simpa only [reduceRowSlot_work] using copyResult.stored, ?_, ?_⟩
     · rw [copyResult.pc, copyFields.2.1, setupReturn]
       rfl
     · simpa using (subEffect.trans copySetup).trans copyResult.effect
+
+theorem run_reduceCoordinate (coefficients : Bool) (state : State)
+    (k j i : Nat) (quotient source target : Int)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * reduceRowIndex coefficients .multiply))
+    (rk : state.getReg .x19 = BitVec.ofNat 64 k)
+    (rj : state.getReg .x20 = BitVec.ofNat 64 j)
+    (ri : state.getReg .x21 = BitVec.ofNat 64 i)
+    (hk : k < 8) (hj : j < 8) (hi : i < 8)
+    (qStored : StoresInt state (temporarySlot 16) quotient)
+    (sourceStored : StoresInt state (reduceRowSlot coefficients j i) source)
+    (targetStored : StoresInt state (reduceRowSlot coefficients k i) target)
+    (qBound : quotient.natAbs ≤ 2^29) (sourceBound : source.natAbs ≤ 2^coordinateSourceBits coefficients i)
+    (targetBound : target.natAbs ≤ 2^coordinateUpdateBits coefficients i) (productBound : (quotient*source).natAbs ≤ 2^coordinateUpdateBits coefficients i)
+    (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ coordinateCycleBudget coefficients i ∧
+      ReduceCoordinateResult state finish coefficients k i (target-quotient*source) := by
+  cases coefficients with
+  | true =>
+    exact run_reduceCoordinateCalls true state k j i quotient source target pc rk rj ri hk hj hi
+      qStored sourceStored targetStored qBound sourceBound targetBound productBound sp rfl
+  | false =>
+    obtain ⟨finish, steps, cycles, run, cost, stored, finishPc, effect⟩ :=
+      run_reduceCoordinateFast state k j i quotient source target pc rk rj ri hk hj hi
+        qStored sourceStored targetStored qBound sourceBound targetBound productBound
+    refine ⟨finish, steps, cycles, run, by simpa [coordinateCycleBudget] using cost,
+      ⟨stored, finishPc, ?_⟩⟩
+    exact ⟨effect.main, fun index bound outside =>
+      effect.memory index bound (fun h => outside (by simp at h; simp [h]))⟩
 
 end HermiteSVP.RiscvCandidate.MainExecution

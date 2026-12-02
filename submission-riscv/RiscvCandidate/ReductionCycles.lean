@@ -20,22 +20,26 @@ def coordinateSourceBits (coefficients : Bool) (col : Nat) : Nat :=
 def coordinateUpdateBits (coefficients : Bool) (col : Nat) : Nat :=
   if coefficients then 35 * col + 62 else 52
 
+/-- Basis coordinates are updated in registers (`MainReduceBasisFast`); scaled
+coefficients use the multiply/subtract/copy calls. -/
 def coordinateCycleBudget (coefficients : Bool) (col : Nat) : Nat :=
-  23 + ProgramMul.multiplicationCallBudget 1 (coordinateSourceBits coefficients col / 32 + 1) +
-    MainExecution.addSubCallBudget (coordinateUpdateBits coefficients col) +
-    MainExecution.copyCallBudget (coordinateUpdateBits coefficients col + 1)
+  if coefficients then
+    23 + ProgramMul.multiplicationCallBudget 1 (coordinateSourceBits coefficients col / 32 + 1) +
+      MainExecution.addSubCallBudget (coordinateUpdateBits coefficients col) +
+      MainExecution.copyCallBudget (coordinateUpdateBits coefficients col + 1)
+  else 68
 
 /-- Cycles of the first `count` coordinate updates of one row sweep. -/
 def rowPrefixCost (coefficients : Bool) : Nat → Nat
   | 0 => 0
   | count + 1 => rowPrefixCost coefficients count + (coordinateCycleBudget coefficients count + 2)
 
-theorem rowPrefixCost_basis (count : Nat) : rowPrefixCost false count = 334 * count := by
+theorem rowPrefixCost_basis (count : Nat) : rowPrefixCost false count = 70 * count := by
   induction count with
   | zero => rfl
   | succ count ih =>
     rw [rowPrefixCost, ih]
-    have each : coordinateCycleBudget false count = 332 := by
+    have each : coordinateCycleBudget false count = 68 := by
       simp [coordinateCycleBudget, coordinateSourceBits, coordinateUpdateBits,
         ProgramMul.multiplicationCallBudget, ProgramMul.coreCycles,
         MainExecution.addSubCallBudget, MainExecution.copyCallBudget]
@@ -47,7 +51,7 @@ def pivotCycleBudget (divisorBits updateBits : Nat) : Nat :=
     MainExecution.addSubCallBudget updateBits + MainExecution.copyCallBudget (updateBits + 1)
 
 def reductionRowBudget (column : Nat) : Nat :=
-  334 * 8 + rowPrefixCost true column + 3 +
+  70 * 8 + rowPrefixCost true column + 3 +
     pivotCycleBudget (35 * (column + 1)) (35 * (column + 1) + 27)
 
 def reductionProbeBudget (rank index : Nat) : Nat :=

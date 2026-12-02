@@ -262,7 +262,7 @@ def code : List (BitVec 32) := [
   0x1bd000ef, -- jal x1,div
   0x00000a93, -- addi x21,x0,0
   -- reduce_basis:
-  0x00203537, -- lui x10,515
+  0x1700106f, -- jal x0,reduce_basis_fast
   0x002105b7, -- lui x11,528
   0x003a1613, -- slli x12,x20,3
   0x01560633, -- add x12,x12,x21
@@ -1457,7 +1457,54 @@ def code : List (BitVec 32) := [
   0x00203537, -- lui x10,515
   0x002005b7, -- lui x11,512
   0x00201637, -- lui x12,513
-  0x868ff06f -- jal x0,lovasz_numerator_return
+  0x868ff06f, -- jal x0,lovasz_numerator_return
+  -- reduce_basis_fast:
+  0x003a1293, -- .SLLI .x5 .x20 3
+  0x015282b3, -- .ADD .x5 .x5 .x21
+  0x00c29293, -- .SLLI .x5 .x5 12
+  0x001007b7, -- .LUI .x15 256
+  0x00f282b3, -- .ADD .x5 .x5 .x15
+  0x002103b7, -- .LUI .x7 528
+  0x0083b403, -- .LD .x8 .x7 8
+  0x0103b483, -- .LD .x9 .x7 16
+  0x40800433, -- .SUB .x8 .x0 .x8
+  0x0084f4b3, -- .AND .x9 .x9 .x8
+  0x0003b403, -- .LD .x8 .x7 0
+  0x40800433, -- .SUB .x8 .x0 .x8
+  0x0084c4b3, -- .XOR .x9 .x9 .x8
+  0x408484b3, -- .SUB .x9 .x9 .x8
+  0x0082b403, -- .LD .x8 .x5 8
+  0x0102b303, -- .LD .x6 .x5 16
+  0x40800433, -- .SUB .x8 .x0 .x8
+  0x00837333, -- .AND .x6 .x6 .x8
+  0x0002b403, -- .LD .x8 .x5 0
+  0x40800433, -- .SUB .x8 .x0 .x8
+  0x00834333, -- .XOR .x6 .x6 .x8
+  0x40830333, -- .SUB .x6 .x6 .x8
+  0x026484b3, -- .MUL .x9 .x9 .x6
+  0x00399513, -- .SLLI .x10 .x19 3
+  0x01550533, -- .ADD .x10 .x10 .x21
+  0x00c51513, -- .SLLI .x10 .x10 12
+  0x00f50533, -- .ADD .x10 .x10 .x15
+  0x00853583, -- .LD .x11 .x10 8
+  0x01053603, -- .LD .x12 .x10 16
+  0x01853683, -- .LD .x13 .x10 24
+  0x00b03733, -- .SLTU .x14 .x0 .x11
+  0x40e00733, -- .SUB .x14 .x0 .x14
+  0x00e67633, -- .AND .x12 .x12 .x14
+  0x0025b713, -- .SLTIU .x14 .x11 2
+  0xfff70713, -- .ADDI .x14 .x14 (BitVec.ofInt 12 (-1))
+  0x00e6f6b3, -- .AND .x13 .x13 .x14
+  0x02069693, -- .SLLI .x13 .x13 32
+  0x00d60633, -- .ADD .x12 .x12 .x13
+  0x00053583, -- .LD .x11 .x10 0
+  0x40b005b3, -- .SUB .x11 .x0 .x11
+  0x00b64633, -- .XOR .x12 .x12 .x11
+  0x40b60633, -- .SUB .x12 .x12 .x11
+  0x409605b3, -- .SUB .x11 .x12 .x9
+  0x000010b7, -- .LUI .x1 1
+  0x3b808093, -- .ADDI .x1 .x1 952
+  0xad8ff06f -- .JAL .x0 (BitVec.ofInt 21 (-3368))
 ]
 
 def image : Image := ⟨code, []⟩
