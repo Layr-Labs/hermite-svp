@@ -100,7 +100,7 @@ theorem run_mulStage (stage : Stage) (state : State)
     (leftBound : left.natAbs≤2^cellOperandBits k) (rightBound : right.natAbs≤2^cellOperandBits k)
     
     (sp : state.getReg .x2=BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles≤mulStageBudget k ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ mulStageBudget k ∧
       StageCallResult stage state finish dest (left*right) [dest] := by
   have args:=setupEnd_arguments stage state k i j kreg ireg jreg
   have prep:=setupEnd_effect stage state notPivot
@@ -136,7 +136,7 @@ theorem run_subStage (stage : Stage) (state : State)
     (leftBound : left.natAbs≤2^cellProductBits k) (rightBound : right.natAbs≤2^cellProductBits k)
     
     (sp : state.getReg .x2=BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤subStageBudget k ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ subStageBudget k ∧
       StageCallResult stage state finish dest (left-right) [dest] := by
   have args:=setupEnd_arguments stage state k i j kreg ireg jreg
   have prep:=setupEnd_effect stage state notPivot

@@ -45,7 +45,7 @@ theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : I
     (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
     (previousQuotientBound : ((previous*a+B*b)/den).natAbs ≤ 2^swapCoefficientBits k denBits (k-1))
     (currentQuotientBound : ((next*b-B*a)/den).natAbs ≤ 2^swapCoefficientBits k denBits k) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterIterationBudget k denBits ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapLaterIterationBudget k denBits ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if i+1<n then 419 else 485)) ∧
       MainSwapRows.Control finish n k (i+1) ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧

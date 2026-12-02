@@ -45,7 +45,7 @@ theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int)
     (quotientBounds : ∀ i, i < n → k < i →
       ((previous*a i+B*b i)/den).natAbs ≤ 2^swapCoefficientBits k denBits (k-1) ∧
       ((next*b i-B*a i)/den).natAbs ≤ 2^swapCoefficientBits k denBits k) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterIterationBudget k denBits*count ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapLaterIterationBudget k denBits*count ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if k+1+count<n then 419 else 485)) ∧
       MainSwapRows.Control finish n k (k+1+count) ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧

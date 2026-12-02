@@ -75,7 +75,7 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
     MainSwapRows.run_rows .coefficients s2 n k n (values.coefficient k) (values.coefficient (k-1))
       (by omega) positiveIndex bound (by change k-1≤8; omega) pc2 control2
       (by simpa only [MainSwapRows.limit,MainSwapRows.rowSlot,MainSwapRows.offset] using prefix2)
-  have rowsFrame (slot : Nat) (inside : slot<288) (large : 128≤slot) (different : slot≠265) :
+  have rowsFrame (slot : Nat) (inside : slot<288) (large : 128 ≤ slot) (different : slot≠265) :
       SlotMemoryEq s1 s3 (workSlot slot) :=
     (memory2 slot inside (basisClean_large n k slot hn bound (by omega) different)).trans
       (memory3 slot inside (prefixClean_large k slot bound large different))

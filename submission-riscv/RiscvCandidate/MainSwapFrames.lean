@@ -13,11 +13,11 @@ theorem pivotClean_low (k slot : Nat) (small : slot<128) : PivotClean k slot := 
   simp [PivotClean]; omega
 theorem pivotClean_determinant (k j : Nat) (hj : j≤8) (different : j≠k) :
     PivotClean k (192+j) := by simp [PivotClean]; omega
-theorem pivotClean_constant (k slot : Nat) (hk : k<8) (large : 282≤slot) :
+theorem pivotClean_constant (k slot : Nat) (hk : k<8) (large : 282 ≤ slot) :
     PivotClean k slot := by simp [PivotClean]; omega
 
 theorem basisClean_large (n k slot : Nat) (hn : n≤8) (hk : k<8)
-    (large : 64≤slot) (different : slot≠265) :
+    (large : 64 ≤ slot) (different : slot≠265) :
     MainSwapRows.Untouched .basis k n slot := by
   refine ⟨different,?_⟩
   intro c hc
@@ -25,7 +25,7 @@ theorem basisClean_large (n k slot : Nat) (hn : n≤8) (hk : k<8)
   omega
 
 theorem prefixClean_large (k slot : Nat) (hk : k<8)
-    (large : 128≤slot) (different : slot≠265) :
+    (large : 128 ≤ slot) (different : slot≠265) :
     MainSwapRows.Untouched .coefficients k (k-1) slot := by
   refine ⟨different,?_⟩
   intro c hc
@@ -59,7 +59,7 @@ theorem laterClean_lowRow (n k r c : Nat) (hk : k<8) (before : r≤k) (hc : c<8)
   · intro i lower upper; omega
 
 theorem laterClean_large (n k slot : Nat) (hn : n≤8) (hk : k<8)
-    (large : 128≤slot) (temporary : slot∉MainSwapLater.temporaryIndices) :
+    (large : 128 ≤ slot) (temporary : slot∉MainSwapLater.temporaryIndices) :
     MainSwapLater.Untouched k n slot := by
   refine ⟨temporary,?_⟩
   intro r lower upper; omega
@@ -83,7 +83,7 @@ theorem clean_of_unaffected (n k slot : Nat) (small : slot<256) (outside : ¬Aff
     exact ⟨fun equal => outside (Or.inr (Or.inr (Or.inr ⟨r,lower,upper,Or.inl equal⟩))),
       fun equal => outside (Or.inr (Or.inr (Or.inr ⟨r,lower,upper,Or.inr equal⟩)))⟩
 
-theorem clean_constants (n k slot : Nat) (hn : n≤8) (hk : k<8) (large : 282≤slot) :
+theorem clean_constants (n k slot : Nat) (hn : n≤8) (hk : k<8) (large : 282 ≤ slot) :
     PivotClean k slot ∧ MainSwapRows.Untouched .basis k n slot ∧
       MainSwapRows.Untouched .coefficients k (k-1) slot ∧ MainSwapLater.Untouched k n slot := by
   refine ⟨pivotClean_constant k slot hk large,basisClean_large n k slot hn hk (by omega) (by omega),

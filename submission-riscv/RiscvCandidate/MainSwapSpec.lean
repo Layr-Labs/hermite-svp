@@ -50,7 +50,7 @@ structure OutputStored (start finish : State) (n k : Nat) (values : Values) : Pr
     StoresInt finish (workSlot (64+8*r+(k-1))) (previousValue values k r) ∧
     StoresInt finish (workSlot (64+8*r+k)) (currentValue values k r)
   memory : ∀ slot,slot<256 → ¬Affected n k slot → SlotMemoryEq start finish (workSlot slot)
-  constants : ∀ slot,282≤slot → slot<288 → SlotMemoryEq start finish (workSlot slot)
+  constants : ∀ slot,282 ≤ slot → slot<288 → SlotMemoryEq start finish (workSlot slot)
 
 theorem OutputStored.frame {start middle finish : State} {n k : Nat} {values : Values}
     (output : OutputStored start middle n k values)

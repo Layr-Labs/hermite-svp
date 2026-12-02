@@ -432,7 +432,7 @@ theorem run_scan (s : State) (negative : Bool) (numerator : List Nat) (den remai
       exact (mem address before).trans (result.memory _ (outside i (Nat.lt_succ_self i)))
 
 private def entryInstructions : List Instr :=
-  [.ADDI .x6 .x0 1,.BNE .x5 .x6 (-460),.LD .x12 .x18 16,.ADDI .x6 .x0 0]
+  [.ADDI .x6 .x0 1,.BNE .x5 .x6 92,.LD .x12 .x18 16,.ADDI .x6 .x0 0]
 private def entryEnd (s : State) : State := entryInstructions.foldl execInstrBr s
 
 private theorem run_entry (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*1044))

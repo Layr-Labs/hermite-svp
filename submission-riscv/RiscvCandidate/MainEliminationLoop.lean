@@ -25,7 +25,7 @@ def eliminationCycleBudget (k : Nat) : Nat → Nat
       eliminationCycleBudget (k+1) remaining
 
 theorem eliminationCycleBudget_le {n : Nat} (bound : n ≤ 8) :
-    eliminationCycleBudget 0 n ≤ 4466128 := by
+    eliminationCycleBudget 0 n ≤ 4471588 := by
   interval_cases n <;> decide
 
 theorem run_suffix {n : Nat} (basis : Hex.Matrix Int n n) (nle : n ≤ 8)

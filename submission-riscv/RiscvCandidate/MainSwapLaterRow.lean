@@ -28,7 +28,7 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int) (d
     (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
     (previousQuotientBound : ((previous*a+B*b)/den).natAbs ≤ 2^swapCoefficientBits k denBits (k-1))
     (currentQuotientBound : ((next*b-B*a)/den).natAbs ≤ 2^swapCoefficientBits k denBits k) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterPreviousBudget k denBits + swapLaterCurrentBudget k denBits + swapLaterCopyBudget k denBits ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapLaterPreviousBudget k denBits + swapLaterCurrentBudget k denBits + swapLaterCopyBudget k denBits ∧
       finish.pc=BitVec.ofNat 64 (4096+4*483) ∧ MainSwapRows.Control finish n k i ∧
       StoresInt finish (workSlot (64+8*i+(k-1))) ((previous*a+B*b)/den) ∧
       StoresInt finish (workSlot (64+8*i+k)) ((next*b-B*a)/den) ∧

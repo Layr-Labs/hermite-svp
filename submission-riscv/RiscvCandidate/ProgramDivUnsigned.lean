@@ -3,10 +3,11 @@ import RiscvCandidate.ProgramDivPacked
 import RiscvCandidate.ProgramDivOneLimb
 import RiscvCandidate.ProgramDivSelector
 import RiscvCandidate.ProgramDivDispatchBudget
+import RiscvCandidate.ProgramEstimateComplete
 
 namespace HermiteSVP.RiscvCandidate.ProgramDiv
 
-open Riscv RiscvZkvm.Rv64 ProgramLayout ProgramMemory ProgramDivBody
+open Riscv RiscvZkvm.Rv64 ProgramLayout ProgramMemory ProgramDivBody QuotientEstimate
 
 set_option maxRecDepth 20000
 set_option maxHeartbeats 1000000
@@ -111,12 +112,12 @@ theorem run_unsigned (entry : State) (negative : Bool) (numerator divisor : List
       unfold selectedLoopBudget longSingleLimbBudget at *
       omega
     · have branch : ∃ binary steps, Runs Program.image ready binary steps steps ∧
-          binary.pc = BitVec.ofNat 64 (4096+4*930) ∧
+          binary.pc = BitVec.ofNat 64 (4096+4*1068) ∧
           (∀ reg, reg≠.x6 → binary.getReg reg = ready.getReg reg) ∧
           (∀ address, binary.getMem address = ready.getMem address) ∧
           prefixSteps+steps ≤ fallbackDispatchBudget divisor.length := by
         by_cases wideD : 2<divisor.length
-        · have atSeed : ready.pc = BitVec.ofNat 64 (4096+4*930) := by
+        · have atSeed : ready.pc = BitVec.ofNat 64 (4096+4*1068) := by
             simpa only [if_pos wideD] using selector.pc
           refine ⟨ready,0,Runs.zero _ _,atSeed,fun _ _ => rfl,fun _ => rfl,?_⟩
           simp only [if_pos wideD] at prefixCost
@@ -150,16 +151,55 @@ theorem run_unsigned (entry : State) (negative : Bool) (numerator divisor : List
       have quo : Stores binary (binary.getReg .x16) false [] := by
         rw [binaryKept .x16 (by simp)]
         exact ProgramAddSubFrame.stores_mem_eq _ _ _ _ _ qs' branchMem
-      obtain ⟨finish,steps,outQ,outR,run,cost,result⟩ :=
-        run_seededScan binary negative numerator divisor numeratorBits divisorBits quotientBits binaryPC
-          ((branchReg .x1 (by decide)).trans readyReturn) ((branchReg .x10 (by decide)).trans readyDest)
-          ((branchReg .x20 (by decide)).trans readyCounter) num den quo
-          numBound denBound quoBound numRoom denRoom positive (readyLayout.of_registers binaryKept)
-      have binaryCost := selected_fallback maxN wide single
-      refine ⟨finish,prefixSteps+branchSteps+steps,prefixSteps+branchSteps+steps,outQ,outR,
-        (prefixRun.thenDo branchRun).thenDo run,?_,
-        keepResult (kept.trans binaryKept) (fun address => (branchMem address).trans (selector.memory address)) result⟩
-      unfold selectedLoopBudget
-      omega
+      have atLeastTwo : 2≤divisor.length := by omega
+      have count := (branchReg .x5 (by decide)).trans selector.denLengthReg
+      have binaryCounter := (branchReg .x20 (by decide)).trans readyCounter
+      have binaryDest := (branchReg .x10 (by decide)).trans readyDest
+      have binaryReturn := (branchReg .x1 (by decide)).trans readyReturn
+      have binaryLayout := readyLayout.of_registers binaryKept
+      obtain ⟨estimate,eSteps,eCycles,eRun,eCost,eRegisters,eMemory,outcome⟩ :=
+        run_selectEstimate binary negative numerator divisor binaryPC binaryCounter count
+          num den atLeastTwo positive binaryLayout.numeratorSafe binaryLayout.divisorSafe
+      have localKept : LoopPreserved binary estimate := by
+        intro reg member
+        exact eRegisters reg (by fin_cases member <;> decide)
+      have estimateLayout := binaryLayout.of_registers localKept
+      have numEstimate : Stores estimate (estimate.getReg .x17) negative numerator := by
+        rw [localKept .x17 (by simp)]
+        exact ProgramAddSubFrame.stores_mem_eq _ _ _ _ _ num eMemory
+      have denEstimate : Stores estimate (estimate.getReg .x18) false divisor := by
+        rw [localKept .x18 (by simp)]
+        exact ProgramAddSubFrame.stores_mem_eq _ _ _ _ _ den eMemory
+      have estimateDest := (eRegisters .x10 (by decide)).trans binaryDest
+      have stable := (kept.trans binaryKept).trans localKept
+      have prefixMemory (address : Word) : estimate.getMem address=entry.getMem address :=
+        (eMemory address).trans ((branchMem address).trans (selector.memory address))
+      have selectedRun := (prefixRun.thenDo branchRun).thenDo eRun
+      rcases outcome with ⟨guess,entered⟩ | ⟨seedPC,shortFallback⟩
+      · have denSpace : divisor.length<256 := by omega
+        obtain ⟨finish,steps,cycles,outQ,outR,run,cost,result⟩ :=
+          run_completeEstimate entered numEstimate denEstimate estimateDest denPositive denSpace positive estimateLayout
+            (fun state digits pc raw safe => ProgramNormalize.run_normalize state false digits pc raw safe)
+        have normalizedCost := selected_normalized maxN wide single
+        have branchBound : fallbackDispatchBudget divisor.length≤7 := by
+          unfold fallbackDispatchBudget
+          split <;> omega
+        unfold normalizedEstimateBudget at normalizedCost
+        refine ⟨finish,_,_,outQ,outR,selectedRun.thenDo run,?_,keepResult stable prefixMemory result⟩
+        unfold selectedLoopBudget
+        omega
+      · have quoEstimate : Stores estimate (estimate.getReg .x16) false [] := by
+          rw [localKept .x16 (by simp)]
+          exact ProgramAddSubFrame.stores_mem_eq _ _ _ _ _ quo eMemory
+        obtain ⟨finish,steps,outQ,outR,run,cost,result⟩ :=
+          run_seededScan estimate negative numerator divisor numeratorBits divisorBits quotientBits seedPC
+            ((eRegisters .x1 (by decide)).trans binaryReturn) estimateDest
+            ((eRegisters .x20 (by decide)).trans binaryCounter) numEstimate denEstimate quoEstimate
+            numBound denBound quoBound numRoom denRoom positive estimateLayout
+        have binaryCost := selected_fallback maxN wide single (fun small =>
+          shortFallback (quoBound.trans (Nat.pow_le_pow_right (by decide) small)))
+        refine ⟨finish,_,_,outQ,outR,selectedRun.thenDo run,?_,keepResult stable prefixMemory result⟩
+        unfold selectedLoopBudget
+        omega
 
 end HermiteSVP.RiscvCandidate.ProgramDiv
