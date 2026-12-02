@@ -122,8 +122,11 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
       (by have := k.isLt; omega) nle k.isLt hjk
       quotientResult.stored (afterQ.determinants ⟨j.val+1,by omega⟩)
       (afterQ.coefficients k j (by omega)) sourceBasis targetBasis sourceCoeff targetCoeff
-      qBound (grow_bound dBound (by have := k.isLt; omega)) (grow_bound aBound (by decide))
-      (grow_bound (mul_abs_pow_bound q d 29 (35*(j.val+1)) qBound dBound) (by have := k.isLt; omega))
+      qBound dBound (grow_bound bounds.pivot (by
+        unfold reductionCoefficientBits reductionPrefixBits reductionInitialBits reductionGrowthBits
+        have := k.isLt
+        omega))
+      (grow_bound (mul_abs_pow_bound q d 27 (35*(j.val+1)) qSmall dBound) (by omega))
       sourceB targetB
       (fun col hc => grow_bound (mul_abs_pow_bound q _ 29 19 qBound (sourceB col hc)) (by decide))
       sourceC targetC

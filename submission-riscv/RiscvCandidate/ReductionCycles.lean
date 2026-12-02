@@ -41,8 +41,14 @@ theorem rowPrefixCost_basis (count : Nat) : rowPrefixCost false count = 334 * co
         MainExecution.addSubCallBudget, MainExecution.copyCallBudget]
     omega
 
+/-- Final update `ν[k][j] -= q·d_(j+1)` of one reduction column. -/
+def pivotCycleBudget (divisorBits updateBits : Nat) : Nat :=
+  21 + ProgramMul.multiplicationCallBudget 1 (divisorBits / 32 + 1) +
+    MainExecution.addSubCallBudget updateBits + MainExecution.copyCallBudget (updateBits + 1)
+
 def reductionRowBudget (column : Nat) : Nat :=
-  334 * 8 + rowPrefixCost true column + 837
+  334 * 8 + rowPrefixCost true column + 3 +
+    pivotCycleBudget (35 * (column + 1)) (35 * (column + 1) + 27)
 
 def reductionProbeBudget (rank index : Nat) : Nat :=
   MainExecution.addSubCallBudget (reductionCoefficientBits rank index) +

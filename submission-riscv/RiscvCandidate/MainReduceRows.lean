@@ -33,8 +33,8 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     (btStored : ∀ col, col < n → StoresInt state (basisSlot k col) (bt col))
     (csStored : ∀ col, col < j → StoresInt state (coefficientSlot j col) (cs col))
     (ctStored : ∀ col, col < j → StoresInt state (coefficientSlot k col) (ct col))
-    (qBound : q.natAbs ≤ 2^29) (dBound : d.natAbs ≤ 2^245)
-    (pivotBound : pivot.natAbs ≤ 2^274) (qdBound : (q*d).natAbs ≤ 2^274)
+    (qBound : q.natAbs ≤ 2^29) (dBound : d.natAbs ≤ 2^(35*(j+1)))
+    (pivotBound : pivot.natAbs ≤ 2^(35*(j+1)+27)) (qdBound : (q*d).natAbs ≤ 2^(35*(j+1)+27))
     (bsBound : ∀ col, col < n → (bs col).natAbs ≤ 2^19)
     (btBound : ∀ col, col < n → (bt col).natAbs ≤ 2^52)
     (qbsBound : ∀ col, col < n → (q*bs col).natAbs ≤ 2^52)
@@ -151,7 +151,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     apply coeffResult.memory _ (by omega) (by omega) (by omega)
     intro col hc; simp only [reduceRowWork,ite_true]; omega
   obtain ⟨finish,pivotSteps,pivotCycles,pivotRun,pivotCost,pivotResult⟩ :=
-    run_pivot coeffEnd k j (j+1) q d pivot coeffPc
+    run_pivot coeffEnd k j (j+1) q d pivot (35*(j+1)) (35*(j+1)+27) (by omega) (by omega) coeffPc
       ((coeffRegs .x19 (by simp [MainRegister]) (by decide)).trans rk)
       ((coeffRegs .x20 (by simp [MainRegister]) (by decide)).trans rj)
       ((coeffRegs .x24 (by simp [MainRegister]) (by decide)).trans rnext)
