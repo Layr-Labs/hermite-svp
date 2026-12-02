@@ -57,14 +57,14 @@ theorem run_body (state : State) (quotient remainder divisor : List Nat)
     (quotientStored : Stores state (state.getReg .x16) false quotient)
     (remainderStored : Stores state remainderAddress false remainder)
     (divisorStored : Stores state (state.getReg .x18) false divisor)
+    (remainderSmall : limbValue remainder < 2 * limbValue divisor)
     (quotientRoom : quotient.length < 256)
-    (remainderRoom : remainder.length < 256) (divisorRoom : divisor.length < 256)
     (layout : Layout state) :
     ∃ finish steps outputQ outputR,
       Runs Program.image state finish steps steps ∧
       steps ≤ 12 * quotient.length + (if remainder.length < divisor.length then 43
-        else if limbValue remainder < limbValue divisor then 43 + 10 * max remainder.length divisor.length
-        else 53 * max remainder.length divisor.length + 155) ∧
+        else if limbValue remainder < limbValue divisor then 43 + 10 * divisor.length
+        else 30 * divisor.length + 68) ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 868) ∧
       Stores finish (state.getReg .x16) false outputQ ∧
       Stores finish remainderAddress false outputR ∧
@@ -79,10 +79,8 @@ theorem run_body (state : State) (quotient remainder divisor : List Nat)
         OutsideStack state address → finish.getMem address = state.getMem address) := by
   obtain ⟨reduced, rSteps, outputR, rRun, rCost, rPC, rStored, rValue, rLength,
     rBit, rRegs, rMemory⟩ :=
-    run_remainderStage state remainder divisor pc remainderStored divisorStored
-      remainderRoom divisorRoom layout.remainderSafe layout.scratchSafe layout.divisorSafe
-      layout.remainderScratch layout.divisorScratch layout.stackSafe
-      layout.remainderStack layout.scratchStack layout.divisorStack
+    run_remainderStage state remainder divisor pc remainderStored divisorStored remainderSmall
+      layout.remainderSafe layout.divisorSafe layout.divisorRemainder
   have reducedQ : Stores reduced (reduced.getReg .x16) false quotient := by
     rw [rRegs.q]
     apply stores_of_slot_memory state reduced _ false quotient quotientStored
@@ -154,9 +152,9 @@ theorem values_step (q r d shifted : Nat) (bit : Bool)
   simp only [quotientBit, reducedRemainder, RestoringDivision.step]
   split <;> simp_all
 
-theorem body_budget (qLength rLength dLength : Nat)
-    (hq : qLength < 256) (hr : rLength < 256) (hd : dLength < 256) :
-    12 * qLength + 53 * max rLength dLength + 155 ≤ 16730 := by
+theorem body_budget (qLength dLength : Nat)
+    (hq : qLength < 256) (hd : dLength < 256) :
+    12 * qLength + 30 * dLength + 68 ≤ 16730 := by
   omega
 
 end HermiteSVP.RiscvCandidate.ProgramDivBody

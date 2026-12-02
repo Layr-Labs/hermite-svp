@@ -993,7 +993,7 @@ def code : List (BitVec 32) := [
   0x00219537, -- lui x10,537
   0x002185b7, -- lui x11,536
   0x00090613, -- addi x12,x18,0
-  0xb55ff0ef, -- jal x1,sub
+  0x0fc000ef, -- jal x1,div_sub_inplace
   0x00218537, -- lui x10,536
   0x002195b7, -- lui x11,537
   0xa39ff0ef, -- jal x1,copy
@@ -1064,6 +1064,31 @@ def code : List (BitVec 32) := [
   0xfe0296e3, -- bne x5,x0,div_seed_copy
   -- div_seed_return:
   0x00008067, -- jalr x0,x1,0
+  -- div_sub_inplace:
+  0x00058513, -- addi x10,x11,0
+  0x00863303, -- ld x6,8(x12)
+  0x00653423, -- sd x6,8(x10)
+  0x00000293, -- addi x5,x0,0
+  0x00050393, -- addi x7,x10,0
+  0x00060413, -- addi x8,x12,0
+  0x00000493, -- addi x9,x0,0
+  0x02030a63, -- beq x6,x0,div_sub_normalize
+  -- div_sub_pair:
+  0x0103b683, -- ld x13,16(x7)
+  0x01043703, -- ld x14,16(x8)
+  0x00970733, -- add x14,x14,x9
+  0x00e6b4b3, -- sltu x9,x13,x14
+  0x40e686b3, -- sub x13,x13,x14
+  0x02069693, -- slli x13,x13,32
+  0x0206d693, -- srli x13,x13,32
+  0x00d3b823, -- sd x13,16(x7)
+  0x00838393, -- addi x7,x7,8
+  0x00840413, -- addi x8,x8,8
+  0xfff30313, -- addi x6,x6,-1
+  0xfc031ae3, -- bne x6,x0,div_sub_pair
+  -- div_sub_normalize:
+  0x979ff0ef, -- jal x1,normalize
+  0xec1ff06f, -- jal x0,div_set_quotient_bit
 ]
 
 def image : Image := ⟨code, []⟩

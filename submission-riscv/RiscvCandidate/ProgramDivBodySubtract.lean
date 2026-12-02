@@ -1,155 +1,151 @@
-import RiscvCandidate.ProgramDivBodyCommon
+import RiscvCandidate.ProgramDivInplaceLoop
+import RiscvCandidate.ProgramDivInplaceModel
 
 namespace HermiteSVP.RiscvCandidate.ProgramDivBody
 
 open Riscv RiscvZkvm.Rv64 ProgramLayout ProgramMemory ProgramDiv
+open Inplace
 
 set_option maxRecDepth 20000
-set_option maxHeartbeats 800000
+set_option maxHeartbeats 1200000
 
+/-- One restoring subtraction mutates only the remainder slot. The low
+divisor-width digits determine the complete answer because it is below D. -/
 theorem run_subtractCall (state : State) (remainder divisor : List Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 884))
     (remainderStored : Stores state remainderAddress false remainder)
     (divisorStored : Stores state (state.getReg .x18) false divisor)
     (ordered : limbValue divisor ≤ limbValue remainder)
-    (remainderRoom : remainder.length < 256) (divisorRoom : divisor.length < 256)
-    (remainderSafe : SlotSafe remainderAddress) (scratchSafe : SlotSafe scratchAddress)
+    (small : limbValue remainder < 2 * limbValue divisor)
+    (remainderSafe : SlotSafe remainderAddress)
     (divisorSafe : SlotSafe (state.getReg .x18))
-    (remainderScratch : SlotsDisjoint remainderAddress scratchAddress)
-    (divisorScratch : SlotsDisjoint (state.getReg .x18) scratchAddress)
-    (stack : RegionSafe (ProgramFrame144.frameBase state) 144)
-    (remainderStack : RegionsDisjoint remainderAddress 4096
-      (ProgramFrame144.frameBase state) 144)
-    (scratchStack : RegionsDisjoint scratchAddress 4096
-      (ProgramFrame144.frameBase state) 144)
-    (divisorStack : RegionsDisjoint (state.getReg .x18) 4096
-      (ProgramFrame144.frameBase state) 144) :
+    (divisorRemainder : SlotsDisjoint (state.getReg .x18) remainderAddress) :
     ∃ finish steps output, Runs Program.image state finish steps steps ∧
-      steps ≤ 37 * remainder.length + 100 ∧
-      finish.pc = BitVec.ofNat 64 (4096 + 4 * 888) ∧
-      Stores finish scratchAddress false output ∧
-      limbValue output = limbValue remainder - limbValue divisor ∧
-      output.length ≤ remainder.length ∧ Preserved state finish ∧
-      (∀ address, OutsideSlot address scratchAddress → OutsideStack state address →
-        finish.getMem address = state.getMem address) := by
-  let ready := blockEnd .subtract state
-  have fields := subtract_fields state
-  have frame : ProgramFrame144.frameBase ready = ProgramFrame144.frameBase state :=
-    congrArg (fun value => value + signExtend12 (-144)) (preserved_block .subtract state).sp
-  have storedR : Stores ready (ready.getReg .x11) false remainder := by
-    rw [fields.2.1]
-    exact ProgramAddSubFrame.stores_mem_eq state ready _ false remainder remainderStored
-      (blockEnd_memory .subtract state)
-  have storedD : Stores ready (ready.getReg .x12) false divisor := by
-    rw [fields.2.2.1]
-    exact ProgramAddSubFrame.stores_mem_eq state ready _ false divisor divisorStored
-      (blockEnd_memory .subtract state)
-  obtain ⟨subtracted, count, subRun, subBudget, subSpec⟩ :=
-    ProgramAddSub.run_callable ready false false true remainder divisor
-      (blockEnd_pc .subtract state pc) storedR storedD
-      (by rw [fields.2.1]; exact remainderSafe)
-      (by rw [fields.2.2.1]; exact divisorSafe)
-      (by rw [fields.1]; exact scratchSafe)
-      (by rw [fields.2.1, fields.1]; exact remainderScratch)
-      (by rw [fields.2.2.1, fields.1]; exact divisorScratch)
-      remainderRoom divisorRoom
-      (by rw [frame]; exact stack)
-      (by change RegionsDisjoint _ 4096 _ 144; rw [fields.2.1, frame]; exact remainderStack)
-      (by change RegionsDisjoint _ 4096 _ 144; rw [fields.2.2.1, frame]; exact divisorStack)
-      (by change RegionsDisjoint _ 4096 _ 144; rw [fields.1, frame]; exact scratchStack)
-  obtain ⟨outSign, output, outputStored, outputValue, outputRoom⟩ := subSpec.1
-  have nonnegative : 0 ≤ signedLimbValue outSign output := by
-    rw [outputValue]
-    simp only [ProgramAddSub.signedResultValue, signedLimbValue, Bool.false_eq_true,
-      Bool.true_eq, ↓reduceIte]
-    omega
-  have sign := stored_nonnegative_sign subtracted _ outSign output outputStored nonnegative
-  subst outSign
-  have outputNat : limbValue output = limbValue remainder - limbValue divisor := by
-    simp only [ProgramAddSub.signedResultValue, signedLimbValue, Bool.false_eq_true,
-      Bool.true_eq, ↓reduceIte] at outputValue
-    omega
-  have lengthD := ProgramAddSub.ordered_length remainder divisor remainderStored.2.2.2.1
-    divisorStored.2.2.2.2.2.1 ordered
-  refine ⟨subtracted, 4 + count, output,
-    (run_block .subtract state pc).thenDo subRun, ?_, ?_, ?_, outputNat, ?_, ?_, ?_⟩
-  · rw [Nat.max_eq_left lengthD] at subBudget
-    omega
-  · rw [subSpec.2.1, fields.2.2.2, pc]
-    rfl
-  · rw [← fields.1]
-    exact outputStored
-  · apply ProgramAddSub.ordered_length remainder output remainderStored.2.2.2.1
-      outputStored.2.2.2.2.2.1
-    omega
-  · apply (preserved_block .subtract state).trans
-    intro reg member
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl | rfl | rfl | rfl | rfl
-    · exact subSpec.2.2.1
-    · exact subSpec.2.2.2.1 ⟨1, by decide⟩
-    · exact subSpec.2.2.2.1 ⟨2, by decide⟩
-    · exact subSpec.2.2.2.1 ⟨3, by decide⟩
-    · exact subSpec.2.2.2.1 ⟨4, by decide⟩
-    · exact subSpec.2.2.2.1 ⟨5, by decide⟩
-  · intro address outside outsideFrame
-    rw [subSpec.2.2.2.2 address ?_ ?_, blockEnd_memory]
-    · rw [fields.1]
-      exact outside
-    · intro i hi
-      rw [frame]
-      exact outsideFrame (8 * i) (by omega)
-
-theorem run_copyStage (state : State) (digits : List Nat)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 888))
-    (stored : Stores state scratchAddress false digits)
-    (remainderSafe : SlotSafe remainderAddress) (scratchSafe : SlotSafe scratchAddress)
-    (disjoint : SlotsDisjoint scratchAddress remainderAddress) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧
-      steps = 6 * digits.length + 12 ∧
+      steps ≤ 20 * divisor.length + 25 ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 892) ∧
-      Stores finish remainderAddress false digits ∧ finish.getReg .x21 = 1 ∧
+      Stores finish remainderAddress false output ∧
+      limbValue output = limbValue remainder - limbValue divisor ∧
+      output.length ≤ remainder.length ∧ finish.getReg .x21 = 1 ∧
       Preserved state finish ∧
       (∀ address, OutsideSlot address remainderAddress →
         finish.getMem address = state.getMem address) := by
-  let ready := blockEnd .copy state
-  have fields := copy_fields state
-  have readyStored : Stores ready (ready.getReg .x11) false digits := by
-    rw [fields.2.1]
-    exact ProgramAddSubFrame.stores_mem_eq state ready _ false digits stored
-      (blockEnd_memory .copy state)
-  have source : SlotSafe (ready.getReg .x11) := by rw [fields.2.1]; exact scratchSafe
-  have dest : SlotSafe (ready.getReg .x10) := by rw [fields.1]; exact remainderSafe
-  let copied := copyEnd ready digits.length
-  have copyRun := run_copy_stored ready false digits (blockEnd_pc .copy state pc)
-    readyStored source dest
-  have copiedStored := copyEnd_stores ready false digits readyStored source dest
-    (by rw [fields.2.1, fields.1]; exact disjoint)
-  have copiedPC : copied.pc = BitVec.ofNat 64 (4096 + 4 * 891) := by
-    rw [copyEnd_pc, fields.2.2, pc]
-    rfl
-  refine ⟨blockEnd .one copied, 3 + (8 + 6 * digits.length) + 1,
-    ((run_block .copy state pc).thenDo copyRun).thenDo (run_block .one copied copiedPC),
-    by omega, blockEnd_pc .one copied copiedPC, ?_, one_bit copied, ?_, ?_⟩
-  · rw [← fields.1]
-    exact ProgramAddSubFrame.stores_mem_eq copied (blockEnd .one copied) _ false digits
-      copiedStored (blockEnd_memory .one copied)
-  · apply ((preserved_block .copy state).trans ?_).trans (preserved_block .one copied)
+  let ready := blockEnd .subtract state
+  let head := headerEnd ready
+  let low := remainder.take divisor.length
+  let rawDigits := (subLimbs low divisor 0).1
+  have orderedLength := ProgramAddSub.ordered_length remainder divisor remainderStored.2.2.2.1
+    divisorStored.2.2.2.2.2.1 ordered
+  have divisorCap : divisor.length ≤ 256 := divisorStored.2.2.1
+  have lowLength : low.length = divisor.length := by simp [low,Nat.min_eq_left orderedLength]
+  have lowValid : ValidLimbs low := fun d m => remainderStored.2.2.2.1 d (List.mem_of_mem_take m)
+  obtain ⟨rawValid,rawLength,rawValue⟩ := low_subtraction remainder divisor
+    orderedLength remainderStored.2.2.2.1 divisorStored.2.2.2.1 ordered small
+  change ValidLimbs rawDigits at rawValid
+  change rawDigits.length = divisor.length at rawLength
+  change limbValue rawDigits = _ at rawValue
+  have args := subtract_fields state
+  have readyPC := blockEnd_pc .subtract state pc
+  have count : ready.getMem (ready.getReg .x12 + 8) = BitVec.ofNat 64 divisor.length := by
+    rw [args.2.2.1, blockEnd_memory]
+    exact divisorStored.2.1
+  have headRun := run_header ready readyPC (by rw [args.2.1]; exact remainderSafe)
+    (by rw [args.2.2.1]; exact divisorSafe)
+  have fields := header_fields ready divisor.length readyPC count divisorCap
+  have dest : head.getReg .x10 = remainderAddress := fields.2.2.1.trans args.2.1
+  have headMem (address : Word) : head.getMem address =
+      if address = remainderAddress + 8 then BitVec.ofNat 64 divisor.length else state.getMem address := by
+    rw [fields.2.2.2.2.2.2.2,args.2.1,blockEnd_memory]
+  have cross (i : Nat) (hi : i < 256) :
+      limbAddress (state.getReg .x18) i ≠ remainderAddress + 8 :=
+    wordAddress_separate divisorSafe remainderSafe divisorRemainder (16 + 8*i) 8
+      (by change 16+8*i < 4096; omega) (by decide)
+  have position : Position head remainderAddress (state.getReg .x18) 0 low divisor 0 := by
+    refine ⟨by simpa [loopIndex,lowLength] using fields.1, ?_, ?_, ?_, fields.2.2.2.2.2.1, ?_, ?_⟩
+    · rw [lowLength]; exact fields.2.1
+    · simpa [wordAddress] using fields.2.2.2.1.trans args.2.1
+    · simpa [wordAddress] using fields.2.2.2.2.1.trans args.2.2.1
+    · intro i
+      have inDivisor : i.val < divisor.length := i.isLt.trans_le lowLength.le
+      have inside : i.val < remainder.length := inDivisor.trans_le orderedLength
+      have smallIndex : i.val < 256 := inDivisor.trans_le divisorCap
+      have headerDistinct : limbAddress remainderAddress i.val ≠ remainderAddress + (8 : Word) :=
+        (ProgramNormalize.limb_ne_headers remainderSafe i.val smallIndex).2
+      rw [Nat.zero_add, headMem, if_neg headerDistinct]
+      rw [remainderStored.2.2.2.2.2.2 ⟨i.val,inside⟩]
+      simp only [low,List.getElem_take]
+    · intro i
+      rw [Nat.zero_add,headMem,if_neg (cross i.val (by have h:=i.isLt; omega))]
+      exact divisorStored.2.2.2.2.2.2 i
+  obtain ⟨worked,loopRun,loopResult⟩ := run_loop head remainderAddress (state.getReg .x18)
+    0 low divisor 0 lowLength (by simpa only [Nat.zero_add,lowLength] using divisorCap)
+    remainderSafe divisorSafe divisorRemainder.symm lowValid divisorStored.2.2.2.1
+    (by decide) position
+  have workedSlot := loopResult.resultSlot.trans dest
+  have raw : ProgramNormalize.RawStores worked remainderAddress false rawDigits := by
+    refine ⟨?_,?_,rawLength.le.trans divisorCap,rawValid,?_⟩
+    · rw [loopResult.frame _ ?_, headMem, if_neg ?_]
+      · exact remainderStored.1
+      · exact ((wordAddress_injective remainderSafe 0 8 (by decide) (by decide)).not.mpr (by decide))
+      · intro j hj
+        simpa only [Nat.zero_add] using (ProgramNormalize.limb_ne_headers remainderSafe j (by omega)).1.symm
+    · rw [loopResult.frame _ ?_,headMem,if_pos rfl,rawLength]
+      intro j hj
+      rw [Nat.zero_add]
+      exact (ProgramNormalize.limb_ne_headers remainderSafe j (by omega)).2.symm
+    · intro i
+      simpa only [Nat.zero_add] using loopResult.stored i
+  have call := normalizeCall_fields worked loopResult.pc
+  have callSlot : (normalizeCallEnd worked).getReg .x10 = remainderAddress :=
+    (call.2.2.1 _ (by decide)).trans workedSlot
+  have callRaw : ProgramNormalize.RawStores (normalizeCallEnd worked)
+      ((normalizeCallEnd worked).getReg .x10) false rawDigits := by
+    rw [callSlot]
+    refine ⟨?_,?_,raw.2.2.1,rawValid,?_⟩
+    · rw [call.2.2.2]; exact raw.1
+    · rw [call.2.2.2]; exact raw.2.1
+    · intro i; rw [call.2.2.2]; exact raw.2.2.2.2 i
+  obtain ⟨normalized,normSteps,normRun,normCost,normResult⟩ :=
+    ProgramNormalize.run_normalize (normalizeCallEnd worked) false rawDigits call.1 callRaw
+      (by rw [callSlot]; exact remainderSafe)
+  have returnPC : normalized.pc = BitVec.ofNat 64 (4096+4*971) := by
+    rw [normResult.2.2.2,call.2.1]
+    decide
+  obtain ⟨negative,output,outStored,outValue,outLength⟩ := normResult.1
+  have nonneg : 0 ≤ signedLimbValue negative output := by rw [outValue]; simp [signedLimbValue]
+  have sign := stored_nonnegative_sign normalized _ negative output outStored nonneg
+  subst negative
+  have resultValue : limbValue output = limbValue remainder - limbValue divisor := by
+    simpa [signedLimbValue,rawValue] using outValue
+  let final := jumpBitEnd normalized
+  have jump := jumpBit_fields normalized returnPC
+  have finalNorm (address : Word) : final.getMem address = normalized.getMem address := jump.2.2 address
+  have finalStable : Preserved worked final := by
     intro reg member
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl | rfl | rfl | rfl | rfl <;>
-      exact copyEnd_registers ready digits.length _ (by decide) (by decide) (by decide) (by decide)
+    rw [jump.2.1, normResult.2.1, call.2.2.1]
+    all_goals
+      intro equal
+      simp_all
+  have combined := (((run_block .subtract state pc).thenDo headRun).thenDo loopRun).thenDo
+    ((run_normalizeCall worked loopResult.pc).thenDo normRun)
+  refine ⟨blockEnd .one final, 4+8+12*low.length+(1+normSteps)+1+1, output,
+    (combined.thenDo (run_jumpBit normalized returnPC)).thenDo (run_block .one final jump.1),
+    by rw [lowLength]; rw [rawLength] at normCost; omega, blockEnd_pc .one final jump.1,
+    ?_,resultValue,by omega,one_bit final,?_,?_⟩
+  · rw [← callSlot]
+    exact ProgramAddSubFrame.stores_mem_eq normalized (blockEnd .one final) _ false output outStored
+      (fun address => (blockEnd_memory .one final address).trans (finalNorm address))
+  · have initialStable := (preserved_block .subtract state).trans fields.2.2.2.2.2.2.1
+    exact ((initialStable.trans loopResult.registers).trans finalStable).trans (preserved_block .one final)
   · intro address outside
-    rw [blockEnd_memory]
-    have unchanged : copied.getMem address = ready.getMem address := by
-      apply copyEnd_memory_frame ready digits.length address
-      · rw [fields.1]
-        simpa [wordAddress] using outside 0 (by decide)
-      · rw [fields.1]
-        exact outside 8 (by decide)
-      · intro i hi
-        rw [fields.1]
-        exact outside (16 + 8 * i) (by have bound : digits.length ≤ 256 := stored.2.2.1; omega)
-    exact unchanged.trans (blockEnd_memory .copy state address)
+    have outsideHead : address ≠ remainderAddress := by
+      simpa [wordAddress] using outside 0 (by decide)
+    have outsideCount : address ≠ remainderAddress + (8 : Word) := outside 8 (by decide)
+    have outsideDigits (j : Nat) (hj : j < low.length) :
+        address ≠ limbAddress remainderAddress (0+j) := by
+      rw [Nat.zero_add]
+      exact outside (16+8*j) (by omega)
+    rw [blockEnd_memory,finalNorm,normResult.2.2.1 address
+      (by rw [callSlot]; exact outsideHead) (by rw [callSlot]; exact outsideCount),
+      call.2.2.2,loopResult.frame address outsideDigits,headMem,if_neg outsideCount]
 
 end HermiteSVP.RiscvCandidate.ProgramDivBody

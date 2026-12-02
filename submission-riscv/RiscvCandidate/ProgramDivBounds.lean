@@ -112,9 +112,9 @@ def phaseCutoff (dividend divisor numeratorBits quotientBits : Nat) : Nat :=
   min (widthCutoff dividend divisor)
     (min (numeratorBits + 1 - 32 * (divisor - 1)) (quotientBits + 33))
 
-def expensiveBitBudget (dividend divisor divisorBits quotientBits : Nat) : Nat :=
-  193 + 12 * divisor + 12 * min (dividend + 1 - divisor) (quotientBits / 32 + 1) +
-    53 * max divisor (min (divisor + 1) (divisorBits / 32 + 1))
+def expensiveBitBudget (dividend divisor quotientBits : Nat) : Nat :=
+  106 + 12 * divisor + 12 * min (dividend + 1 - divisor) (quotientBits / 32 + 1) +
+    30 * divisor
 
 def threePhase (cheap compare expensive cut qCut remaining : Nat) : Nat :=
   cheap * (remaining-cut) + compare * (min remaining cut-qCut) +
@@ -157,16 +157,16 @@ theorem threePhase_mono {cheap compare exp₁ exp₂ cut₁ cut₂ qCut rem₁ r
   exact Nat.add_le_add (Nat.mul_le_mul_left _ cheapOrder)
     (Nat.mul_le_mul_left _ (Nat.sub_le_sub_right mid _))
 
-def phaseBudget (dividend divisor numeratorBits divisorBits quotientBits remaining : Nat) : Nat :=
+def phaseBudget (dividend divisor numeratorBits quotientBits remaining : Nat) : Nat :=
   threePhase (81+12*divisor) (81+22*divisor)
-    (expensiveBitBudget dividend divisor divisorBits quotientBits)
+    (expensiveBitBudget dividend divisor quotientBits)
     (phaseCutoff dividend divisor numeratorBits quotientBits) (quotientBits+1) remaining
 
-theorem phaseBudget_step (dividend divisor numeratorBits divisorBits quotientBits bit : Nat) :
-    phaseBudget dividend divisor numeratorBits divisorBits quotientBits (bit+1) =
-      phaseBudget dividend divisor numeratorBits divisorBits quotientBits bit +
+theorem phaseBudget_step (dividend divisor numeratorBits quotientBits bit : Nat) :
+    phaseBudget dividend divisor numeratorBits quotientBits (bit+1) =
+      phaseBudget dividend divisor numeratorBits quotientBits bit +
       (if bit < phaseCutoff dividend divisor numeratorBits quotientBits then
-        if bit < quotientBits+1 then expensiveBitBudget dividend divisor divisorBits quotientBits
+        if bit < quotientBits+1 then expensiveBitBudget dividend divisor quotientBits
         else 81+22*divisor
        else 81+12*divisor) :=
   threePhase_step _ _ _ _ _ _
@@ -231,10 +231,10 @@ theorem prefix_lt_of_num_bits {num bit right bits : Nat}
   exact Nat.pow_lt_pow_right (by decide) (by omega)
 
 
-theorem phaseBudget_mono_left {first second divisor numeratorBits divisorBits quotientBits : Nat}
+theorem phaseBudget_mono_left {first second divisor numeratorBits quotientBits : Nat}
     (ordered : first ≤ second) :
-    phaseBudget first divisor numeratorBits divisorBits quotientBits (widthCutoff first divisor) ≤
-      phaseBudget second divisor numeratorBits divisorBits quotientBits (widthCutoff second divisor) := by
+    phaseBudget first divisor numeratorBits quotientBits (widthCutoff first divisor) ≤
+      phaseBudget second divisor numeratorBits quotientBits (widthCutoff second divisor) := by
   have width_mono : widthCutoff first divisor ≤ widthCutoff second divisor := by
     unfold widthCutoff
     omega
@@ -245,8 +245,8 @@ theorem phaseBudget_mono_left {first second divisor numeratorBits divisorBits qu
       widthCutoff second divisor - phaseCutoff second divisor numeratorBits quotientBits := by
     unfold phaseCutoff
     omega
-  have expensive_mono : expensiveBitBudget first divisor divisorBits quotientBits ≤
-      expensiveBitBudget second divisor divisorBits quotientBits := by
+  have expensive_mono : expensiveBitBudget first divisor quotientBits ≤
+      expensiveBitBudget second divisor quotientBits := by
     have limbs : min (first + 1 - divisor) (quotientBits / 32 + 1) ≤
         min (second + 1 - divisor) (quotientBits / 32 + 1) :=
       min_le_min (by omega) le_rfl
@@ -280,20 +280,20 @@ def phaseSup (numeratorBits divisorBits quotientBits : Nat) : Nat :=
   (Finset.range (divisorBits / 32 + 1)).sup fun i =>
     let divisorLength := i+1
     let numeratorCap := phaseNumeratorCap numeratorBits quotientBits divisorLength
-    phaseBudget numeratorCap divisorLength numeratorBits divisorBits quotientBits
+    phaseBudget numeratorCap divisorLength numeratorBits quotientBits
       (widthCutoff numeratorCap divisorLength)
 
 theorem phaseBudget_le_sup {numerator divisor numeratorBits divisorBits quotientBits : Nat}
     (ncap : numerator ≤ phaseNumeratorCap numeratorBits quotientBits divisor)
     (dcap : divisor ≤ divisorBits / 32 + 1) (positive : 0 < divisor) :
-    phaseBudget numerator divisor numeratorBits divisorBits quotientBits (widthCutoff numerator divisor) ≤
+    phaseBudget numerator divisor numeratorBits quotientBits (widthCutoff numerator divisor) ≤
       phaseSup numeratorBits divisorBits quotientBits := by
   obtain ⟨i, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : divisor ≠ 0)
   apply (phaseBudget_mono_left ncap).trans
   unfold phaseSup
   apply Finset.le_sup (f := fun (j : Nat) =>
     phaseBudget (phaseNumeratorCap numeratorBits quotientBits (j+1)) (j+1)
-      numeratorBits divisorBits quotientBits
+      numeratorBits quotientBits
       (widthCutoff (phaseNumeratorCap numeratorBits quotientBits (j+1)) (j+1)))
   exact Finset.mem_range.mpr (by omega)
 

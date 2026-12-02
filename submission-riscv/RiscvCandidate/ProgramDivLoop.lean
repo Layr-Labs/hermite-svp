@@ -46,7 +46,7 @@ theorem run_remaining (state : State) (negative : Bool)
       (limbValue quotient) (limbValue remainder))
     (layout : LoopLayout state) :
     ∃ finish steps outputQ outputR, Runs Program.image state finish steps steps ∧
-      steps ≤ phaseBudget numerator.length divisor.length numeratorBits divisorBits quotientBits remaining ∧ LoopResult state finish negative numerator divisor outputQ outputR := by
+      steps ≤ phaseBudget numerator.length divisor.length numeratorBits quotientBits remaining ∧ LoopResult state finish negative numerator divisor outputQ outputR := by
   induction remaining generalizing state quotient remainder with
   | zero =>
     have values := invariant.finish
@@ -57,12 +57,10 @@ theorem run_remaining (state : State) (negative : Bool)
     have lengths := boundary_lengths (limbValue numerator) (limbValue divisor) (bit + 1) numeratorBits divisorBits
       quotient remainder divisor quotientStored.2.2.2.2.2.1 remainderStored.2.2.2.2.2.1
       divisorStored.2.2.2.2.2.1 rfl numeratorBound divisorBound invariant
-    have shifted := headDigits_length state remainder (limbValue divisor) divisorBits
-      remainderStored invariant.2 divisorBound
     obtain ⟨next, firstSteps, nextQ, nextR, firstRun, firstBudget, firstResult⟩ :=
       run_iteration state negative numerator quotient remainder divisor bit pc
         numeratorStored quotientStored remainderStored divisorStored counter (by omega)
-        (by omega) (by omega) (by omega) (by omega) layout
+        (by omega) (by omega) invariant.2 layout
     have numeratorFits := limbValue_lt_width numerator numeratorStored.2.2.2.1
     have divisorFits := limbValue_lt_width divisor divisorStored.2.2.2.1
     have denominatorPositive : 0 < limbValue divisor := Nat.zero_lt_of_lt invariant.2
@@ -86,18 +84,6 @@ theorem run_remaining (state : State) (negative : Bool)
       numeratorStored remainderStored counter (by omega)
     have shiftedCanonical := shiftedDigits_canonical remainder (selectedBit state).toNat
       remainderStored.2.2.2.1 (selectedBit_lt_two state) remainderStored.2.2.2.2.2.1
-    have shiftedLength : (headDigits state remainder).length ≤ divisor.length + 1 := by
-      apply LimbCapacity.length_le_of_lt_capacity _ _ shiftedCanonical
-      change limbValue (headDigits state remainder) < 2 ^ (32 * (divisor.length + 1))
-      rw [shiftedValue, Nat.mul_add, pow_add]
-      have carry : (Nat.testBit (limbValue numerator) bit).toNat < 2 := by
-        cases Nat.testBit (limbValue numerator) bit <;> decide
-      have remainderFits := invariant.2.trans divisorFits
-      omega
-    have maxLength : max (headDigits state remainder).length divisor.length ≤
-        max divisor.length (min (divisor.length+1) (divisorBits/32+1)) := by
-      apply max_le _ (Nat.le_max_left _ _)
-      exact (le_min shiftedLength shifted).trans (Nat.le_max_right _ _)
     let cutoff := phaseCutoff numerator.length divisor.length numeratorBits quotientBits
     have newPrefix := prefix_next_bit (limbValue numerator) bit
     have shiftedBelow : limbValue (headDigits state remainder) ≤ limbValue numerator / 2^bit := by
@@ -115,7 +101,7 @@ theorem run_remaining (state : State) (negative : Bool)
       apply LimbCapacity.length_le_of_lt_capacity quotient 0 quotientStored.2.2.2.2.2.1
       simp [noQuotient]
     have bitCost : firstSteps ≤ (if bit < cutoff then
-        if bit < quotientBits+1 then expensiveBitBudget numerator.length divisor.length divisorBits quotientBits
+        if bit < quotientBits+1 then expensiveBitBudget numerator.length divisor.length quotientBits
         else 81+22*divisor.length
         else 81 + 12 * divisor.length) := by
       by_cases reachesWidth : bit < cutoff
@@ -132,9 +118,6 @@ theorem run_remaining (state : State) (negative : Bool)
             (by omega : quotientBits+1 ≤ bit)
           have shiftedLess := shiftedBelow.trans_lt below
           have noQuotient := quotientEmpty below
-          have shiftedWidth := LimbCapacity.length_le_of_lt_capacity (headDigits state remainder)
-            divisor.length shiftedCanonical (shiftedLess.trans divisorFits)
-          have compareWidth := max_le shiftedWidth (le_rfl : divisor.length ≤ divisor.length)
           by_cases shorter : (headDigits state remainder).length < divisor.length <;>
             simp [shorter, shiftedLess] at firstBudget <;> omega
       · have early : cutoff ≤ bit := by omega

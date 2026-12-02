@@ -67,15 +67,15 @@ theorem run_iteration (state : State) (negative : Bool)
     (counter : state.getReg .x20 = BitVec.ofNat 64 (bit + 1))
     (inside : bit < 32 * numerator.length)
     (quotientRoom : quotient.length < 256)
-    (remainderRoom : remainder.length < 256) (divisorRoom : divisor.length < 256)
-    (shiftedRoom : (headDigits state remainder).length < 256)
+    (remainderRoom : remainder.length < 256)
+    (remainderSmall : limbValue remainder < limbValue divisor)
     (layout : LoopLayout state) :
     ∃ finish steps outputQ outputR, Runs Program.image state finish steps steps ∧
       steps ≤ 12 * remainder.length + 12 * quotient.length +
         (if (headDigits state remainder).length < divisor.length then 81
          else if limbValue (headDigits state remainder) < limbValue divisor then
-           81 + 10 * max (headDigits state remainder).length divisor.length
-         else 193 + 53 * max (headDigits state remainder).length divisor.length) ∧
+           81 + 10 * divisor.length
+         else 106 + 30 * divisor.length) ∧
       IterationResult state finish negative numerator quotient remainder divisor outputQ outputR bit := by
   have frameSafe := smallFrame_safe state layout.stackSafe
   have frameDisjoint := smallFrame_disjoint state remainderAddress layout.stackSafe layout.remainderStack
@@ -118,12 +118,16 @@ theorem run_iteration (state : State) (negative : Bool)
       ((headEnd state remainder).getReg .x18) false divisor := by
     rw [headRegs .x18 (by simp)]
     exact keep _ false divisor divisorStored layout.divisorSafe layout.divisorRemainder layout.divisorStack
+  have shiftedSmall : limbValue (headDigits state remainder) < 2 * limbValue divisor := by
+    rw [headDigits_value state numerator remainder negative bit numeratorStored remainderStored counter inside]
+    have bitBound : (Nat.testBit (limbValue numerator) bit).toNat ≤ 1 := by cases Nat.testBit (limbValue numerator) bit <;> decide
+    omega
   obtain ⟨finish, bodySteps, outputQ, outputR, bodyRun, bodyCost, finalPC, finalQ, finalR,
     finalD, qValue, rValue, qLength, rLength, bodyRegs, bodyMemory⟩ :=
     run_body (headEnd state remainder) quotient (headDigits state remainder) divisor
       (headEnd_pc state remainder pc running remainderRoom layout.remainderSafe frameSafe frameDisjoint)
       headQ (headEnd_stores state remainder remainderStored remainderRoom layout.remainderSafe
-        frameSafe frameDisjoint) headD quotientRoom shiftedRoom divisorRoom
+        frameSafe frameDisjoint) headD shiftedSmall quotientRoom
       (layout.toLayout.of_registers (headRegs .x2 (by simp)) (headRegs .x16 (by simp))
         (headRegs .x18 (by simp)))
   have memory (address : Word) (outsideQ : OutsideSlot address (state.getReg .x16))

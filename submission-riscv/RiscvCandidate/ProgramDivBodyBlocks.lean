@@ -17,12 +17,12 @@ def blockIndex : Block → Nat
   | .quotient => 892 | .back => 895
 
 def blockTarget : Block → Nat
-  | .compare => 566 | .subtract => 588 | .copy => 520 | .one => 892
+  | .compare => 566 | .subtract => 950 | .copy => 520 | .one => 892
   | .quotient => 798 | .back => 868
 
 def blockInstructions : Block → List Instr
   | .compare => [.LUI .x11 536, .ADDI .x12 .x18 0, .JAL .x1 (-1260)]
-  | .subtract => [.LUI .x10 537, .LUI .x11 536, .ADDI .x12 .x18 0, .JAL .x1 (-1196)]
+  | .subtract => [.LUI .x10 537, .LUI .x11 536, .ADDI .x12 .x18 0, .JAL .x1 252]
   | .copy => [.LUI .x10 536, .LUI .x11 537, .JAL .x1 (-1480)]
   | .one => [.ADDI .x21 .x0 1]
   | .quotient => [.ADDI .x10 .x16 0, .ADDI .x11 .x21 0, .JAL .x1 (-384)]

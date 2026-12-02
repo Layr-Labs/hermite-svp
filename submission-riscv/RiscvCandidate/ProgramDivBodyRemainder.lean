@@ -16,22 +16,14 @@ theorem run_remainderStage (state : State) (remainder divisor : List Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 879))
     (remainderStored : Stores state remainderAddress false remainder)
     (divisorStored : Stores state (state.getReg .x18) false divisor)
-    (remainderRoom : remainder.length < 256) (divisorRoom : divisor.length < 256)
-    (remainderSafe : SlotSafe remainderAddress) (scratchSafe : SlotSafe scratchAddress)
+    (remainderSmall : limbValue remainder < 2 * limbValue divisor)
+    (remainderSafe : SlotSafe remainderAddress)
     (divisorSafe : SlotSafe (state.getReg .x18))
-    (remainderScratch : SlotsDisjoint remainderAddress scratchAddress)
-    (divisorScratch : SlotsDisjoint (state.getReg .x18) scratchAddress)
-    (stack : RegionSafe (ProgramFrame144.frameBase state) 144)
-    (remainderStack : RegionsDisjoint remainderAddress 4096
-      (ProgramFrame144.frameBase state) 144)
-    (scratchStack : RegionsDisjoint scratchAddress 4096
-      (ProgramFrame144.frameBase state) 144)
-    (divisorStack : RegionsDisjoint (state.getReg .x18) 4096
-      (ProgramFrame144.frameBase state) 144) :
+    (divisorRemainder : SlotsDisjoint (state.getReg .x18) remainderAddress) :
     ∃ finish steps output, Runs Program.image state finish steps steps ∧
       steps ≤ (if remainder.length < divisor.length then 12
-        else if limbValue remainder < limbValue divisor then 10 * max remainder.length divisor.length + 12
-        else 53 * max remainder.length divisor.length + 124) ∧
+        else if limbValue remainder < limbValue divisor then 10 * divisor.length + 12
+        else 30 * divisor.length + 37) ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 892) ∧
       Stores finish remainderAddress false output ∧
       limbValue output = reducedRemainder (limbValue remainder) (limbValue divisor) ∧
@@ -43,7 +35,7 @@ theorem run_remainderStage (state : State) (remainder divisor : List Nat)
   obtain ⟨compared, compareSteps, compareRun, compareBudget, comparePC, compareBit,
     compareRegs, compareMemory⟩ :=
     run_compareStage state remainder divisor pc remainderStored divisorStored remainderSafe divisorSafe
-  have compareFull : compareSteps ≤ 10 * max remainder.length divisor.length + 12 := by
+  have compareFull : compareSteps ≤ 10 * divisor.length + 12 := by
     split at compareBudget <;> omega
   have comparedR := ProgramAddSubFrame.stores_mem_eq state compared _ false remainder
     remainderStored compareMemory
@@ -62,35 +54,25 @@ theorem run_remainderStage (state : State) (remainder divisor : List Nat)
     have comparedD : Stores compared (compared.getReg .x18) false divisor := by
       rw [compareRegs.d]
       exact ProgramAddSubFrame.stores_mem_eq state compared _ false divisor divisorStored compareMemory
-    obtain ⟨subtracted, subSteps, output, subRun, subBudget, subPC, subStored, subValue,
-      subLength, subRegs, subMemory⟩ :=
+    have separate : SlotsDisjoint (compared.getReg .x18) remainderAddress := by
+      rw [compareRegs.d]
+      exact divisorRemainder
+    obtain ⟨finish, subSteps, output, subRun, subBudget, subPC, subStored, subValue,
+      subLength, subBit, subRegs, subMemory⟩ :=
       run_subtractCall compared remainder divisor (by simpa [less] using comparePC)
-        comparedR comparedD ordered remainderRoom divisorRoom remainderSafe scratchSafe
-        (by rw [compareRegs.d]; exact divisorSafe) remainderScratch
-        (by rw [compareRegs.d]; exact divisorScratch)
-        (by rw [compareRegs.frame]; exact stack)
-        (by rw [compareRegs.frame]; exact remainderStack)
-        (by rw [compareRegs.frame]; exact scratchStack)
-        (by rw [compareRegs.d, compareRegs.frame]; exact divisorStack)
-    obtain ⟨copied, copySteps, copyRun, copyBudget, copyPC, copyStored, copyBit,
-      copyRegs, copyMemory⟩ :=
-      run_copyStage subtracted output subPC subStored remainderSafe scratchSafe remainderScratch.symm
-    refine ⟨copied, compareSteps + subSteps + copySteps, output,
-      (compareRun.thenDo subRun).thenDo copyRun, ?_, copyPC, copyStored, ?_, subLength,
-      ?_, (compareRegs.trans subRegs).trans copyRegs, ?_⟩
+        comparedR comparedD ordered remainderSmall remainderSafe
+        (by rw [compareRegs.d]; exact divisorSafe) separate
+    refine ⟨finish, compareSteps + subSteps, output, compareRun.thenDo subRun, ?_,
+      subPC, subStored, ?_, subLength, ?_, compareRegs.trans subRegs, ?_⟩
     · have notShorter : ¬remainder.length < divisor.length := by
         intro shorter
         exact less (ProgramCompare.value_lt_of_length_lt remainder divisor
           remainderStored.2.2.2.1 divisorStored.2.2.2.2.2.1 shorter)
       simp only [if_neg notShorter, if_neg less]
-      have := Nat.le_max_left remainder.length divisor.length
       omega
     · simpa [reducedRemainder, ordered] using subValue
-    · simp [copyBit, quotientBit, ordered]
-    · intro address outsideR outsideS outsideFrame
-      rw [copyMemory address outsideR, subMemory address outsideS ?_, compareMemory]
-      change Outside address (ProgramFrame144.frameBase compared) 144
-      rw [compareRegs.frame]
-      exact outsideFrame
+    · simp [subBit, quotientBit, ordered]
+    · intro address outsideR _ _
+      rw [subMemory address outsideR, compareMemory]
 
 end HermiteSVP.RiscvCandidate.ProgramDivBody
