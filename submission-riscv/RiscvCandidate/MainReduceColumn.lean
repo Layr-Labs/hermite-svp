@@ -64,7 +64,7 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     · simpa only [Nat.add_comm 1] using
         mul_abs_pow_bound 2 a 1 (reductionCoefficientBits k.val (j.val+1)) (by decide) bounds.pivot
     · exact grow_bound dBound (by unfold reductionCoefficientBits; omega)
-  obtain ⟨quotientEnd,quotientSteps,quotientRun,quotientCost,quotientResult⟩ :=
+  obtain ⟨quotientEnd,quotientSteps,quotientCycles,quotientRun,quotientCost,quotientResult⟩ :=
     run_nearestQuotient state (j.val+1) k.val a d pc rnext (by have := j.isLt; omega) (by have := k.isLt; omega)
       doubleStored (by simpa only [determinantSlot_work] using before.determinants ⟨j.val+1,by omega⟩)
       oneStored doubleBound numeratorBound bounds.quotient dBound bounds.positive sp
@@ -125,7 +125,7 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
       sourceC (fun col hc => grow_bound (targetC col hc) (by decide))
       (fun col hc => mul_abs_pow_bound q _ 29 210 qBound (sourceC col hc))
       ((qRegs .x2 (by simp [MainRegister])).trans sp)
-  refine ⟨finish,quotientSteps+rowSteps,quotientSteps+rowCycles,
+  refine ⟨finish,quotientSteps+rowSteps,quotientCycles+rowCycles,
     quotientRun.thenDo rowRun,by omega,rowResult.pc,?_,?_,?_⟩
   · exact nativeStored_of_rows quotientEnd finish s j k hjk nle reduce afterQ rowResult
   · exact qRegs.column.trans rowResult.registers.column

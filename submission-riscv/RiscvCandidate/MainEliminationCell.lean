@@ -92,7 +92,7 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     hk (product_bound k a b ha hb) (product_bound k c d hc hd)
     (reg_after effect01 .x2 (by simp [MainRegister]) _ sp)
   have effect012:=effect01.trans result2.effect
-  obtain ⟨s3,t3,run3,cost3,result3⟩:=run_divStage .divide s2 k i j
+  obtain ⟨s3,t3,c3,run3,cost3,result3⟩:=run_divStage .divide s2 k i j
     259 258 (determinantIndex k) (a*b-c*d) previous rfl (by decide) result2.pc
     (reg_after effect012 .x19 (by simp [MainRegister]) _ kreg)
     (reg_after effect012 .x20 (by simp [MainRegister]) _ ireg)
@@ -113,7 +113,7 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     (gramSlot_index i j) (temporarySlot_work 3) result3.stored
     (by omega) (by decide) (by omega)
     (reg_after effect0123 .x2 (by simp [MainRegister]) _ sp)
-  refine ⟨finish,t0+t1+t2+t3+t4,c0+c1+t2+t3+t4,
+  refine ⟨finish,t0+t1+t2+t3+t4,c0+c1+t2+c3+t4,
     (((run0.thenDo run1).thenDo run2).thenDo run3).thenDo run4,by unfold cellCycleBudget; omega,
     result4.pc,result4.stored,?_⟩
   exact effect0123.trans result4.effect

@@ -120,13 +120,13 @@ theorem run_workDivWithQuotient (state : State) (dest num den : Nat) (numerator 
     (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506)
     (positive : 0 < divisor)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ ProgramDiv.divisionCallBudgetWithQuotient numeratorBits divisorBits quotientBits ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ ProgramDiv.divisionCallBudgetWithQuotient numeratorBits divisorBits quotientBits ∧
       WorkDivisionResult state finish dest (numerator/divisor) := by
   have layout := workDivisionLayout state dest num den destination numPointer denPointer hd hn hv numApart denApart sp
-  obtain ⟨finish,steps,run,cost,result⟩ := run_div_int state numerator divisor numeratorBits divisorBits quotientBits pc
+  obtain ⟨finish,steps,cycles,run,cost,result⟩ := run_div_int state numerator divisor numeratorBits divisorBits quotientBits pc
     (by rwa [numPointer]) (by rwa [denPointer])
     (by simpa only [divisionOne_work] using oneStored) numBound denBound quotientBound numRoom denRoom positive layout
-  exact ⟨finish,steps,run,cost,⟨by simpa only [destination] using result.stored,
+  exact ⟨finish,steps,cycles,run,cost,⟨by simpa only [destination] using result.stored,
     result.pc,result.effect layout dest destination (by omega) sp⟩⟩
 
 theorem run_workDiv (state : State) (dest num den : Nat) (numerator divisor : Int)
@@ -143,7 +143,7 @@ theorem run_workDiv (state : State) (dest num den : Nat) (numerator divisor : In
     (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506)
     (positive : 0 < divisor)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ ProgramDiv.divisionCallBudget numeratorBits divisorBits ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ ProgramDiv.divisionCallBudget numeratorBits divisorBits ∧
       WorkDivisionResult state finish dest (numerator/divisor) := by
   exact run_workDivWithQuotient state dest num den numerator divisor
     numeratorBits divisorBits numeratorBits pc destination numPointer denPointer

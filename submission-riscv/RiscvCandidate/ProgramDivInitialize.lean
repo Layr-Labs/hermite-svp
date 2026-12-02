@@ -10,7 +10,7 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 400000
 
 def remainderCallEnd (state : State) : State :=
-  execInstrBr (execInstrBr state (.LUI .x10 536)) (.JAL .x1 252)
+  execInstrBr (execInstrBr state (.LUI .x10 536)) (.JAL .x1 536)
 
 theorem run_remainderCall (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 866)) :
@@ -21,7 +21,7 @@ theorem run_remainderCall (state : State)
     · exact fetch_of_code Program.image state 866 _ (by decide) pc (by rfl)
     · rfl
   have second : Runs Program.image middle (remainderCallEnd state) 1 1 := by
-    apply Runs.ordinary (instruction := .base (.JAL .x1 252))
+    apply Runs.ordinary (instruction := .base (.JAL .x1 536))
     · apply fetch_of_code Program.image middle 867 _ (by decide)
       · simp [middle, execInstrBr, MachineState.setPC, pc]
       · rfl
@@ -39,7 +39,7 @@ theorem remainderCallEnd_return (state : State)
 
 theorem remainderCallEnd_pc (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 866)) :
-    (remainderCallEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 930) := by
+    (remainderCallEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1001) := by
   simp [remainderCallEnd, execInstrBr, MachineState.setReg, MachineState.setPC, pc,
     signExtend21]
 
@@ -87,7 +87,7 @@ theorem initializeEnd_pc (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 854))
     (positive : state.getMem (state.getReg .x12 + 8) ≠ 0)
     (unsigned : state.getMem (state.getReg .x12) = 0) :
-    (initializeEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 930) := by
+    (initializeEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1001) := by
   exact remainderCallEnd_pc _ (quotientZero_pc state pc positive unsigned)
 
 theorem initializeEnd_return (state : State)

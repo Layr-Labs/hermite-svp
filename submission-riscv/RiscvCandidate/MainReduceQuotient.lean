@@ -34,7 +34,7 @@ theorem run_nearestQuotient (state : State) (index rank : Nat) (a : Int) (d : Na
     (quotientBound : (LLLState.nearestQuotient a d).natAbs ≤ 2 ^ reductionPrefixBits rank index)
     (dBound : d ≤ 2 ^ (35 * index)) (positive : 0 < d)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ reductionDivisionBudget rank index + reductionQuotientPrepBudget rank index ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionDivisionBudget rank index + reductionQuotientPrepBudget rank index ∧
       QuotientResult state finish (LLLState.nearestQuotient a d) := by
   have divisorBound : (d:Int).natAbs ≤ 2^(35*index) := by simpa using dBound
   have divisorNum : (d:Int).natAbs ≤ 2^(reductionCoefficientBits rank index+1) := by
@@ -99,18 +99,18 @@ theorem run_nearestQuotient (state : State) (index rank : Nat) (a : Int) (d : Na
     have doubleDen : (2 : Int)*(d:Int) = (d:Int)+(d:Int) := two_mul _
     rw [nearestQuotient_ediv, doubleDen, Int.natAbs_ediv] at quotientBound
     exact (Nat.le_add_right _ _).trans quotientBound
-  obtain ⟨finish,divSteps,divRun,divCost,divResult⟩ :=
+  obtain ⟨finish,divSteps,divCycles,divRun,divCost,divResult⟩ :=
     run_workDivWithQuotient divStart 272 257 258 (2*a+(d:Int)) ((d:Int)+(d:Int)) (reductionDividendBits rank index) (reductionDivisorBits index) (reductionPrefixBits rank index) divFields.1
       divFields.2.2.1 divFields.2.2.2.1 divFields.2.2.2.2
       numerator3 divisor3 one3 (by decide) (by decide) (by decide) (by decide) (by decide)
       numeratorBound doubleDivisorBound absQuotientBound (reductionDividendBits_le rankBound indexBound) (by unfold reductionDivisorBits; omega) (by exact_mod_cast Nat.add_pos_left positive d)
       ((divSetup.main .x2 (by simp [MainRegister])).trans
         ((denEffect.main .x2 (by simp [MainRegister])).trans sp))
-  change divSteps ≤ reductionDivisionBudget rank index at divCost
+  change divCycles ≤ reductionDivisionBudget rank index at divCost
   have fullRun := ((((run_quotientSetup .numerator state pc).thenDo numRun).thenDo
     (run_quotientSetup .denominator numEnd numPc)).thenDo denRun).thenDo
     ((run_quotientSetup .divide denEnd denPc).thenDo divRun)
-  refine ⟨finish,6+numSteps+8+denSteps+(4+divSteps),fullRun,by unfold reductionQuotientPrepBudget; omega,?_,?_,?_⟩
+  refine ⟨finish,6+numSteps+8+denSteps+(4+divSteps),6+numSteps+8+denSteps+(4+divCycles),fullRun,by unfold reductionQuotientPrepBudget; omega,?_,?_,?_⟩
   · simpa only [nearestQuotient_ediv, two_mul] using divResult.stored
   · rw [divResult.pc,divFields.2.1,quotientReturn]
     rfl

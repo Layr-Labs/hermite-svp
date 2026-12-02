@@ -196,7 +196,8 @@ theorem run_divisionLoop (state : State) (negative : Bool) (numerator divisor : 
     (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506) (positive : 0 < limbValue divisor)
     (layout : LoopLayout state) :
     ∃ finish steps outputQ outputR, Runs Program.image state finish steps steps ∧
-      steps ≤ divisionLoopBudget numeratorBits divisorBits quotientBits ∧ LoopResult state finish negative numerator divisor outputQ outputR := by
+      steps ≤ phaseBudget numerator.length divisor.length numeratorBits quotientBits
+          (widthCutoff numerator.length divisor.length) + 3*(quotientBits/32+1) ∧ LoopResult state finish negative numerator divisor outputQ outputR := by
   have initial := seedDigits_invariant numerator divisor numeratorStored.2.2.2.1
     divisorStored.2.2.2.2.2.1 positive
   have skipBound : seedSkip numerator divisor ≤ numerator.length := Nat.sub_le _ _
@@ -204,12 +205,6 @@ theorem run_divisionLoop (state : State) (negative : Bool) (numerator divisor : 
     run_remaining state negative numerator [] (seedDigits numerator divisor) divisor (32 * seedSkip numerator divisor) numeratorBits divisorBits quotientBits pc
       numeratorStored quotientStored remainderStored divisorStored counter (by omega)
       numeratorBound divisorBound quotientBound numRoom denRoom initial layout
-  have length := LimbCapacity.length_le_of_le_pow numerator numeratorBits
-    numeratorStored.2.2.2.2.2.1 numeratorBound
-  have jointLength := numerator_length_from_quotient numerator divisor quotientBits
-    numeratorStored.2.2.2.2.2.1 divisorStored.2.2.2.1 positive quotientBound
-  have divisorLength := LimbCapacity.length_le_of_le_pow divisor divisorBits
-    divisorStored.2.2.2.2.2.1 divisorBound
   have divisorHasLimb : 0 < divisor.length := by
     apply List.length_pos_of_ne_nil
     intro empty
@@ -219,12 +214,10 @@ theorem run_divisionLoop (state : State) (negative : Bool) (numerator divisor : 
     · rw [equal, widthCutoff]
     · omega
   rw [width] at budget
-  have sup := phaseBudget_le_sup (le_min length jointLength) divisorLength divisorHasLimb
   have outputBound : outputQ.length ≤ quotientBits/32+1 :=
     LimbCapacity.length_le_of_le_pow outputQ quotientBits result.quotientStored.2.2.2.2.2.1
       (by rw [result.quotientValue]; exact quotientBound)
   refine ⟨finish, steps, outputQ, outputR, run, ?_, result⟩
-  unfold divisionLoopBudget
   omega
 
 end HermiteSVP.RiscvCandidate.ProgramDiv

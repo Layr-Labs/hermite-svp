@@ -58,12 +58,12 @@ theorem run_current (state : State) (n k i : Nat) (d a B b den : Int) (denBits :
   have one3 : StoresInt s3 (workSlot 282) 1 :=
     effect123.frame _ (by decide) (by simp [destination]) oneStored
   have num3 : StoresInt s3 (workSlot 258) (d*a-B*b) := by simpa [destination] using result3.stored
-  obtain ⟨s4,t4,run4,budget4,pc4,result4,effect4⟩ :=
+  obtain ⟨s4,t4,c4,run4,budget4,pc4,result4,effect4⟩ :=
     run_divCall .divideCurrent s3 n k i (d*a-B*b) den (swapCurrentNumeratorBits k denBits) denBits (swapCoefficientBits k denBits k) (by simp [IsDivision]) hk hi
       result3.pc (control.after effect123.main) num3 den3 one3
       numerator denBound (by interval_cases k <;> simp [swapPreviousNumeratorBits,swapCurrentNumeratorBits,swapNumeratorBits,swapCoefficientBits,swapDetBits,gramDetBits] at denBitsCap ⊢ <;> omega) (by unfold gramDetBits at denBitsCap; omega) positive quotientBound
   have effect := effect123.trans effect4
-  refine ⟨s4,t1+t2+t3+t4,c1+c2+t3+t4,((run1.thenDo run2).thenDo run3).thenDo run4,
+  refine ⟨s4,t1+t2+t3+t4,c1+c2+t3+c4,((run1.thenDo run2).thenDo run3).thenDo run4,
     by unfold swapLaterCurrentBudget swapProductBudget; omega,pc4,control.after effect.main,result4,?_⟩
   simpa [destination] using effect
 

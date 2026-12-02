@@ -1,8 +1,8 @@
-This RISC-V submission claims **910,654,749 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
+This RISC-V submission claims **888,628,596 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
 
 The program uses exact integer LLL with Lovász parameter 77/96 and size-reduction parameter 1/2. `RiscvCandidate/LLLBridge.lean` connects the mathematical algorithm to the challenge's length, nonzero, and lattice-membership requirements. The initialization proof sums the squares of the trailing block sizes, charging at most 140 fraction-free cell updates at the width of each pivot’s bordered Gram minors. The execution proofs also cover input decoding, Gram matrix construction, fraction-free elimination, every reduction and swap, output serialization, and HALT.
 
-`RiscvCandidate/Program.lean` contains the actual 1,001-word RV64IM image (4,004 bytes), with an assembly comment beside each word. `programs.json` contains the same image and no constant data. The public certificate binds the checked execution to that exact delivered image.
+`RiscvCandidate/Program.lean` contains the actual 1,044-word RV64IM image (4,176 bytes), with an assembly comment beside each word. `programs.json` contains the same image and no constant data. The public certificate binds the checked execution to that exact delivered image.
 
 The division routine copies the highest dividend limbs directly into the remainder, up to one fewer limb than the divisor occupies. The division proof splits the remaining scan at the last bit before the prefix can reach the divisor’s limb width. Early iterations take the length-only comparison path with a zero quotient. The dividend limb allowance uses its own bit cap and the length implied by the quotient and divisor. The cutoff also uses the exact dividend-bit cap and, for size-reduction calls, the quotient magnitude cap at the current sweep position. A separate comparison-only allowance applies while the quotient bound rules out subtraction. The remaining iterations use separate remainder and quotient length bounds. The signed-division footer also prices its increment and copy by the quotient width.
 
@@ -14,10 +14,10 @@ The outer-loop proof sums the index-dependent advance costs across the run. It c
 
 | Component | Proved cycle bound |
 | --- | ---: |
-| Initialization for dimensions 2 through 8 | 5,056,306 |
-| Complete LLL loop | 905,598,285 |
+| Initialization for dimensions 2 through 8 | 5,057,086 |
+| Complete LLL loop | 883,571,352 |
 | Output and successful HALT | 158 |
-| Combined bound | 910,654,749 |
+| Combined bound | 888,628,596 |
 
 Dimension one takes seven cycles. The claimed bound covers every dimension. The score is the universal bound on the fixed executor’s modeled cycles.
 
@@ -70,3 +70,7 @@ The swap potential uses integer contraction thresholds. Each threshold is the ce
 Both restoring shifts use a leaf routine with caller-saved registers and no stack frame. Their digit loops consume nine cycles per limb.
 The cycle proof counts only the quotient limbs that can already be present at
 each bit and charges the quotient header extension when its limb count grows.
+
+When both magnitudes fit in two limbs, unsigned division uses RV64IM
+`DIVU` and `REMU` on packed words. The packed and restoring paths share the
+signed footer. The cycle certificate includes the selector on every path.

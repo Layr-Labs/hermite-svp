@@ -82,7 +82,7 @@ theorem divisionEntryEnd_pc (state : State) (divisor : List Nat)
     (frameSafe : RegionSafe (ProgramFrame144.frameBase state) 144)
     (divisorFrame : RegionsDisjoint (state.getReg .x12) 4096
       (ProgramFrame144.frameBase state) 144) :
-    (divisionEntryEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 930) := by
+    (divisionEntryEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1001) := by
   have headers := saved_divisor_headers state divisor divisorStored positive divisorSafe frameSafe divisorFrame
   exact initializeEnd_pc _ (saved_entry_pc state pc) headers.1 headers.2
 

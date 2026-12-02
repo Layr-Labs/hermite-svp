@@ -116,7 +116,7 @@ theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int
     (numBound : num.natAbs ≤ 2 ^ numeratorBits) (denBound : den.natAbs ≤ 2 ^ divisorBits)
     (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506) (positive : 0<den)
     (quotientBound : (num/den).natAbs ≤ 2^quotientBits) :
-    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps ≤ ProgramDiv.divisionCallBudgetWithQuotient numeratorBits divisorBits quotientBits + 4 ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ ProgramDiv.divisionCallBudgetWithQuotient numeratorBits divisorBits quotientBits + 4 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*returnIndex block) ∧
       StoresInt finish (workSlot (destination block k i)) (num/den) ∧
       WorkEffect state finish [destination block k i,280,281] := by
@@ -129,7 +129,7 @@ theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int
   have absBound : num.natAbs / den.natAbs ≤ 2 ^ quotientBits := by
     rw [Int.natAbs_ediv] at quotientBound
     exact (Nat.le_add_right _ _).trans quotientBound
-  obtain ⟨finish,steps,run,budget,result⟩ :=
+  obtain ⟨finish,steps,cycles,run,budget,result⟩ :=
     run_workDivWithQuotient (callEnd block state) (destination block k i) (leftIndex block k i)
       (rightIndex block) num den numeratorBits divisorBits quotientBits (by simpa only [target.1] using fields.1)
       args.1 args.2.1 (args.2.2 target.2.1)
@@ -138,7 +138,7 @@ theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int
       (prepare.frame _ (by decide) (by simp) oneStored)
       ids.1 ids.2.1 ids.2.2.1 (Ne.symm ids.2.2.2.1) (Ne.symm ids.2.2.2.2)
       numBound denBound absBound numRoom denRoom positive (control.after prepare.main).stack
-  refine ⟨finish,(instructions block).length+steps,(run_setup block state pc).thenDo run,
+  refine ⟨finish,(instructions block).length+steps,(instructions block).length+cycles,(run_setup block state pc).thenDo run,
     by have h:=target.2.2; omega,?_,result.stored,?_⟩
   · rw [result.pc,fields.2]; exact return_aligned block
   · simpa using prepare.trans result.effect

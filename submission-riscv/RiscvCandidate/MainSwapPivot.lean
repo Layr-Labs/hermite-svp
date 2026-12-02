@@ -18,7 +18,7 @@ theorem run_pivotUpdate (state : State) (k : Nat) (num den coefficient : Int) (d
     (numBound : num.natAbs ≤ 2 ^ (2*denBits)) (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0 < den)
     (coefficientBound : coefficient.natAbs ≤ 2^(denBits-1))
     (quotientBound : (num/den).natAbs ≤ 2 ^ denBits) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 360) ∧ Control finish k ∧
       StoresInt finish (workSlot (192+k)) (num/den) ∧
       StoresInt finish (workSlot 273) den ∧ StoresInt finish (workSlot 274) coefficient ∧
@@ -37,7 +37,7 @@ theorem run_pivotUpdate (state : State) (k : Nat) (num den coefficient : Int) (d
     result2.effect.frame _ (by decide) (by simp [destination]) result1.stored
   have one2 : StoresInt s2 (workSlot 282) 1 :=
     effect12.frame _ (by decide) (by simp [destination]) oneStored
-  obtain ⟨s3,t3,run3,budget3,pc3,result3,effect3⟩ :=
+  obtain ⟨s3,t3,c3,run3,budget3,pc3,result3,effect3⟩ :=
     run_pivotDivideCall s2 k num den denBits denBitsCap bound result2.pc (control.after effect12.main)
       num2 den2 one2 numBound denBound positive quotientBound
   have effect123 := effect12.trans effect3
@@ -49,7 +49,7 @@ theorem run_pivotUpdate (state : State) (k : Nat) (num den coefficient : Int) (d
     (effect3.trans result4.effect).frame _ (by decide) (by simp [destination]; omega) den2
   have coefficient4 : StoresInt s4 (workSlot 274) coefficient :=
     (effect3.trans result4.effect).frame _ (by decide) (by simp [destination]; omega) result2.stored
-  refine ⟨s4,t1+t2+t3+t4,((run1.thenDo run2).thenDo run3).thenDo run4,by unfold swapPivotCopyBudget; omega,
+  refine ⟨s4,t1+t2+t3+t4,t1+t2+c3+t4,((run1.thenDo run2).thenDo run3).thenDo run4,by unfold swapPivotCopyBudget; omega,
     result4.pc,control.after effect.main,result4.stored,den4,coefficient4,?_⟩
   simpa [destination] using effect
 

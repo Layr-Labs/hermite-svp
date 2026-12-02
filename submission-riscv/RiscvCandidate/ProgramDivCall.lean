@@ -28,7 +28,7 @@ structure CallResult (start finish : State) (negative : Bool)
     OutsideCallStack start address → finish.getMem address = start.getMem address
 
 def divisionCallBudgetWithQuotient (numeratorBits divisorBits quotientBits : Nat) : Nat :=
-  divisionLoopBudget numeratorBits divisorBits quotientBits + 43 * (quotientBits / 32 + 1) + 194 + 6 * (divisorBits / 32 + 1)
+  selectedLoopBudget numeratorBits divisorBits quotientBits + 43 * (quotientBits / 32 + 1) + 194 + 6 * (divisorBits / 32 + 1)
 
 def divisionCallBudget (numeratorBits divisorBits : Nat) : Nat :=
   divisionCallBudgetWithQuotient numeratorBits divisorBits numeratorBits
@@ -43,9 +43,9 @@ theorem run_callable (state : State) (negative : Bool) (numerator divisor : List
     (quotientBound : limbValue numerator / limbValue divisor ≤ 2 ^ quotientBits)
     (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506) (positive : 0 < limbValue divisor)
     (layout : CallLayout state) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧
-      steps ≤ divisionCallBudgetWithQuotient numeratorBits divisorBits quotientBits ∧ CallResult state finish negative numerator divisor := by
-  obtain ⟨ready, prefixSteps, quotient, remainder, prefixRun, prefixCost, result⟩ :=
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
+      cycles ≤ divisionCallBudgetWithQuotient numeratorBits divisorBits quotientBits ∧ CallResult state finish negative numerator divisor := by
+  obtain ⟨ready, prefixSteps, prefixCycles, quotient, remainder, prefixRun, prefixCost, result⟩ :=
     run_prefix state negative numerator divisor numeratorBits divisorBits quotientBits pc numeratorStored divisorStored oneStored
       numeratorBound divisorBound quotientBound numRoom denRoom positive layout
   have frame := nestedFrame_of_sp state ready result.sp
@@ -108,7 +108,7 @@ theorem run_callable (state : State) (negative : Bool) (numerator divisor : List
       exact Nat.div_add_mod _ _
     · rw [result.remainderValue]
       exact Nat.mod_lt _ positive
-  refine ⟨ProgramFrame144.returnEnd beforeReturn, prefixSteps + footerSteps + 19,
+  refine ⟨ProgramFrame144.returnEnd beforeReturn, prefixSteps + footerSteps + 19,prefixCycles+footerSteps+19,
     (prefixRun.thenDo footerRun).thenDo returnRun, by unfold divisionCallBudgetWithQuotient; omega, ?_⟩
   refine ⟨⟨outSign, digits, ?_, exactDivision⟩, ?_, ?_, ?_,
     ProgramFrame144.intact_return_pc state beforeReturn intact,

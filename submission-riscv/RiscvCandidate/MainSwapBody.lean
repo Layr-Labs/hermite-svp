@@ -28,7 +28,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧ MainSwapRows.Control finish n k n ∧
       MainSwapRows.MainExceptColumn state finish ∧ OutputStored state finish n k values := by
   have bound : k<8 := by omega
-  obtain ⟨middle,frontSteps,frontRun,frontBudget,front⟩ :=
+  obtain ⟨middle,frontSteps,frontCycles,frontRun,frontBudget,front⟩ :=
     run_front state n k values denBits denBitsCap positiveIndex hk hn pc control dimension input numStored oneStored
       numeratorBound denWidth pivotPositive pivotCoefficientBound pivotQuotientBound
   obtain ⟨finish,steps,cycles,run,budget,finishPc,finishControl,main,stable,later,memory⟩ :=
@@ -41,7 +41,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
       (fun r hr lower => coefficientBound r hr lower k lower)
       (fun r hr lower => coefficientBound r hr lower (k-1) (by omega))
       (fun r hr lower => laterQuotientBounds r lower hr)
-  refine ⟨finish,frontSteps+steps,frontSteps+cycles,frontRun.thenDo run,?_,finishPc,
+  refine ⟨finish,frontSteps+steps,frontCycles+cycles,frontRun.thenDo run,?_,finishPc,
     finishControl,front.main.trans main,⟨?_,?_,?_,?_,?_,?_⟩⟩
   · omega
   · exact front.pivot.frame (memory _ (by omega)

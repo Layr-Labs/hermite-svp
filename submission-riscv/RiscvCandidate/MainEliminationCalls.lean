@@ -172,20 +172,20 @@ theorem run_divStage (stage : Stage) (state : State)
     (leftBound : left.natAbs≤2^cellNumeratorBits k) (rightBound : right.natAbs≤2^cellDivisorBits k)
     (oneStored : StoresInt state (workSlot 282) 1) (positive : 0<right)
     (sp : state.getReg .x2=BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤divStageBudget k ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles≤divStageBudget k ∧
       StageCallResult stage state finish dest (left/right) [dest,280,281] := by
   have args:=setupEnd_arguments stage state k i j kreg ireg jreg
   have prep:=setupEnd_effect stage state notPivot
   have preSp : (setupEnd stage state).getReg .x2=BitVec.ofNat 64 Program.stackTop :=
     (prep.main .x2 (Or.inl rfl)).trans sp
-  obtain ⟨finish,steps,run,cost,result⟩:=run_workDiv (setupEnd stage state) dest lhs rhs left right (cellNumeratorBits k) (cellDivisorBits k)
+  obtain ⟨finish,steps,cycles,run,cost,result⟩:=run_workDiv (setupEnd stage state) dest lhs rhs left right (cellNumeratorBits k) (cellDivisorBits k)
     (by simpa only [kind,ProgramAddSub.entryIndex,ite_true] using setupEnd_pc stage state pc)
     (args.1.trans destEq) (args.2.1.trans leftEq) (args.2.2.1.trans rightEq)
     (setupEnd_stored stage state _ _ leftStored) (setupEnd_stored stage state _ _ rightStored)
     (setupEnd_stored stage state _ _ oneStored) hd hl hr (Ne.symm leftApart) (Ne.symm rightApart) leftBound rightBound
       (by unfold cellNumeratorBits cellProductBits cellOperandBits; omega)
       (by unfold cellDivisorBits; omega) positive preSp
-  refine ⟨finish,(setupInstructions stage).length+steps,(run_setup stage state pc).thenDo run,?_,
+  refine ⟨finish,(setupInstructions stage).length+steps,(setupInstructions stage).length+cycles,(run_setup stage state pc).thenDo run,?_,
     ⟨result.stored,result.pc.trans (setupEnd_return_mask stage state pc),?_⟩⟩
   · have size : (setupInstructions stage).length≤13 := by cases stage <;> decide
     unfold divStageBudget

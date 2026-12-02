@@ -41,10 +41,10 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
     (pivotPositive : 0<values.determinant k)
     (coefficientBound : (values.coefficient k (k-1)).natAbs ≤ 2 ^ (denBits-1))
     (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ denBits) :
-    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + 73328 ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + 73328 ∧
       FrontResult state finish n k values := by
   have bound : k<8 := by omega
-  obtain ⟨s1,t1,run1,budget1,pc1,control1,pivot1,den1,B1,effect1⟩ :=
+  obtain ⟨s1,t1,c1,run1,budget1,pc1,control1,pivot1,den1,B1,effect1⟩ :=
     MainLovasz.run_pivotUpdate state k (numerator values k) (values.determinant k)
       (values.coefficient k (k-1)) denBits denBitsCap bound control pc numStored (input.determinant _ (by omega))
       (input.coefficient k hk (k-1) (by omega)) oneStored numeratorBound
@@ -110,7 +110,7 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
         (basisClean_large n k _ hn bound (by omega) (by omega)))
       exact second.frame (memory3 _ (by omega) (prefixClean_later k r c bound (by omega) later hc))
     exact ⟨transport (k-1) (by omega) (by omega),transport k bound (by omega)⟩
-  refine ⟨s3,t1+t2+t3,(run1.thenDo run2).thenDo run3,?_,
+  refine ⟨s3,t1+t2+t3,c1+t2+t3,(run1.thenDo run2).thenDo run3,?_,
     ⟨pc3,control3,(MainSwapRows.MainPreserved.exceptColumn effect1.main).trans (main2.trans main3),
       pivot1.frame (rowsFrame _ (by omega) (by omega) (by omega)),
       basis3,?_,stable,later3,?_⟩⟩
