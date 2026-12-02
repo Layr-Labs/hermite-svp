@@ -45,14 +45,14 @@ theorem wa_offset (X : BitVec 64) (p : Nat) : wordAddress X p = X + BitVec.ofNat
 
 def hbInstructions : List Instr :=
   [.ADDI .x6 .x12 0, .ADDI .x7 .x14 0, .SUB .x13 .x14 .x12, .ADDI .x14 .x11 0, .LUI .x9 537,
-   .ADDI .x9 .x9 16, .ADD .x11 .x9 .x13, .JAL .x5 (BitVec.ofInt 21 (-1360))]
+   .ADDI .x9 .x9 16, .ADD .x11 .x9 .x13, .JAL .x5 2020]
 def hbEnd (state : State) : State := hbInstructions.foldl execInstrBr state
 
 theorem hbEnd_fields (state : State) (den a D : Nat) (haD : a ≤ D) (hD : D ≤ 256)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1832))
     (r12 : state.getReg .x12 = wordAddress (workSlot den) (16 + 8 * a))
     (r14 : state.getReg .x14 = wordAddress (workSlot den) (16 + 8 * D)) :
-    (hbEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1499) ∧
+    (hbEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 2344) ∧
     (hbEnd state).getReg .x5 = BitVec.ofNat 64 (4096 + 4 * 1840) ∧
     (hbEnd state).getReg .x6 = state.getReg .x12 ∧
     (hbEnd state).getReg .x7 = state.getReg .x14 ∧
@@ -92,7 +92,7 @@ theorem run_hb (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1832
 def qAddr' (dest x : Nat) : BitVec 64 := wordAddress (workSlot dest) (16 + 8 * x)
 
 def hsInstructions : List Instr :=
-  [.LUI .x6 536, .SUB .x13 .x14 .x6, .ADD .x13 .x13 .x10, .SD .x6 .x13 0, .ADDI .x12 .x11 0,
+  [.LUI .x6 536, .SD .x6 .x1 0, .ADDI .x1 .x14 0, .ADDI .x12 .x11 0,
    .LUI .x9 537, .LD .x11 .x9 16, .ADDI .x9 .x9 24, .ADDI .x14 .x10 16, .ADDI .x4 .x0 0]
 def hsEnd (state : State) : State := hsInstructions.foldl execInstrBr state
 
@@ -104,38 +104,33 @@ theorem hsEnd_fields (state : State) (dest Q E : Nat) (hQ : Q ≤ 256)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1841))
     (r10 : state.getReg .x10 = workSlot dest)
     (r11 : state.getReg .x11 = dAddr E)
-    (r14 : state.getReg .x14 = wordAddress (workSlot 280) (16 + 8 * Q)) :
-    (hsEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1851) ∧
+    (r14 : state.getReg .x14 = qAddr dest Q) :
+    (hsEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1850) ∧
     (hsEnd state).getReg .x4 = BitVec.ofNat 64 0 ∧
     (hsEnd state).getReg .x9 = dAddr 1 ∧
     (hsEnd state).getReg .x11 = state.getMem (dAddr 0) ∧
     (hsEnd state).getReg .x12 = dAddr E ∧
     (hsEnd state).getReg .x14 = qAddr dest 0 ∧
+    (hsEnd state).getReg .x1 = qAddr dest Q ∧
     (∀ address, (hsEnd state).getMem address =
-      if address = workSlot 280 then qAddr dest Q else state.getMem address) ∧
-    (∀ reg, reg ≠ .x4 → reg ≠ .x6 → reg ≠ .x9 → reg ≠ .x11 → reg ≠ .x12 → reg ≠ .x13 → reg ≠ .x14 →
+      if address = workSlot 280 then state.getReg .x1 else state.getMem address) ∧
+    (∀ reg, reg ≠ .x1 → reg ≠ .x4 → reg ≠ .x6 → reg ≠ .x9 → reg ≠ .x11 → reg ≠ .x12 → reg ≠ .x14 →
       (hsEnd state).getReg reg = state.getReg reg) := by
-  have qe : state.getReg .x14 - 0x218000#64 + state.getReg .x10 = qAddr dest Q := by
-    rw [r14, r10, ← slot280]; unfold qAddr wordAddress
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_ofNat]
-    have := (workSlot 280).isLt; have := (workSlot dest).isLt
-    omega
   simp only [hsEnd, hsInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
     reg_set, mem_pc, MachineState.getMem_setReg, reg_setMem, pc_setMem, mem_set,
-    reduceCtorEq, ↓reduceIte, pc, ext0, ext16, ext24, lui536, lui537, BitVec.add_zero, reg_zero, qe]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun address => ?_, ?_⟩
+    reduceCtorEq, ↓reduceIte, pc, ext0, ext16, ext24, lui536, lui537, BitVec.add_zero, reg_zero, r14, slot280]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun address => ?_, ?_⟩
   all_goals try (first | rfl | trivial)
   all_goals try (simp only [dAddr, wordAddress, slot281]; bv_omega)
   all_goals try (rw [if_neg (show (0x219000#64 + 16#64) ≠ 0x218000#64 by decide)]; rfl)
   all_goals try (rw [if_neg (show (0x219000#64 + 16#64) ≠ 0x218000#64 by decide)]; congr 1)
   all_goals try (rw [r11]; done)
   all_goals try (rw [r10]; rfl)
-  all_goals try (intro reg h4 h6 h9 h11 h12 h13 h14; cases reg <;> simp_all [reg_zero]; done)
+  all_goals try (intro reg h1 h4 h6 h9 h11 h12 h14; cases reg <;> simp_all [reg_zero]; done)
 
 theorem run_hs (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1841)) :
-    Runs Program.image state (hsEnd state) 10 10 := by
-  apply run_path hsInstructions [1841,1842,1843,1844,1845,1846,1847,1848,1849,1850] state rfl
+    Runs Program.image state (hsEnd state) 9 9 := by
+  apply run_path hsInstructions [1841,1842,1843,1844,1845,1846,1847,1848,1849] state rfl
   · intro i; fin_cases i <;> rfl
   · intro i; fin_cases i <;>
       simp [hsInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
@@ -205,8 +200,8 @@ def cheadInstructions : List Instr :=
   [.ADDI .x15 .x0 0, .ADDI .x5 .x14 (BitVec.ofInt 12 (-8)), .LUI .x8 537, .ADDI .x8 .x8 24]
 def cheadEnd (state : State) : State := cheadInstructions.foldl execInstrBr state
 
-theorem cheadEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1851)) :
-    (cheadEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1855) ∧
+theorem cheadEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1850)) :
+    (cheadEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1854) ∧
     (cheadEnd state).getReg .x15 = BitVec.ofNat 64 0 ∧
     (cheadEnd state).getReg .x5 = state.getReg .x14 + -8#64 ∧
     (cheadEnd state).getReg .x8 = dAddr 1 ∧
@@ -220,9 +215,9 @@ theorem cheadEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 +
   all_goals try (simp only [dAddr, wordAddress, slot281]; bv_omega)
   all_goals try (intro reg h5 h8 h15; cases reg <;> simp_all [reg_zero]; done)
 
-theorem run_chead (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1851)) :
+theorem run_chead (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1850)) :
     Runs Program.image state (cheadEnd state) 4 4 := by
-  apply run_path cheadInstructions [1851,1852,1853,1854] state rfl
+  apply run_path cheadInstructions [1850,1851,1852,1853] state rfl
   · intro i; fin_cases i <;> rfl
   · intro i; fin_cases i <;>
       simp [cheadInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
@@ -238,8 +233,8 @@ def cinEnd (state : State) : State := cinInstructions.foldl execInstrBr state
 def cinProd (state : State) : BitVec 64 :=
   state.getMem (state.getReg .x5) * state.getMem (state.getReg .x8)
 
-theorem cinEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1856)) :
-    (cinEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1864) ∧
+theorem cinEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1855)) :
+    (cinEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1863) ∧
     (cinEnd state).getReg .x4 = state.getReg .x4 + cinProd state ∧
     (cinEnd state).getReg .x15 = state.getReg .x15 +
       (if BitVec.ult (state.getReg .x4 + cinProd state) (cinProd state) then (1 : BitVec 64) else 0) ∧
@@ -257,10 +252,10 @@ theorem cinEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4
 
 theorem run_cin1 (state : State) (dest i j : Nat) (hd : dest < 288) (hi : 16 + 8 * i + 8 ≤ 4096)
     (hj : 16 + 8 * j + 8 ≤ 4096)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1856))
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1855))
     (r5 : state.getReg .x5 = qAddr dest i) (r8 : state.getReg .x8 = dAddr j) :
     Runs Program.image state (cinEnd state) 8 11 := by
-  have h := run_pathPriced cinInstructions [1856,1857,1858,1859,1860,1861,1862,1863] state rfl
+  have h := run_pathPriced cinInstructions [1855,1856,1857,1858,1859,1860,1861,1862] state rfl
     (by intro i; fin_cases i <;> rfl)
     (by intro i; fin_cases i <;>
       simp [cinInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega)
@@ -298,7 +293,7 @@ open ExactDivMath in
 theorem run_cin (Df qd : ℕ → ℕ) (dest c m carry : ℕ) (hd : dest < 280) (hc : 16 + 8 * c + 8 ≤ 4096)
     (hm : m ≤ c) (hm2 : m < 256) (hD : ∀ j, Df j < B) (hq : ∀ j, qd j < B) (hcarry : carry < 2 ^ 72) :
     ∀ (count i : ℕ) (state : State), i + count = m → 0 < count →
-      state.pc = BitVec.ofNat 64 (4096 + 4 * 1856) →
+      state.pc = BitVec.ofNat 64 (4096 + 4 * 1855) →
       state.getReg .x5 = qAddr dest (c - 1 - i) → state.getReg .x8 = dAddr (i + 1) →
       state.getReg .x9 = dAddr (m + 1) →
       state.getReg .x4 = BitVec.ofNat 64 (carry + colTerms Df qd c i) →
@@ -306,7 +301,7 @@ theorem run_cin (Df qd : ℕ → ℕ) (dest c m carry : ℕ) (hd : dest < 280) (
       (∀ x < c, state.getMem (qAddr dest x) = BitVec.ofNat 64 (qd x)) →
       (∀ x, x ≤ m → state.getMem (dAddr x) = BitVec.ofNat 64 (Df x)) →
       ∃ finish steps, Runs Program.image state finish steps (12 * count) ∧
-        finish.pc = BitVec.ofNat 64 (4096 + 4 * 1865) ∧
+        finish.pc = BitVec.ofNat 64 (4096 + 4 * 1864) ∧
         finish.getReg .x4 = BitVec.ofNat 64 (carry + colTerms Df qd c m) ∧
         finish.getReg .x15 = BitVec.ofNat 64 ((carry + colTerms Df qd c m) / 2 ^ 64) ∧
         (∀ address, finish.getMem address = state.getMem address) ∧
@@ -346,7 +341,7 @@ theorem run_cin (Df qd : ℕ → ℕ) (dest c m carry : ℕ) (hd : dest < 280) (
     by_cases last : count = 0
     · subst last
       have same : s1.getReg .x8 = s1.getReg .x9 := by rw [x8, x9, show i + 2 = m + 1 by omega]
-      have run2 := run_bne_fall s1 1864 .x8 .x9 _ pc1 (by decide) rfl same
+      have run2 := run_bne_fall s1 1863 .x8 .x9 _ pc1 (by decide) rfl same
       refine ⟨_, _, run1.thenDo run2, rfl, ?_, ?_, ?_, ?_⟩
       · rw [reg_pc, x4, show i + 1 = m by omega]
       · rw [reg_pc, x15, show i + 1 = m by omega]
@@ -355,9 +350,9 @@ theorem run_cin (Df qd : ℕ → ℕ) (dest c m carry : ℕ) (hd : dest < 280) (
         rw [reg_pc, regs1 reg h4 h5 h6 h8 h13 h15]
     · have different : s1.getReg .x8 ≠ s1.getReg .x9 := by
         rw [x8, x9]; exact dAddr_ne _ _ (by omega) (by omega) (by omega)
-      have run2 := run_bne_taken s1 1864 .x8 .x9 _ pc1 (by decide) rfl different
+      have run2 := run_bne_taken s1 1863 .x8 .x9 _ pc1 (by decide) rfl different
       let s2 := s1.setPC (s1.pc + signExtend13 (BitVec.ofInt 13 (-32)))
-      have pc2 : s2.pc = BitVec.ofNat 64 (4096 + 4 * 1856) := by
+      have pc2 : s2.pc = BitVec.ofNat 64 (4096 + 4 * 1855) := by
         show (cinEnd state).pc + signExtend13 (BitVec.ofInt 13 (-32)) = _
         rw [pc1]; decide
       have x5 : s1.getReg .x5 = qAddr dest (c - 1 - (i + 1)) := by
@@ -379,13 +374,13 @@ theorem run_cin (Df qd : ℕ → ℕ) (dest c m carry : ℕ) (hd : dest < 280) (
 open ExactDivMath in
 theorem run_cpre (Df qd : ℕ → ℕ) (dest c m carry : ℕ) (hd : dest < 280) (hc : 16 + 8 * c + 8 ≤ 4096)
     (hm : m ≤ c) (hm2 : m < 256) (hD : ∀ j, Df j < B) (hq : ∀ j, qd j < B) (hcarry : carry < 2 ^ 64)
-    (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1851))
+    (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1850))
     (r14 : state.getReg .x14 = qAddr dest c) (r9 : state.getReg .x9 = dAddr (m + 1))
     (r4 : state.getReg .x4 = BitVec.ofNat 64 carry)
     (memQ : ∀ x < c, state.getMem (qAddr dest x) = BitVec.ofNat 64 (qd x))
     (memD : ∀ x, x ≤ m → state.getMem (dAddr x) = BitVec.ofNat 64 (Df x)) :
     ∃ finish steps, Runs Program.image state finish steps (5 + 12 * m) ∧
-      finish.pc = BitVec.ofNat 64 (4096 + 4 * 1865) ∧
+      finish.pc = BitVec.ofNat 64 (4096 + 4 * 1864) ∧
       finish.getReg .x4 = BitVec.ofNat 64 (carry + colTerms Df qd c m) ∧
       finish.getReg .x15 = BitVec.ofNat 64 ((carry + colTerms Df qd c m) / 2 ^ 64) ∧
       (∀ address, finish.getMem address = state.getMem address) ∧
@@ -402,7 +397,7 @@ theorem run_cpre (Df qd : ℕ → ℕ) (dest c m carry : ℕ) (hd : dest < 280) 
   by_cases m0 : m = 0
   · subst m0
     have same : s0.getReg .x8 = s0.getReg .x9 := by rw [f0.2.2.2.1, x9]
-    have run1 := run_beq_taken s0 1855 .x8 .x9 _ f0.1 (by decide) rfl same
+    have run1 := run_beq_taken s0 1854 .x8 .x9 _ f0.1 (by decide) rfl same
     refine ⟨_, _, run0.thenDo run1, ?_, ?_, ?_, ?_, ?_⟩
     · show s0.pc + signExtend13 40 = _
       rw [f0.1]; decide
@@ -414,8 +409,8 @@ theorem run_cpre (Df qd : ℕ → ℕ) (dest c m carry : ℕ) (hd : dest < 280) 
       rw [reg_pc, regs0 reg h5 h8 h15]
   · have different : s0.getReg .x8 ≠ s0.getReg .x9 := by
       rw [f0.2.2.2.1, x9]; exact dAddr_ne _ _ (by omega) (by omega) (by omega)
-    have run1 := run_beq_fall s0 1855 .x8 .x9 _ f0.1 (by decide) rfl different
-    let s1 := s0.setPC (BitVec.ofNat 64 (4096 + 4 * (1855 + 1)))
+    have run1 := run_beq_fall s0 1854 .x8 .x9 _ f0.1 (by decide) rfl different
+    let s1 := s0.setPC (BitVec.ofNat 64 (4096 + 4 * (1854 + 1)))
     obtain ⟨finish, steps, run2, p2, y4, y15, mem2, regs2⟩ :=
       run_cin Df qd dest c m carry hd hc hm hm2 hD hq (by omega) m 0 s1 (by omega) (by omega) rfl
         (by
@@ -437,61 +432,47 @@ theorem run_cpre (Df qd : ℕ → ℕ) (dest c m carry : ℕ) (hd : dest < 280) 
 /-! ### Column tail: quotient digit, carry, and loop control -/
 
 def ctailInstructions : List Instr :=
-  [.SUB .x13 .x14 .x10, .LUI .x6 536, .ADD .x13 .x13 .x6, .LD .x13 .x13 0, .SUB .x13 .x13 .x4,
+  [.LD .x13 .x14 0, .SUB .x13 .x13 .x4,
    .MUL .x13 .x13 .x7, .AND .x13 .x13 .x3, .SD .x14 .x13 0, .MUL .x13 .x13 .x11, .ADD .x4 .x4 .x13,
    .SLTU .x13 .x4 .x13, .ADD .x15 .x15 .x13, .SRLI .x4 .x4 32, .SLLI .x15 .x15 32, .ADD .x4 .x4 .x15,
    .ADDI .x14 .x14 8]
 def ctailEnd (state : State) : State := ctailInstructions.foldl execInstrBr state
 
-def tailR (state : State) : BitVec 64 := state.getReg .x14 - state.getReg .x10 + 0x218000#64
 def tailQ (state : State) : BitVec 64 :=
-  ((state.getMem (tailR state) - state.getReg .x4) * state.getReg .x7) &&& state.getReg .x3
+  ((state.getMem (state.getReg .x14) - state.getReg .x4) * state.getReg .x7) &&& state.getReg .x3
 def tailP (state : State) : BitVec 64 := tailQ state * state.getReg .x11
 
-theorem ctailEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1865)) :
-    (ctailEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1881) ∧
+theorem ctailEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1864)) :
+    (ctailEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1877) ∧
     (ctailEnd state).getReg .x4 = (state.getReg .x4 + tailP state) >>> (32 : BitVec 6).toNat +
       (state.getReg .x15 + (if BitVec.ult (state.getReg .x4 + tailP state) (tailP state) then
         (1 : BitVec 64) else 0)) <<< (32 : BitVec 6).toNat ∧
     (ctailEnd state).getReg .x14 = state.getReg .x14 + 8#64 ∧
     (∀ address, (ctailEnd state).getMem address =
       if address = state.getReg .x14 then tailQ state else state.getMem address) ∧
-    (∀ reg, reg ≠ .x4 → reg ≠ .x6 → reg ≠ .x13 → reg ≠ .x14 → reg ≠ .x15 →
+    (∀ reg, reg ≠ .x4 → reg ≠ .x13 → reg ≠ .x14 → reg ≠ .x15 →
       (ctailEnd state).getReg reg = state.getReg reg) := by
   simp only [ctailEnd, ctailInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
     reg_set, mem_pc, MachineState.getMem_setReg, reg_setMem, pc_setMem, mem_set, reduceCtorEq,
-    ↓reduceIte, pc, ext0, ext8, lui536, BitVec.add_zero, reg_zero, tailP, tailQ, tailR]
+    ↓reduceIte, pc, ext0, ext8, BitVec.add_zero, reg_zero, tailP, tailQ]
   refine ⟨?_, ?_, ?_, fun _ => ?_, ?_⟩
   all_goals try (first | rfl | trivial | bv_omega)
-  all_goals try (intro reg h4 h6 h13 h14 h15; cases reg <;> simp_all [reg_zero]; done)
-
-theorem tailR_eq (dest c : Nat) : qAddr dest c - workSlot dest + 0x218000#64 = rAddr c := by
-  unfold qAddr rAddr wordAddress
-  rw [slot280]
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_ofNat]
-  have := (workSlot dest).isLt
-  omega
+  all_goals try (intro reg h4 h13 h14 h15; cases reg <;> simp_all [reg_zero]; done)
 
 theorem run_ctail (state : State) (dest c : Nat) (hd : dest < 288) (hc : 16 + 8 * c + 8 ≤ 4096)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1865))
-    (r10 : state.getReg .x10 = workSlot dest) (r14 : state.getReg .x14 = qAddr dest c) :
-    Runs Program.image state (ctailEnd state) 16 22 := by
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1864))
+    (r14 : state.getReg .x14 = qAddr dest c) :
+    Runs Program.image state (ctailEnd state) 13 19 := by
   have h := run_pathPriced ctailInstructions
-    [1865,1866,1867,1868,1869,1870,1871,1872,1873,1874,1875,1876,1877,1878,1879,1880] state rfl
+    [1864,1865,1866,1867,1868,1869,1870,1871,1872,1873,1874,1875,1876] state rfl
     (by intro i; fin_cases i <;> rfl)
     (by intro i; fin_cases i <;>
       simp [ctailInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega)
     (by intro i; fin_cases i <;> decide)
     (by
       intro k; fin_cases k
-      · rfl
-      · rfl
-      · rfl
-      · refine load_valid _ _ _ _ 280 (16 + 8 * c) (by decide) (by omega) hc ?_
-        simp only [ctailInstructions, List.take, List.foldl_cons, List.foldl_nil, execInstrBr, reg_pc,
-          reg_set, reduceCtorEq, ↓reduceIte, ext0', BitVec.add_zero, r10, r14, lui536]
-        rw [ext0, BitVec.add_zero]; exact tailR_eq dest c
+      · refine load_valid _ _ _ _ dest (16 + 8 * c) hd (by omega) hc ?_
+        simp [ctailInstructions, r14, ext0', qAddr]
       · rfl
       · rfl
       · rfl
@@ -500,38 +481,9 @@ theorem run_ctail (state : State) (dest c : Nat) (hd : dest < 288) (hc : 16 + 8 
       all_goals rfl)
   exact h
 
-def hnInstructions : List Instr := [.LUI .x6 536, .LD .x6 .x6 0]
-def hnEnd (state : State) : State := hnInstructions.foldl execInstrBr state
-
-theorem hnEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1883)) :
-    (hnEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1885) ∧
-    (hnEnd state).getReg .x6 = state.getMem (workSlot 280) ∧
-    (∀ address, (hnEnd state).getMem address = state.getMem address) ∧
-    (∀ reg, reg ≠ .x6 → (hnEnd state).getReg reg = state.getReg reg) := by
-  simp only [hnEnd, hnInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
-    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, ext0, lui536,
-    BitVec.add_zero, reg_zero, slot280]
-  refine ⟨?_, ?_, fun _ => ?_, ?_⟩
-  all_goals try (first | rfl | trivial | bv_omega)
-  all_goals try (intro reg h6; cases reg <;> simp_all [reg_zero]; done)
-
-theorem run_hn (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1883)) :
-    Runs Program.image state (hnEnd state) 2 2 := by
-  have h := run_pathPriced hnInstructions [1883,1884] state rfl
-    (by intro i; fin_cases i <;> rfl)
-    (by intro i; fin_cases i <;>
-      simp [hnInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega)
-    (by intro i; fin_cases i <;> decide)
-    (by
-      intro k; fin_cases k
-      · rfl
-      · refine load_valid _ _ _ _ 280 0 (by decide) (by decide) (by decide) ?_
-        simp [hnInstructions, execInstrBr, reg_pc, reg_set, ext0', lui536, wordAddress, slot280])
-  exact h
-
 /-! ### One column -/
 
-def colStep (E c : Nat) : Nat := 32 + 12 * min c (E - 1)
+def colStep (E c : Nat) : Nat := 27 + 12 * min c (E - 1)
 
 theorem run_addi_one (state : State) (index : Nat) (rd rs : Reg) (imm : BitVec 12)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
@@ -544,21 +496,19 @@ theorem run_column (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (hd 
     (hQ : 16 + 8 * Q + 8 ≤ 4096) (hE1 : 1 ≤ E) (hE : E ≤ 256)
     (hD : ∀ j, Df j < B) (hR : ∀ j, Rf j < B) (hDE : ∀ i, E ≤ i → Df i = 0)
     (hinv : Df 0 * inv.toNat % B = 1) (c : ℕ) (hc : c < Q) (state : State)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1851))
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1850))
     (r3 : state.getReg .x3 = mask32) (r7 : state.getReg .x7 = inv)
-    (r10 : state.getReg .x10 = workSlot dest) (r11 : state.getReg .x11 = BitVec.ofNat 64 (Df 0))
+    (r11 : state.getReg .x11 = BitVec.ofNat 64 (Df 0))
     (r12 : state.getReg .x12 = dAddr E) (r9 : state.getReg .x9 = dAddr (min c (E - 1) + 1))
     (r14 : state.getReg .x14 = qAddr dest c)
     (r4 : state.getReg .x4 = BitVec.ofNat 64 (colRun Df E inv.toNat Rf c).2)
-    (m280 : state.getMem (workSlot 280) = qAddr dest Q)
-    (memR : ∀ x < Q, state.getMem (rAddr x) = BitVec.ofNat 64 (Rf x))
+    (memR : ∀ x, c ≤ x → x < Q → state.getMem (qAddr dest x) = BitVec.ofNat 64 (Rf x))
     (memD : ∀ x < E, state.getMem (dAddr x) = BitVec.ofNat 64 (Df x))
     (memQ : ∀ x < c, state.getMem (qAddr dest x) = BitVec.ofNat 64 ((colRun Df E inv.toNat Rf c).1 x)) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles + 1 ≤ colStep E c ∧
-      finish.pc = BitVec.ofNat 64 (4096 + 4 * 1885) ∧
+      finish.pc = BitVec.ofNat 64 (4096 + 4 * 1879) ∧
       finish.getReg .x9 = dAddr (min (c + 1) (E - 1) + 1) ∧
       finish.getReg .x14 = qAddr dest (c + 1) ∧
-      finish.getReg .x6 = qAddr dest Q ∧
       finish.getReg .x4 = BitVec.ofNat 64 (colRun Df E inv.toNat Rf (c + 1)).2 ∧
       finish.getMem (qAddr dest c) = BitVec.ofNat 64 ((colRun Df E inv.toNat Rf (c + 1)).1 c) ∧
       (∀ address, address ≠ qAddr dest c → finish.getMem address = state.getMem address) ∧
@@ -588,18 +538,14 @@ theorem run_column (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (hd 
   -- tail
   have f2 := ctailEnd_fields s1 p1
   have run2 := run_ctail s1 dest c hdest (by omega) p1
-    (by rw [keep1 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r10])
     (by rw [keep1 .x14 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r14])
   let s2 := ctailEnd s1
   set q := (Rf c + B - S % B) % B * inv.toNat % B with hq
   have qb : q < B := Nat.mod_lt _ B_pos
-  have tr : tailR s1 = rAddr c := by
-    unfold tailR
-    rw [keep1 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r10,
-      keep1 .x14 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r14, tailR_eq]
   have tq : tailQ s1 = BitVec.ofNat 64 q := by
     unfold tailQ
-    rw [tr, mem1, memR c hc, x4a,
+    rw [keep1 .x14 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r14,
+      mem1, memR c le_rfl hc, x4a,
       keep1 .x7 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r7,
       keep1 .x3 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r3]
     exact qdigit_eq _ _ _ (by rw [← hB]; exact hR c)
@@ -622,7 +568,7 @@ theorem run_column (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (hd 
   have keep2 : ∀ reg, reg ≠ .x4 → reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x8 → reg ≠ .x13 → reg ≠ .x14 →
       reg ≠ .x15 → s2.getReg reg = state.getReg reg := by
     intro reg h4 h5 h6 h8 h13 h14 h15
-    rw [f2.2.2.2.2 reg h4 h6 h13 h14 h15, keep1 reg h4 h5 h6 h8 h13 h15]
+    rw [f2.2.2.2.2 reg h4 h13 h14 h15, keep1 reg h4 h5 h6 h8 h13 h15]
   have mem2 : ∀ address, s2.getMem address =
       if address = qAddr dest c then BitVec.ofNat 64 q else state.getMem address := by
     intro address
@@ -633,13 +579,13 @@ theorem run_column (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (hd 
     rw [keep2 .x9 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r9]
   have x12s : s2.getReg .x12 = dAddr E := by
     rw [keep2 .x12 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r12]
-  -- the dLim update: reach 1883 with x9 = dAddr (min (c+1) (E-1) + 1)
+  -- the dLim update: reach 1879 with x9 = dAddr (min (c+1) (E-1) + 1)
   have mid : ∃ s3 steps3 cycles3, Runs Program.image s2 s3 steps3 cycles3 ∧ cycles3 ≤ 2 ∧
-      s3.pc = BitVec.ofNat 64 (4096 + 4 * 1883) ∧ s3.getReg .x9 = dAddr (min (c + 1) (E - 1) + 1) ∧
+      s3.pc = BitVec.ofNat 64 (4096 + 4 * 1879) ∧ s3.getReg .x9 = dAddr (min (c + 1) (E - 1) + 1) ∧
       (∀ reg, reg ≠ .x9 → s3.getReg reg = s2.getReg reg) ∧ (∀ address, s3.getMem address = s2.getMem address) := by
     by_cases full : m + 1 = E
     · have same : s2.getReg .x9 = s2.getReg .x12 := by rw [x9s, x12s, full]
-      have r := run_beq_taken s2 1881 .x9 .x12 _ pc2 (by decide) rfl same
+      have r := run_beq_taken s2 1877 .x9 .x12 _ pc2 (by decide) rfl same
       refine ⟨_, _, _, r, by omega, ?_, ?_, ?_, ?_⟩
       · show s2.pc + signExtend13 8 = _
         rw [pc2]; decide
@@ -648,9 +594,9 @@ theorem run_column (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (hd 
       · intro address; rw [mem_pc]
     · have different : s2.getReg .x9 ≠ s2.getReg .x12 := by
         rw [x9s, x12s]; exact dAddr_ne _ _ (by omega) (by omega) full
-      have r := run_beq_fall s2 1881 .x9 .x12 _ pc2 (by decide) rfl different
-      let t := s2.setPC (BitVec.ofNat 64 (4096 + 4 * (1881 + 1)))
-      have r' := run_addi_one t 1882 .x9 .x9 8 rfl (by decide) rfl
+      have r := run_beq_fall s2 1877 .x9 .x12 _ pc2 (by decide) rfl different
+      let t := s2.setPC (BitVec.ofNat 64 (4096 + 4 * (1877 + 1)))
+      have r' := run_addi_one t 1878 .x9 .x9 8 rfl (by decide) rfl
       refine ⟨_, _, _, r.thenDo r', by omega, ?_, ?_, ?_, ?_⟩
       · show t.pc + 4#64 = _; rfl
       · show (t.setReg .x9 (t.getReg .x9 + signExtend12 8)).getReg .x9 = _
@@ -663,27 +609,49 @@ theorem run_column (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (hd 
         · first | (rw [if_neg h, reg_pc]) | rw [reg_pc]
       · intro address; rfl
   obtain ⟨s3, steps3, cycles3, run3, c3, pc3, x9c, keep3, mem3⟩ := mid
-  have f4 := hnEnd_fields s3 pc3
-  have run4 := run_hn s3 pc3
-  have ne280 : workSlot 280 ≠ qAddr dest c := by
-    have h := slots_ne 280 dest 0 (16 + 8 * c) (by decide) hdest (by decide) (by omega) (by omega)
-    simpa [wordAddress, qAddr] using h
-  have run := ((run1.thenDo run2).thenDo run3).thenDo run4
-  refine ⟨_, _, _, run, ?_, f4.1, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  have run := (run1.thenDo run2).thenDo run3
+  refine ⟨_, _, _, run, ?_, pc3, x9c, ?_, ?_, ?_, ?_, ?_⟩
   · unfold colStep; omega
-  · rw [f4.2.2.2 .x9 (by decide), x9c]
-  · rw [f4.2.2.2 .x14 (by decide), keep3 .x14 (by decide), x14b]
-  · rw [f4.2.1, mem3, mem2, if_neg ne280, m280]
-  · rw [f4.2.2.2 .x4 (by decide), keep3 .x4 (by decide), newCarry]
-  · rw [f4.2.2.1, mem3, mem2, if_pos rfl, newDigit]
-  · intro address h; rw [f4.2.2.1, mem3, mem2, if_neg h]
+  · rw [keep3 .x14 (by decide), x14b]
+  · rw [keep3 .x4 (by decide), newCarry]
+  · rw [mem3, mem2, if_pos rfl, newDigit]
+  · intro address h; rw [mem3, mem2, if_neg h]
   · intro reg h4 h5 h6 h8 h9 h13 h14 h15
-    rw [f4.2.2.2 reg h6, keep3 reg h9, keep2 reg h4 h5 h6 h8 h13 h14 h15]
+    rw [keep3 reg h9, keep2 reg h4 h5 h6 h8 h13 h14 h15]
 
 /-! ### The column loop -/
 
+def exitInstructions : List Instr := [.LUI .x6 536, .LD .x1 .x6 0]
+def exitEnd (state : State) : State := exitInstructions.foldl execInstrBr state
+
+theorem exitEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1880)) :
+    (exitEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1882) ∧
+    (exitEnd state).getReg .x1 = state.getMem (workSlot 280) ∧
+    (∀ address, (exitEnd state).getMem address = state.getMem address) ∧
+    (∀ reg, reg ≠ .x1 → reg ≠ .x6 → (exitEnd state).getReg reg = state.getReg reg) := by
+  simp only [exitEnd, exitInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
+    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, ext0, lui536,
+    BitVec.add_zero, reg_zero, slot280]
+  refine ⟨?_, ?_, fun _ => ?_, ?_⟩
+  all_goals try (first | rfl | trivial | bv_omega)
+  all_goals try (intro reg h1 h6; cases reg <;> simp_all [reg_zero]; done)
+
+theorem run_exit (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1880)) :
+    Runs Program.image state (exitEnd state) 2 2 := by
+  have h := run_pathPriced exitInstructions [1880,1881] state rfl
+    (by intro i; fin_cases i <;> rfl)
+    (by intro i; fin_cases i <;>
+      simp [exitInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega)
+    (by intro i; fin_cases i <;> decide)
+    (by
+      intro k; fin_cases k
+      · rfl
+      · refine load_valid _ _ _ _ 280 0 (by decide) (by decide) (by decide) ?_
+        simp [exitInstructions, execInstrBr, reg_pc, reg_set, ext0', lui536, wordAddress, slot280])
+  exact h
+
 def colCycles (E : Nat) : Nat → Nat → Nat
-  | _, 0 => 1
+  | _, 0 => 3
   | c, n + 1 => colStep E c + colCycles E (c + 1) n
 
 open ExactDivMath in
@@ -692,33 +660,33 @@ theorem run_columns (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (hd
     (hD : ∀ j, Df j < B) (hR : ∀ j, Rf j < B) (hDE : ∀ i, E ≤ i → Df i = 0)
     (hinv : Df 0 * inv.toNat % B = 1) :
     ∀ (count c : ℕ) (state : State), c + count = Q → 0 < count →
-      state.pc = BitVec.ofNat 64 (4096 + 4 * 1851) →
+      state.pc = BitVec.ofNat 64 (4096 + 4 * 1850) →
       state.getReg .x3 = mask32 → state.getReg .x7 = inv →
-      state.getReg .x10 = workSlot dest → state.getReg .x11 = BitVec.ofNat 64 (Df 0) →
+      state.getReg .x11 = BitVec.ofNat 64 (Df 0) →
       state.getReg .x12 = dAddr E → state.getReg .x9 = dAddr (min c (E - 1) + 1) →
-      state.getReg .x14 = qAddr dest c →
+      state.getReg .x14 = qAddr dest c → state.getReg .x1 = qAddr dest Q →
       state.getReg .x4 = BitVec.ofNat 64 (colRun Df E inv.toNat Rf c).2 →
-      state.getMem (workSlot 280) = qAddr dest Q →
-      (∀ x < Q, state.getMem (rAddr x) = BitVec.ofNat 64 (Rf x)) →
+      (∀ x, c ≤ x → x < Q → state.getMem (qAddr dest x) = BitVec.ofNat 64 (Rf x)) →
       (∀ x < E, state.getMem (dAddr x) = BitVec.ofNat 64 (Df x)) →
       (∀ x < c, state.getMem (qAddr dest x) = BitVec.ofNat 64 ((colRun Df E inv.toNat Rf c).1 x)) →
       ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ colCycles E c count ∧
         finish.pc = BitVec.ofNat 64 (4096 + 4 * 1487) ∧
         finish.getReg .x14 = qAddr dest Q ∧
+        finish.getReg .x1 = state.getMem (workSlot 280) ∧
         (∀ x < Q, finish.getMem (qAddr dest x) = BitVec.ofNat 64 ((colRun Df E inv.toNat Rf Q).1 x)) ∧
         (∀ address, (∀ x, c ≤ x → x < Q → address ≠ qAddr dest x) →
           finish.getMem address = state.getMem address) ∧
-        (∀ reg, reg ≠ .x4 → reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x8 → reg ≠ .x9 → reg ≠ .x13 → reg ≠ .x14 →
-          reg ≠ .x15 → finish.getReg reg = state.getReg reg) := by
+        (∀ reg, reg ≠ .x1 → reg ≠ .x4 → reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x8 → reg ≠ .x9 → reg ≠ .x13 →
+          reg ≠ .x14 → reg ≠ .x15 → finish.getReg reg = state.getReg reg) := by
   intro count
   induction count with
   | zero => intro c state _ h; omega
   | succ count ih =>
-    intro c state total _ pc r3 r7 r10 r11 r12 r9 r14 r4 m280 memR memD memQ
+    intro c state total _ pc r3 r7 r11 r12 r9 r14 r1 r4 memR memD memQ
     have hdest : dest < 288 := by omega
-    obtain ⟨s1, steps1, cycles1, run1, cb1, pc1, x9, x14, x6, x4, qc, frame1, keep1⟩ :=
-      run_column Df Rf E Q dest inv hd hQ hE1 hE hD hR hDE hinv c (by omega) state pc r3 r7 r10 r11 r12 r9
-        r14 r4 m280 memR memD memQ
+    obtain ⟨s1, steps1, cycles1, run1, cb1, pc1, x9, x14, x4, qc, frame1, keep1⟩ :=
+      run_column Df Rf E Q dest inv hd hQ hE1 hE hD hR hDE hinv c (by omega) state pc r3 r7 r11 r12 r9
+        r14 r4 memR memD memQ
     have memQ1 : ∀ x < c + 1, s1.getMem (qAddr dest x) =
         BitVec.ofNat 64 ((colRun Df E inv.toNat Rf (c + 1)).1 x) := by
       intro x hx
@@ -727,11 +695,12 @@ theorem run_columns (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (hd
       · rw [frame1 _ (qAddr_ne dest x c hdest (by omega) (by omega) hxc), memQ x (by omega)]
         show _ = BitVec.ofNat 64 (Function.update (colRun Df E inv.toNat Rf c).1 c _ x)
         rw [Function.update_of_ne hxc]
-    have qne : ∀ x, 16 + 8 * x < 4096 → qAddr dest c ≠ rAddr x := fun x hx =>
-      slots_ne dest 280 _ _ hdest (by decide) (by omega) hx (by omega)
     have qneD : ∀ x, 16 + 8 * x < 4096 → qAddr dest c ≠ dAddr x := fun x hx =>
       slots_ne dest 281 _ _ hdest (by decide) (by omega) hx (by omega)
-    have k := fun reg (h : reg ∈ [Reg.x3, .x7, .x10, .x11, .x12]) =>
+    have ne280 : workSlot 280 ≠ qAddr dest c := by
+      have h := slots_ne 280 dest 0 (16 + 8 * c) (by decide) hdest (by decide) (by omega) (by omega)
+      simpa [wordAddress, qAddr] using h
+    have k := fun reg (h : reg ∈ [Reg.x1, .x3, .x7, .x11, .x12]) =>
       keep1 reg (by simp at h; rcases h with h | h | h | h | h <;> subst h <;> decide)
         (by simp at h; rcases h with h | h | h | h | h <;> subst h <;> decide)
         (by simp at h; rcases h with h | h | h | h | h <;> subst h <;> decide)
@@ -740,50 +709,53 @@ theorem run_columns (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (hd
         (by simp at h; rcases h with h | h | h | h | h <;> subst h <;> decide)
         (by simp at h; rcases h with h | h | h | h | h <;> subst h <;> decide)
         (by simp at h; rcases h with h | h | h | h | h <;> subst h <;> decide)
+    have x1 : s1.getReg .x1 = qAddr dest Q := by rw [k .x1 (by simp), r1]
     by_cases last : count = 0
     · subst last
-      have same : s1.getReg .x14 = s1.getReg .x6 := by rw [x14, x6, show c + 1 = Q by omega]
-      have run2 := run_bne_fall s1 1885 .x14 .x6 _ pc1 (by decide) rfl same
-      let s2 := s1.setPC (BitVec.ofNat 64 (4096 + 4 * (1885 + 1)))
-      have run3 := run_jal0 s2 1886 (BitVec.ofInt 21 (-1596)) rfl (by decide) rfl
-      refine ⟨_, _, _, (run1.thenDo run2).thenDo run3, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      have same : s1.getReg .x14 = s1.getReg .x1 := by rw [x14, x1, show c + 1 = Q by omega]
+      have run2 := run_bne_fall s1 1879 .x14 .x1 _ pc1 (by decide) rfl same
+      let s2 := s1.setPC (BitVec.ofNat 64 (4096 + 4 * (1879 + 1)))
+      obtain ⟨pcE, x1E, memE, regsE⟩ := exitEnd_fields s2 rfl
+      have runE := run_exit s2 rfl
+      have run3 := run_jal0 (exitEnd s2) 1882 (BitVec.ofInt 21 (-1580)) pcE (by decide) rfl
+      refine ⟨_, _, _, ((run1.thenDo run2).thenDo runE).thenDo run3, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
       · simp only [colCycles]; omega
-      · rw [jal0_pc, pc_set]; decide
-      · rw [jal0_regs, reg_pc, x14, show c + 1 = Q by omega]
+      · rw [jal0_pc, pcE]; decide
+      · rw [jal0_regs, regsE .x14 (by decide) (by decide), reg_pc, x14, show c + 1 = Q by omega]
+      · rw [jal0_regs, x1E, mem_pc, frame1 _ ne280]
       · intro x hx
-        rw [jal0_mem, mem_pc, show Q = c + 1 by omega]; exact memQ1 x (by omega)
+        rw [jal0_mem, memE, mem_pc, show Q = c + 1 by omega]; exact memQ1 x (by omega)
       · intro address h
-        rw [jal0_mem, mem_pc, frame1 address (h c (le_refl _) (by omega))]
-      · intro reg h4 h5 h6 h8 h9 h13 h14 h15
-        rw [jal0_regs, reg_pc, keep1 reg h4 h5 h6 h8 h9 h13 h14 h15]
-    · have different : s1.getReg .x14 ≠ s1.getReg .x6 := by
-        rw [x14, x6]; exact qAddr_ne dest _ _ hdest (by omega) (by omega) (by omega)
-      have run2 := run_bne_taken s1 1885 .x14 .x6 _ pc1 (by decide) rfl different
-      let s2 := s1.setPC (s1.pc + signExtend13 (BitVec.ofInt 13 (-136)))
-      have pc2 : s2.pc = BitVec.ofNat 64 (4096 + 4 * 1851) := by
-        show s1.pc + signExtend13 (BitVec.ofInt 13 (-136)) = _
+        rw [jal0_mem, memE, mem_pc, frame1 address (h c (le_refl _) (by omega))]
+      · intro reg h1 h4 h5 h6 h8 h9 h13 h14 h15
+        rw [jal0_regs, regsE reg h1 h6, reg_pc, keep1 reg h4 h5 h6 h8 h9 h13 h14 h15]
+    · have different : s1.getReg .x14 ≠ s1.getReg .x1 := by
+        rw [x14, x1]; exact qAddr_ne dest _ _ hdest (by omega) (by omega) (by omega)
+      have run2 := run_bne_taken s1 1879 .x14 .x1 _ pc1 (by decide) rfl different
+      let s2 := s1.setPC (s1.pc + signExtend13 (BitVec.ofInt 13 (-116)))
+      have pc2 : s2.pc = BitVec.ofNat 64 (4096 + 4 * 1850) := by
+        show s1.pc + signExtend13 (BitVec.ofInt 13 (-116)) = _
         rw [pc1]; decide
-      obtain ⟨finish, steps3, cycles3, run3, cb3, p3, y14, yq, frame3, keep3⟩ :=
+      obtain ⟨finish, steps3, cycles3, run3, cb3, p3, y14, y1, yq, frame3, keep3⟩ :=
         ih (c + 1) s2 (by omega) (by omega) pc2
           (by rw [reg_pc, k .x3 (by simp), r3]) (by rw [reg_pc, k .x7 (by simp), r7])
-          (by rw [reg_pc, k .x10 (by simp), r10]) (by rw [reg_pc, k .x11 (by simp), r11])
+          (by rw [reg_pc, k .x11 (by simp), r11])
           (by rw [reg_pc, k .x12 (by simp), r12]) (by rw [reg_pc, x9]) (by rw [reg_pc, x14])
-          (by rw [reg_pc, x4])
+          (by rw [reg_pc, x1]) (by rw [reg_pc, x4])
           (by
-            have ne280 : workSlot 280 ≠ qAddr dest c := by
-              have h := slots_ne 280 dest 0 (16 + 8 * c) (by decide) hdest (by decide) (by omega) (by omega)
-              simpa [wordAddress, qAddr] using h
-            rw [mem_pc, frame1 _ ne280, m280])
-          (by intro x hx; rw [mem_pc, frame1 _ (qne x (by omega)).symm, memR x hx])
+            intro x h1 h2
+            rw [mem_pc, frame1 _ (qAddr_ne dest x c hdest (by omega) (by omega) (by omega)),
+              memR x (by omega) h2])
           (by intro x hx; rw [mem_pc, frame1 _ (qneD x (by omega)).symm, memD x hx])
           (by intro x hx; rw [mem_pc, memQ1 x hx])
-      refine ⟨finish, _, _, (run1.thenDo run2).thenDo run3, ?_, p3, y14, yq, ?_, ?_⟩
+      refine ⟨finish, _, _, (run1.thenDo run2).thenDo run3, ?_, p3, y14, ?_, yq, ?_, ?_⟩
       · simp only [colCycles]; omega
+      · rw [y1, mem_pc, frame1 _ ne280]
       · intro address h
         rw [frame3 address (fun x h1 h2 => h x (by omega) h2), mem_pc,
           frame1 address (h c (le_refl _) (by omega))]
-      · intro reg h4 h5 h6 h8 h9 h13 h14 h15
-        rw [keep3 reg h4 h5 h6 h8 h9 h13 h14 h15, reg_pc, keep1 reg h4 h5 h6 h8 h9 h13 h14 h15]
+      · intro reg h1 h4 h5 h6 h8 h9 h13 h14 h15
+        rw [keep3 reg h1 h4 h5 h6 h8 h9 h13 h14 h15, reg_pc, keep1 reg h4 h5 h6 h8 h9 h13 h14 h15]
 
 theorem colStep_mono {E E' : Nat} (h : E ≤ E') (c : Nat) : colStep E c ≤ colStep E' c := by
   unfold colStep

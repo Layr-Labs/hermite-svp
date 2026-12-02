@@ -647,8 +647,8 @@ theorem run_ctz (state : State) (w : Nat) (h0 : 0 < w) (hw : w < 2 ^ 32)
 def pointerInstructions : List Instr :=
   [.SUB .x8 .x6 .x12, .SLLI .x14 .x14 3, .ADD .x14 .x14 .x12, .ADDI .x14 .x14 16,
    .SLLI .x13 .x13 3, .ADD .x13 .x13 .x11, .ADDI .x13 .x13 16, .SLLI .x15 .x15 3,
-   .ADD .x12 .x12 .x8, .ADD .x6 .x11 .x8, .ADDI .x7 .x13 0, .LUI .x9 536, .ADDI .x9 .x9 16,
-   .ADD .x11 .x9 .x15, .JAL .x5 276]
+   .ADD .x12 .x12 .x8, .ADD .x6 .x11 .x8, .ADDI .x7 .x13 0, .ADDI .x9 .x10 8, .ADDI .x9 .x9 8,
+   .ADD .x11 .x9 .x15, .JAL .x5 3656]
 def pointerEnd (state : State) : State := pointerInstructions.foldl execInstrBr state
 
 theorem shl3 (x : BitVec 64) : x <<< (3 : BitVec 6).toNat = x * 8#64 := by
@@ -664,26 +664,27 @@ theorem lui1 : BitVec.signExtend 64 (BitVec.zeroExtend 32 (1 : BitVec 20) <<< 12
 theorem slot280 : workSlot 280 = 0x218000#64 := by decide
 theorem slot281 : workSlot 281 = 0x219000#64 := by decide
 
-theorem pointerEnd_fields (state : State) (num den N D a : Nat) (hN : N < 2 ^ 20) (hD : D ≤ N)
+theorem pointerEnd_fields (state : State) (dest num den N D a : Nat) (hN : N < 2 ^ 20) (hD : D ≤ N)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1416))
+    (r10 : state.getReg .x10 = workSlot dest)
     (r6 : state.getReg .x6 = wordAddress (workSlot den) (16 + 8 * a))
     (r11 : state.getReg .x11 = workSlot num) (r12 : state.getReg .x12 = workSlot den)
     (r13 : state.getReg .x13 = BitVec.ofNat 64 N) (r14 : state.getReg .x14 = BitVec.ofNat 64 D)
     (r15 : state.getReg .x15 = BitVec.ofNat 64 N - BitVec.ofNat 64 D + 1#64) :
-    (pointerEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1499) ∧
+    (pointerEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 2344) ∧
     (pointerEnd state).getReg .x5 = BitVec.ofNat 64 (4096 + 4 * 1431) ∧
     (pointerEnd state).getReg .x6 = wordAddress (workSlot num) (16 + 8 * a) ∧
     (pointerEnd state).getReg .x7 = wordAddress (workSlot num) (16 + 8 * N) ∧
-    (pointerEnd state).getReg .x9 = wordAddress (workSlot 280) 16 ∧
-    (pointerEnd state).getReg .x11 = wordAddress (workSlot 280) (16 + 8 * (N - D + 1)) ∧
+    (pointerEnd state).getReg .x9 = wordAddress (workSlot dest) 16 ∧
+    (pointerEnd state).getReg .x11 = wordAddress (workSlot dest) (16 + 8 * (N - D + 1)) ∧
     (pointerEnd state).getReg .x12 = wordAddress (workSlot den) (16 + 8 * a) ∧
     (pointerEnd state).getReg .x14 = wordAddress (workSlot den) (16 + 8 * D) ∧
     (∀ address, (pointerEnd state).getMem address = state.getMem address) ∧
     (∀ reg, reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x7 → reg ≠ .x8 → reg ≠ .x9 → reg ≠ .x11 → reg ≠ .x12 →
       reg ≠ .x13 → reg ≠ .x14 → reg ≠ .x15 → (pointerEnd state).getReg reg = state.getReg reg) := by
   simp only [pointerEnd, pointerInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
-    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, r6, r11, r12, r13, r14, r15,
-    ext0, ext16, slot280, wordAddress, shl3, lui536]
+    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, r6, r10, r11, r12, r13, r14, r15,
+    ext0, ext8, ext16, wordAddress, shl3]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ => by first | rfl | trivial, ?_⟩
   all_goals try (simp [signExtend21]; done)
   all_goals try (first | rfl | (simp [signExtend21]; rfl))

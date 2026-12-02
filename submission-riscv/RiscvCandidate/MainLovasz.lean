@@ -20,7 +20,7 @@ theorem nativeStored_frame {n : Nat} {start finish : State} {written : List Nat}
   · intro i j
     have entry := stored.basis i j
     rw [basisSlot_work] at entry ⊢
-    exact entry.frame (frame _ (by have hi:=i.isLt; have hj:=j.isLt; omega))
+    exact (shadow_of_frame (frame _ (by have hi:=i.isLt; have hj:=j.isLt; omega))).trans entry
   · intro i j lower
     have entry := stored.coefficients i j lower
     rw [coefficientSlot_work] at entry ⊢
@@ -122,7 +122,7 @@ theorem run_lovasz {n : Nat} (state : State) (native : LLLState n n) (k : Fin n)
     WorkEffect.of_memory testMain testMemory
   have effect := arithmeticEffect.trans testEffect
   have initialStored : NativeStored (initialEnd state) native := by
-    exact ⟨fun i j => transfer (stored.basis i j),
+    exact ⟨fun i j => (initial.2.2.1 _).trans (stored.basis i j),
       fun i j lower => transfer (stored.coefficients i j lower),
       fun i => transfer (stored.determinants i)⟩
   have numeratorNonneg : 0 ≤ numerator native k := by

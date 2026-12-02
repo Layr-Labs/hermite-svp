@@ -113,11 +113,15 @@ private theorem high_mask (length : Nat) (short : length ≤ 2) :
 
 private theorem two_limbs (a b : Nat) (ha : a < limbBase) (hb : b < limbBase) :
     BitVec.ofNat 64 a + (BitVec.ofNat 64 b <<< 32) = BitVec.ofNat 64 (a + limbBase * b) := by
-  rw [BitVec.shiftLeft_eq_mul_twoPow]
-  change BitVec.ofNat 64 a + BitVec.ofNat 64 b * BitVec.ofNat 64 (2^32) = _
-  rw [← BitVec.ofNat_mul, ← BitVec.ofNat_add]
-  unfold limbBase
-  congr 1
+  have hl : limbBase = 2 ^ 32 := rfl
+  rw [hl] at ha hb ⊢
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
+  have : b * 2 ^ 32 < 2 ^ 64 := by
+    calc b * 2 ^ 32 < 2 ^ 32 * 2 ^ 32 := Nat.mul_lt_mul_of_pos_right hb (by positivity)
+      _ = 2 ^ 64 := by norm_num
+  rw [Nat.mod_eq_of_lt (show a < 2^64 by omega), Nat.mod_eq_of_lt (show b < 2^64 by omega),
+    Nat.mod_eq_of_lt this, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   ring
 
 theorem shortWord_value {state : State} {address : BitVec 64} {negative : Bool} {digits : List Nat}

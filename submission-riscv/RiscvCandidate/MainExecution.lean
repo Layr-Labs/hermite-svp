@@ -104,15 +104,31 @@ def CoefficientsStored {n : Nat} (state : State) (native : LLLState n n) : Prop 
 def DeterminantsStored {n : Nat} (state : State) (native : LLLState n n) : Prop :=
   ∀ i : Fin (n+1),StoresInt state (determinantSlot i.val) (native.d.get i)
 
+/-- During the LLL loop each basis coordinate is kept as one signed 64-bit word at
+offset 0 of its slot. -/
+def ShadowStored {n : Nat} (state : State) (basis : Hex.Matrix Int n n) : Prop :=
+  ∀ i j : Fin n,state.getMem (basisSlot i.val j.val) = BitVec.ofInt 64 ((basis.getRow i).get j)
+
+theorem shadow_of_frame {a b : State} {address : BitVec 64} (frame : SlotMemoryEq a b address) :
+    b.getMem address = a.getMem address := by
+  simpa [wordAddress] using frame 0 (by decide)
+
+/-- Loop-time native state: shadow basis words, canonical coefficients and determinants. -/
 structure NativeStored {n : Nat} (state : State) (native : LLLState n n) : Prop where
+  basis : ShadowStored state native.b
+  coefficients : CoefficientsStored state native
+  determinants : DeterminantsStored state native
+
+/-- Initialization-time native state with the canonical basis representation. -/
+structure NativeStoredC {n : Nat} (state : State) (native : LLLState n n) : Prop where
   basis : BasisStored state native.b
   coefficients : CoefficientsStored state native
   determinants : DeterminantsStored state native
 
 /-- Initialization after the last column is copied matches native LLL exactly. -/
 theorem eliminationStored_eq_native {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
-    (stored : NativeStored state (eliminationInitialState basis)) :
-    NativeStored state (LLLState.ofBasis basis) := by
+    (stored : NativeStoredC state (eliminationInitialState basis)) :
+    NativeStoredC state (LLLState.ofBasis basis) := by
   rwa [eliminationInitialState_eq] at stored
 
 /-- Partial column-recording invariant at the start of elimination step k. -/

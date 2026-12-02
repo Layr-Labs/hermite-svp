@@ -17,7 +17,7 @@ def outerInstructions : OuterBlock → List Instr
   | .begin => [.ADDI .x19 .x0 0]
   | .decision => [.ADDI .x20 .x19 1, .BGEU .x20 .x18 220]
   | .advance => [.ADDI .x19 .x19 1, .JAL .x0 2096808]
-  | .finish => [.ADDI .x19 .x0 1, .LUI .x23 7, .ADDI .x23 .x23 3432]
+  | .finish => [.ADDI .x19 .x0 1, .LUI .x23 7, .JAL .x0 8876]
 
 def outerEnd (phase : OuterBlock) (state : State) : State :=
   (outerInstructions phase).foldl execInstrBr state
@@ -159,9 +159,9 @@ theorem outerAdvance_fields (state : State) (k : Nat)
 
 theorem outerFinish_fields (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*169)) :
-    (outerEnd .finish state).pc = BitVec.ofNat 64 (4096+4*172) ∧
+    (outerEnd .finish state).pc = BitVec.ofNat 64 (4096+4*2390) ∧
     (outerEnd .finish state).getReg .x19 = 1#64 ∧
-    (outerEnd .finish state).getReg .x23 = BitVec.ofNat 64 28008 := by
+    (outerEnd .finish state).getReg .x23 = BitVec.ofNat 64 28672 := by
   simp only [outerEnd,outerInstructions,List.foldl_cons,List.foldl_nil,
     execInstrBr,reg_pc,reg_set,reg_zero,reduceCtorEq,↓reduceIte,
     MachineState.setPC,pc]

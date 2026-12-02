@@ -628,8 +628,8 @@ theorem run_addsub64 (state : State) (D X Y : BitVec 64) (flag sa sb : Bool) (A 
     let s1 := h.setPC (BitVec.ofNat 64 (4096 + 4 * (1717 + 1)))
     obtain ⟨f, st, run2, stE, out⟩ :=
       add_branch s1 D X Y sD sX sY sepX sepY sa sb A Bd stA' stB' hA hB rfl h10 h11 h12 h7 h8 h5
-    refine ⟨f, _, (run0.thenDo run1).thenDo run2, ?_, Out_pre hregs hmem (Out_pre (fun _ _ => rfl)
-      (fun _ => rfl) ?_)⟩
+    refine ⟨f, _, (run0.thenDo run1).thenDo run2, ?_, Out_pre hregs hmem (Out_pre (s1 := s1) (fun reg _ => reg_pc _ _ reg)
+      (fun a => mem_pc _ _ a) ?_)⟩
     · unfold addsubCycles; omega
     · rw [← same]; exact out
   · have sb' : (sb ^^ flag) = !sa := by cases sa <;> cases sb <;> cases flag <;> simp_all
@@ -644,8 +644,8 @@ theorem run_addsub64 (state : State) (D X Y : BitVec 64) (flag sa sb : Bool) (A 
       sub_branch s1 D X Y sD sX sY sepX sepY sa sb sa A Bd (stores_congr m1 _ _ _ stA')
         (stores_congr m1 _ _ _ stB') hA hB pc1 (by rw [g1, h10]) (by rw [g1, h11]) (by rw [g1, h12])
         (by rw [g1, h7]) (by rw [g1, h8]) (by rw [g1, h5]) (by rw [g1, h6, sb'])
-    refine ⟨f, _, (run0.thenDo run1).thenDo run2, ?_, Out_pre hregs hmem (Out_pre (fun _ _ => rfl)
-      (fun _ => rfl) ?_)⟩
+    refine ⟨f, _, (run0.thenDo run1).thenDo run2, ?_, Out_pre hregs hmem (Out_pre (s1 := s1) (fun reg _ => reg_pc _ _ reg)
+      (fun a => mem_pc _ _ a) ?_)⟩
     · unfold addsubCycles; omega
     · rw [sb']; exact out
 

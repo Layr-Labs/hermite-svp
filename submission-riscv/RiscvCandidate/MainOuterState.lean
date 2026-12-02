@@ -69,7 +69,7 @@ structure OuterStored {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
 
 structure OuterFinished {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (hn : 0<n) : Prop where
-  pc : state.pc = BitVec.ofNat 64 (4096+4*489)
+  pc : state.pc = BitVec.ofNat 64 (4096+4*178)
   dimension : state.getReg .x18 = BitVec.ofNat 64 n
   native : NativeStored state (nativeOuter basis hn 28008).state
   constants : ProgramConstants state

@@ -1,5 +1,4 @@
-import RiscvCandidate.AxpyCode2
-import RiscvCandidate.ExactDivWork
+import RiscvCandidate.AxpyRunBase
 
 /-!
 The complete fused update `T ← T - q·S` from the shared entry at image index 1548:
@@ -11,25 +10,6 @@ open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout ProgramNormalize MainExecu
   ExactDivMath AxpyMath
 set_option maxRecDepth 10000
 set_option maxHeartbeats 4000000
-
-theorem getD_lt (d : List Nat) (valid : ValidLimbs d) (k : Nat) : d.getD k 0 < B := by
-  rw [← limbValue_digit d valid k]; exact Nat.mod_lt _ B_pos
-
-theorem fz_lt (f : ℕ → ℕ) (L : ℕ) (hf : ∀ x, f x < B) : ∀ x, fz f L x < B := by
-  intro x; unfold fz; split
-  · exact hf x
-  · exact B_pos
-
-theorem arrVal_stored (d : List Nat) (valid : ValidLimbs d) (n : Nat) (hn : d.length ≤ n) :
-    arrVal (fz (fun k => d.getD k 0) d.length) n = limbValue d := by
-  have fzEq : ∀ k, fz (fun k => d.getD k 0) d.length k = limbValue d / B ^ k % B := by
-    intro k; unfold fz; rw [limbValue_digit d valid k]; split
-    · rfl
-    · rw [List.getD_eq_default _ _ (by omega)]
-  rw [arrVal_congr _ _ n (fun j _ => fzEq j), arrVal_digits]
-  apply Nat.mod_eq_of_lt
-  have h := limbValue_lt_pow d valid
-  exact lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) hn)
 
 theorem arrVal_zero_tail (g : ℕ → ℕ) (L : ℕ) : ∀ m, (∀ x, L ≤ x → x < L + m → g x = 0) →
     arrVal g (L + m) = arrVal g L
@@ -137,8 +117,8 @@ theorem run_axpyCore (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : Lis
   have runA := run_setupA state T S hT hS pc r10 r11
   set sA := setupA state with hsA
   have kA : Keep state sA := keepOf (regs := [.x5, .x6, .x7, .x9, .x12, .x13])
-    (fun reg h => fA.2.2.2.2.2.2 reg (by simp_all) (by simp_all) (by simp_all) (by simp_all)
-      (by simp_all) (by simp_all)) (by simp [Scratch])
+    (fun reg h => fA.2.2.2.2.2.2 reg (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide))
+      (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide))) (by simp [Scratch])
   -- jump to the new core
   set sJ := execInstrBr sA (.JAL .x0 1956) with hsJ
   have runJ : Runs Program.image sA sJ 1 1 :=
@@ -157,8 +137,8 @@ theorem run_axpyCore (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : Lis
   set s2 := setup2 sJ with hs2
   obtain ⟨p2s, x12s, x13s, x14s, x15s, x6s, x7s, x4s, x3s, mem2s, regs2s⟩ := f2
   have k2 : Keep sJ s2 := keepOf (regs := [.x3, .x4, .x6, .x7, .x12, .x13, .x14, .x15])
-    (fun reg h => regs2s reg (by simp_all) (by simp_all) (by simp_all) (by simp_all)
-      (by simp_all) (by simp_all) (by simp_all) (by simp_all)) (by simp [Scratch])
+    (fun reg h => regs2s reg (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide))
+      (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide))) (by simp [Scratch])
   have memC : ∀ address, s2.getMem address = state.getMem address := by
     intro address; rw [mem2s, mJ, fA.2.2.2.2.2.1]
   have x9C : s2.getReg .x9 = BitVec.ofInt 64 e := by
@@ -171,7 +151,7 @@ theorem run_axpyCore (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : Lis
       (by intro x hx; rw [memC]; exact stores_digits tStored x hx)
       (by intro x hx; rw [memC]; exact stores_digits sStored x hx)
   have k1 : Keep s2 s1 := keepOf (regs := [.x4, .x6, .x7, .x8, .x11])
-    (fun reg h => regs1 reg (by simp_all) (by simp_all) (by simp_all) (by simp_all) (by simp_all))
+    (fun reg h => regs1 reg (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)))
     (by simp [Scratch])
   obtain ⟨vfin, dfin, sgn, cb1, cb2, top⟩ :=
     finalDigits_spec F G e (2 ^ 30) n hFl hGl he1 he2 (le_refl _)
@@ -186,8 +166,8 @@ theorem run_axpyCore (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : Lis
   set sM := mid2End s1 with hsM
   obtain ⟨pM, x15M0, x4M, x6M, x8M, x12M, x14M, memM, regsM⟩ := fM
   have kM : Keep s1 sM := keepOf (regs := [.x4, .x6, .x8, .x12, .x14, .x15])
-    (fun reg h => regsM reg (by simp_all) (by simp_all) (by simp_all) (by simp_all) (by simp_all)
-      (by simp_all)) (by simp [Scratch])
+    (fun reg h => regsM reg (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide))
+      (by rintro rfl; exact h (by decide))) (by simp [Scratch])
   have x14_1 : s1.getReg .x14 = tAddr T n := by
     rw [regs1 .x14 (by decide) (by decide) (by decide) (by decide) (by decide), x14s]
   have x3_1 : s1.getReg .x3 = mask32 := by
@@ -231,7 +211,7 @@ theorem run_axpyCore (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : Lis
       · intro reg a b c d f; rw [regs3 reg a b c d f, reg_pc]
   obtain ⟨s2', st2, cy2, run2', cost2, pc2, x8_2, x14_2, mem2, frame2, regs2⟩ := stage2
   have k2' : Keep sM s2' := keepOf (regs := [.x6, .x8, .x11, .x13, .x14])
-    (fun reg h => regs2 reg (by simp_all) (by simp_all) (by simp_all) (by simp_all) (by simp_all))
+    (fun reg h => regs2 reg (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)))
     (by simp [Scratch])
   have k02 : Keep state s2' := k01.trans (kM.trans k2')
   -- top digit
@@ -284,7 +264,7 @@ theorem run_axpyCore (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : Lis
       · intro reg ne; rw [tr reg ne, reg_pc]
   obtain ⟨s3, st3, cy3, run3, cost3, pc3, x14_3, mem3, regs3⟩ := stage3
   have k3 : Keep s2' s3 := keepOf (regs := [.x4, .x14])
-    (fun reg h => by rw [regs3 reg (by simp_all), regsP reg (by simp_all)]) (by simp [Scratch])
+    (fun reg h => by rw [regs3 reg (by rintro rfl; exact h (by decide)), regsP reg (by rintro rfl; exact h (by decide))]) (by simp [Scratch])
   have k03 : Keep state s3 := k02.trans k3
   -- length, sign, return
   have x5_3 : s3.getReg .x5 = bitWord sigma := by
@@ -302,7 +282,7 @@ theorem run_axpyCore (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : Lis
   have runL := run_len2 s3 T hT pc3 (by rw [k03 .x10 (by simp), r10])
   set finish := len2End s3 with hfinish
   have kL : Keep s3 finish := keepOf (regs := [.x5, .x12, .x13, .x15])
-    (fun reg h => fL.2.2 reg (by simp_all) (by simp_all) (by simp_all) (by simp_all)) (by simp [Scratch])
+    (fun reg h => fL.2.2 reg (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide))) (by simp [Scratch])
   have keep : Keep state finish := k03.trans kL
   -- memory of the result digits before the length store
   have memD : ∀ x ≤ n, s3.getMem (tAddr T x) = BitVec.ofNat 64 (g x) := by
@@ -438,7 +418,7 @@ theorem run_axpyQ (state : State) (T S : Nat) (quotient source target : ℤ) (bi
       (stores_length tS bits (by rw [tv]; exact targetBound))
       (stores_length sS bits (by rw [sv]; exact sourceBound))
   have k0 : Keep state (qEnd state) := keepOf (regs := [.x5, .x6, .x7, .x9])
-    (fun reg h => fQ.2.2.2 reg (by simp_all) (by simp_all) (by simp_all) (by simp_all)) (by simp [Scratch])
+    (fun reg h => fQ.2.2.2 reg (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide))) (by simp [Scratch])
   refine ⟨finish, _, _, runQ.thenDo run, by omega, ?_, ?_, keep_main (k0.trans keep),
     (MemFrame.of_eq fQ.2.2.1).trans frame⟩
   · rw [← tv, ← sv]; exact stored

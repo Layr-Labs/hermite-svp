@@ -25,7 +25,7 @@ def eliminationCycleBudget (k : Nat) : Nat → Nat
       eliminationCycleBudget (k+1) remaining
 
 theorem eliminationCycleBudget_le {n : Nat} (bound : n ≤ 8) :
-    eliminationCycleBudget 0 n ≤ 623577 := by
+    eliminationCycleBudget 0 n ≤ 619279 := by
   interval_cases n <;> decide
 
 theorem run_suffix {n : Nat} (basis : Hex.Matrix Int n n) (nle : n ≤ 8)
@@ -39,11 +39,11 @@ theorem run_suffix {n : Nat} (basis : Hex.Matrix Int n n) (nle : n ≤ 8)
       EliminationStored state basis k → ProgramConstants state →
       ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
         cycles ≤ eliminationCycleBudget k remaining ∧
-        finish.pc = BitVec.ofNat 64 (4096+4*172) ∧
+        finish.pc = BitVec.ofNat 64 (4096+4*2390) ∧
         finish.getReg .x18 = BitVec.ofNat 64 n ∧ finish.getReg .x19 = 1#64 ∧
-        finish.getReg .x23 = BitVec.ofNat 64 28008 ∧
+        finish.getReg .x23 = BitVec.ofNat 64 28672 ∧
         finish.getReg .x2 = BitVec.ofNat 64 Program.stackTop ∧
-        NativeStored finish (LLLState.ofBasis basis) ∧ ProgramConstants finish := by
+        NativeStoredC finish (LLLState.ofBasis basis) ∧ ProgramConstants finish := by
   induction remaining with
   | zero =>
     intro state k total inside

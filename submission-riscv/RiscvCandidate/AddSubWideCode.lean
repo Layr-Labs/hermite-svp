@@ -1047,7 +1047,10 @@ theorem run_trim (D : BitVec 64) (sD : SlotSafe D) (o : ℕ → ℕ) (ho : ∀ x
       simp only [execInstrBr, reg_pc, reg_set, reduceCtorEq, ↓reduceIte, extm8, r14, limbA_pred,
         dmem t (by omega)]
     have regs1 : ∀ reg, reg ≠ .x5 → s1.getReg reg = state.getReg reg := by
-      intro reg h; cases reg <;> simp_all [s1, execInstrBr, reg_set, reg_zero]
+      intro reg h
+      by_cases r0 : reg = .x0
+      · subst r0; rfl
+      · simp only [s1, execInstrBr, reg_pc, reg_set, r0, h, ↓reduceIte]
     have mem1 : ∀ address, s1.getMem address = state.getMem address := fun _ => rfl
     by_cases z : o t = 0
     · have run2 := run_bne_fall s1 1815 .x5 .x0 16 pc1 (by decide) rfl (by rw [x5, z, reg_zero])
@@ -1070,7 +1073,10 @@ theorem run_trim (D : BitVec 64) (sD : SlotSafe D) (o : ℕ → ℕ) (ho : ∀ x
         refine ⟨by bv_omega, ?_, ?_, fun _ => rfl, ?_⟩
         · rw [regs1 .x7 (by decide), r7, ofNat_pred t (by omega)]
         · rw [regs1 .x14 (by decide), r14, limbA_pred]
-        · intro reg a b c; cases reg <;> simp_all [reg_zero]
+        · intro reg a b c
+          by_cases r0 : reg = .x0
+          · subst r0; rfl
+          · simp only [r0, a, b, c, ↓reduceIte]; exact regs1 reg a
       have run4 := run_jal s3 1818 (BitVec.ofInt 21 (-16)) f3.1 (by decide) rfl
       let s4 := execInstrBr s3 (.JAL .x0 (BitVec.ofInt 21 (-16)))
       have pc4 : s4.pc = BitVec.ofNat 64 (4096 + 4 * 1814) := by rw [jal_pc, f3.1]; decide

@@ -1,4 +1,4 @@
-import RiscvCandidate.AxpyRun
+import RiscvCandidate.AxpyRunBase
 
 /-!
 Fused Lovász test at image indices 2132..2193 (entered by the jump at 329): the sign of
