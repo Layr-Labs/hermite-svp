@@ -273,7 +273,7 @@ private theorem reducedPrefix_gso_lower {n m : Nat} (s : LLLState n m) (k : Fin 
   have cap := mul_le_mul_of_nonneg_right powBound (gsoNorm_nonneg s.b j)
   exact h.trans (by simpa only [mul_comm] using cap)
 
-def reductionInitialBits (k : Nat) : Nat := (38 + (k - 1) + 1) / 2
+def reductionInitialBits (k : Nat) : Nat := (37 + (k - 1) + 1) / 2
 def reductionPrefixBits (rank index : Nat) : Nat :=
   reductionInitialBits rank + (rank - index)
 def reductionCoefficientBits (rank index : Nat) : Nat :=
@@ -283,7 +283,7 @@ private theorem initial_scaled_bound {n m : Nat} (s : LLLState n m) (k : Fin n)
     (valid : s.Valid) (independent : s.b.independent)
     (lower : ∀ j : Fin n, j.val < k.val →
       (1 : Rat) / (2 ^ (k.val - 1) : Nat) ≤ gsoNorm s.b j)
-    (normBound : (s.b.row k).normSq ≤ 2 ^ 38) :
+    (normBound : (s.b.row k).normSq ≤ 2 ^ 37) :
     RowScaledBound s k (2 ^ reductionInitialBits k.val) := by
   intro j hj
   let d : Nat := 2 ^ (k.val - 1)
@@ -291,9 +291,9 @@ private theorem initial_scaled_bound {n m : Nat} (s : LLLState n m) (k : Fin n)
   have unit : (1 : Rat) ≤ (d : Rat) * gsoNorm s.b j := by
     have h := (div_le_iff₀ Dpositive).mp (lower j hj)
     simpa only [mul_comm] using h
-  have rowBound : (((s.b.row k).normSq : Int) : Rat) ≤ 2 ^ 38 := by exact_mod_cast normBound
+  have rowBound : (((s.b.row k).normSq : Int) : Rat) ≤ 2 ^ 37 := by exact_mod_cast normBound
   have term := (gso_term_le_row_norm s.b k j).trans rowBound
-  have square : gsoCoeff s.b k j ^ 2 ≤ (d : Rat) * (2 ^ 38 : Rat) := by
+  have square : gsoCoeff s.b k j ^ 2 ≤ (d : Rat) * (2 ^ 37 : Rat) := by
     calc
       _ ≤ gsoCoeff s.b k j ^ 2 * ((d : Rat) * gsoNorm s.b j) := by
         nth_rw 1 [← mul_one (gsoCoeff s.b k j ^ 2)]
@@ -403,7 +403,7 @@ theorem native_reduction_tight_rows {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (∀ c : Fin n, c.val < j.val → ((s.ν.getRow k).get c).natAbs ≤ 2^238) := by
   let initial := (nativeOuter basis hn fuel).state
   have initialCoordinate (r c : Fin n) : ((initial.b.getRow r).get c).natAbs ≤ 2^19 := by
-    apply natAbs_le_pow_of_sq_le _ 38 19 (by decide)
+    apply natAbs_le_pow_of_sq_le _ 37 19 (by decide)
     exact (coordinate_sq_le_norm initial.b r c).trans
       (nativeOuter_smallNorms basis hn nle fits independent fuel r)
   have active (columns : List (Fin k.val)) (small : columns.length ≤ k.val) (c : Fin n) :
@@ -481,7 +481,7 @@ theorem native_reduction_tight_rows {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     unfold reductionInitialBits
     have := j.isLt
     have := k.isLt
-    change 35*cj.val + 35 + ((38 + (k.val - 1) + 1) / 2 + (k.val - 1)) ≤ 238
+    change 35*cj.val + 35 + ((37 + (k.val - 1) + 1) / 2 + (k.val - 1)) ≤ 238
     have close : cj.val < j.val := before
     omega
 

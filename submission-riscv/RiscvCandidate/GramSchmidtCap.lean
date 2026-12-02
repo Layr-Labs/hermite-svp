@@ -101,24 +101,24 @@ private theorem sizeReduce_gsoCap {n m : Nat} (s : LLLState n m) (k : Nat)
 private theorem sizeReduce_norm_of_gsoCap {n m : Nat} (s : LLLState n m) (k : Nat)
     (valid : s.Valid) (independent : s.b.independent)
     (cap : Nat) (bounded : GramSchmidtCap (s.sizeReduce k) cap) (R : Int)
-    (large : (n : Int) * cap ≤ R) (initial : NormRowsBound s R) : NormRowsBound (s.sizeReduce k) R := by
+    (large : ((n : Int)+3) * cap ≤ 4*R) (initial : NormRowsBound s R) : NormRowsBound (s.sizeReduce k) R := by
   intro i
   by_cases active : i.val = k
   · have hk : k < n := by omega
     have iEq : i = ⟨k, hk⟩ := Fin.eq_of_val_eq active
-    have reset := fully_reduced_row_norm_of_gsoCap (s.sizeReduce k) cap bounded i
+    have reset := fully_reduced_row_norm_quarter (s.sizeReduce k) cap bounded i
       (by
         intro j smaller
         rw [iEq]
         have h := LLLState.sizeReduce_size_reduced s k hk valid independent j.val (by omega)
         simpa only [gsoCoeff] using h)
-    exact reset.trans large
+    omega
   · rw [sizeReduce_b_row_ne s k i active]
     exact initial i
 
 private theorem nativeNext_smallNorms {n m : Nat} (position next : NativePosition n m)
     (good : position.Good) (step : nativeNext position = some next)
-    (cap : Nat) (R : Int) (large : (n : Int) * cap ≤ R)
+    (cap : Nat) (R : Int) (large : ((n : Int)+3) * cap ≤ 4*R)
     (gso : GramSchmidtCap position.state cap) (initial : NormRowsBound position.state R) :
     GramSchmidtCap next.state cap ∧ NormRowsBound next.state R := by
   rcases position with ⟨s, k, hk, hkn⟩
@@ -145,7 +145,7 @@ private theorem nativeNext_smallNorms {n m : Nat} (position next : NativePositio
         swapStep_norm_bound _ k R normsReduced⟩
 
 private theorem nativeLoop_smallNorms {n m : Nat} (position : NativePosition n m)
-    (good : position.Good) (cap : Nat) (R : Int) (large : (n : Int) * cap ≤ R)
+    (good : position.Good) (cap : Nat) (R : Int) (large : ((n : Int)+3) * cap ≤ 4*R)
     (gso : GramSchmidtCap position.state cap) (initial : NormRowsBound position.state R)
     (fuel : Nat) : GramSchmidtCap (loopWithin nativeNext fuel position).state cap ∧
       NormRowsBound (loopWithin nativeNext fuel position).state R := by
@@ -163,21 +163,22 @@ theorem nativeOuter_smallNorms {n : Nat} (basis : Hex.Matrix Int n n)
     (hn : 0 < n) (nle : n ≤ 8)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent) (fuel : Nat) :
-    NormRowsBound (nativeOuter basis hn fuel).state (2 ^ 38) := by
+    NormRowsBound (nativeOuter basis hn fuel).state (2 ^ 37) := by
   let position : NativePosition n n := ⟨LLLState.ofBasis basis, 1, by omega, hn⟩
   have good : position.Good := ⟨HexLLLTheory.LLLState.ofBasis_valid basis, independent⟩
   have initial := initial_norm_bound_35 nle basis fits
   have gso : GramSchmidtCap position.state (2 ^ 35) := fun j =>
     initial_gsoNorm_le_35 nle basis fits j
-  have large : (n : Int) * (2 ^ 35 : Nat) ≤ 2 ^ 38 := by
+  have large : ((n : Int)+3) * (2 ^ 35 : Nat) ≤ 4*2^37 := by
     push_cast
+    have dim : (n : Int) ≤ 8 := by exact_mod_cast nle
     calc
-      _ ≤ 8 * (2 : Int)^35 := mul_le_mul_of_nonneg_right (by exact_mod_cast nle) (by positivity)
-      _ = _ := by decide
-  have row : NormRowsBound position.state (2^38) := by
+      _ ≤ 11 * (2 : Int)^35 := mul_le_mul_of_nonneg_right (by omega) (by positivity)
+      _ ≤ _ := by decide
+  have row : NormRowsBound position.state (2^37) := by
     intro i
     exact (initial i).trans (by decide)
-  exact (nativeLoop_smallNorms position good (2 ^ 35) (2 ^ 38) large gso row fuel).2
+  exact (nativeLoop_smallNorms position good (2 ^ 35) (2 ^ 37) large gso row fuel).2
 
 
 theorem nativeOuter_gramDet_bound {n : Nat} (basis : Hex.Matrix Int n n)

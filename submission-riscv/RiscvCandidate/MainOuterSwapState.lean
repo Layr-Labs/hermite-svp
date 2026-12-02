@@ -21,11 +21,11 @@ private theorem stored_coefficient_width {n : Nat} (reduced : LLLState n n)
     (detBits : Nat → Nat)
     (detBounds : ∀ i : Fin (n+1), reduced.d.get i ≤ 2 ^ detBits i.val)
     (r c : Fin n) (lower : c.val < r.val)
-    (norm : (reduced.b.row r).normSq ≤ (2 : Int) ^ 38) :
-    ((reduced.ν.getRow r).get c).natAbs ≤ 2 ^ ((39 + detBits c.val + detBits (c.val+1)) / 2) := by
+    (norm : (reduced.b.row r).normSq ≤ (2 : Int) ^ 37) :
+    ((reduced.ν.getRow r).get c).natAbs ≤ 2 ^ ((38 + detBits c.val + detBits (c.val+1)) / 2) := by
   let lo : Fin (n+1) := ⟨c.val, Nat.lt_succ_of_lt c.isLt⟩
   let hi : Fin (n+1) := ⟨c.val+1, Nat.succ_lt_succ c.isLt⟩
-  have normRat : ((reduced.b.row r).normSq : Rat) ≤ 2 ^ 38 := by exact_mod_cast norm
+  have normRat : ((reduced.b.row r).normSq : Rat) ≤ 2 ^ 37 := by exact_mod_cast norm
   have dlo : (reduced.d.get lo : Rat) ≤ 2 ^ detBits c.val := by
     exact_mod_cast detBounds lo
   have dhi : (reduced.d.get hi : Rat) ≤ 2 ^ detBits (c.val + 1) := by
@@ -36,28 +36,28 @@ private theorem stored_coefficient_width {n : Nat} (reduced : LLLState n n)
     exact_mod_cast (stored_gram_positive reduced valid reducedIndependent hi).le
   have twoNonneg : (0 : Rat) ≤ 2 := by decide
   let μ := gsoCoeff reduced.b r c
-  have term : μ^2 * ((reduced.d.get hi : Rat) / (reduced.d.get lo : Rat)) ≤ 2 ^ 38 := by
+  have term : μ^2 * ((reduced.d.get hi : Rat) / (reduced.d.get lo : Rat)) ≤ 2 ^ 37 := by
     rw [← gsoNorm_stored_ratio reduced valid reducedIndependent c]
     exact (gso_term_le_row_norm reduced.b r c).trans normRat
-  have scaledTerm : μ^2 * (reduced.d.get hi : Rat) ≤ (2 : Rat)^38 * (reduced.d.get lo : Rat) := by
+  have scaledTerm : μ^2 * (reduced.d.get hi : Rat) ≤ (2 : Rat)^37 * (reduced.d.get lo : Rat) := by
     apply (div_le_iff₀ loPositive).mp
     simpa only [mul_div_assoc] using term
   have eq := HexLLLTheory.lllState_ν_eq_coeffs reduced valid r.val c.val r.isLt c.isLt lower
   change (((reduced.ν.getRow r).get c : Int) : Rat) = (reduced.d.get hi : Rat) * μ at eq
-  have square : ((((reduced.ν.getRow r).get c : Int) : Rat))^2 ≤ (2 : Rat)^(38 + detBits c.val + detBits (c.val+1)) := by
+  have square : ((((reduced.ν.getRow r).get c : Int) : Rat))^2 ≤ (2 : Rat)^(37 + detBits c.val + detBits (c.val+1)) := by
     calc
       _ = (reduced.d.get hi : Rat) * (μ^2 * (reduced.d.get hi : Rat)) := by rw [eq]; ring
-      _ ≤ (reduced.d.get hi : Rat) * ((2 : Rat)^38 * (reduced.d.get lo : Rat)) :=
+      _ ≤ (reduced.d.get hi : Rat) * ((2 : Rat)^37 * (reduced.d.get lo : Rat)) :=
         mul_le_mul_of_nonneg_left scaledTerm hiNonneg
-      _ ≤ (2 : Rat)^detBits (c.val+1) * ((2 : Rat)^38 * (2 : Rat)^detBits c.val) := by
-        have powNonneg : (0 : Rat) ≤ 2^38 := pow_nonneg twoNonneg _
+      _ ≤ (2 : Rat)^detBits (c.val+1) * ((2 : Rat)^37 * (2 : Rat)^detBits c.val) := by
+        have powNonneg : (0 : Rat) ≤ 2^37 := pow_nonneg twoNonneg _
         exact mul_le_mul dhi (mul_le_mul_of_nonneg_left dlo powNonneg)
           (mul_nonneg powNonneg loPositive.le) (pow_nonneg twoNonneg _)
       _ = _ := by
-        have exponent : detBits (c.val+1) + (38 + detBits c.val) = 38 + detBits c.val + detBits (c.val+1) := by
+        have exponent : detBits (c.val+1) + (37 + detBits c.val) = 37 + detBits c.val + detBits (c.val+1) := by
           omega
         rw [← pow_add, ← pow_add, exponent]
-  exact natAbs_le_pow_of_sq_le _ (38 + detBits c.val + detBits (c.val+1)) (((39 + detBits c.val + detBits (c.val+1)) / 2))
+  exact natAbs_le_pow_of_sq_le _ (37 + detBits c.val + detBits (c.val+1)) (((38 + detBits c.val + detBits (c.val+1)) / 2))
     (by omega) (by exact_mod_cast square)
 
 private theorem native_sizeReduced_laterCoefficient_width {n : Nat}
@@ -67,13 +67,13 @@ private theorem native_sizeReduced_laterCoefficient_width {n : Nat}
     (bounds : ∀ i : Fin (n+1), ((nativeOuter basis hn processed).state.sizeReduce k).d.get i ≤ 2 ^ detBits i.val)
     (r c : Fin n) (later : k < r.val) (lower : c.val < r.val) :
     ((((nativeOuter basis hn processed).state.sizeReduce k).ν.getRow r).get c).natAbs ≤
-      2 ^ ((39 + detBits c.val + detBits (c.val+1)) / 2) := by
+      2 ^ ((38 + detBits c.val + detBits (c.val+1)) / 2) := by
   let s := (nativeOuter basis hn processed).state
   let reduced := s.sizeReduce k
   have good := nativeOuter_good basis hn independent processed
   have valid := LLLState.sizeReduce_valid s k good.1
   have reducedIndependent := LLLState.sizeReduce_independent s k good.2 good.1 valid
-  have norm : (reduced.b.row r).normSq ≤ (2 : Int) ^ 38 := by
+  have norm : (reduced.b.row r).normSq ≤ (2 : Int) ^ 37 := by
     rw [sizeReduce_b_row_ne s k r (by omega)]
     exact nativeOuter_smallNorms basis hn nle fits independent processed r
   exact stored_coefficient_width reduced valid reducedIndependent detBits bounds r c lower norm

@@ -9,7 +9,7 @@ def gramDetBits (i : Nat) : Nat := 35 * i
 def swapDetBits (k denBits i : Nat) : Nat := if i = k then denBits else gramDetBits i
 
 def swapCoefficientBits (k denBits column : Nat) : Nat :=
-  (39 + swapDetBits k denBits column + swapDetBits k denBits (column+1)) / 2
+  (38 + swapDetBits k denBits column + swapDetBits k denBits (column+1)) / 2
 
 def swapNumeratorBits (d a p b : Nat) : Nat := max (d + a) (p + b) + 1
 

@@ -107,6 +107,42 @@ theorem fully_reduced_row_norm_of_gsoCap {n m : Nat} (s : LLLState n m)
       _ = (n : Rat) * cap := by simp
   exact_mod_cast sum
 
+/-- In a size-reduced row the diagonal coefficient is one and the
+strictly earlier coefficients have magnitude at most one half. -/
+theorem fully_reduced_row_norm_quarter {n m : Nat} (s : LLLState n m)
+    (cap : Nat) (bounded : ∀ j : Fin n, gsoNorm s.b j ≤ cap) (k : Fin n)
+    (reduced : ∀ j : Fin n, j.val < k.val →
+      4 * gsoCoeff s.b k j * gsoCoeff s.b k j ≤ 1) :
+    4 * (s.b.row k).normSq ≤ ((n : Int) + 3) * cap := by
+  have pointwise (j : Fin n) :
+      4 * (gsoCoeff s.b k j ^ 2 * gsoNorm s.b j) ≤
+        (cap : Rat) + if j = k then 3 * cap else 0 := by
+    rcases lt_trichotomy j.val k.val with earlier | equal | later
+    · have unequal : j ≠ k := fun h => (Nat.ne_of_lt earlier) (congrArg Fin.val h)
+      have factor : 4 * gsoCoeff s.b k j ^ 2 ≤ 1 := by
+        simpa [pow_two, mul_assoc] using reduced j earlier
+      have product := mul_le_mul factor (bounded j) (gsoNorm_nonneg s.b j) (by norm_num : (0:Rat)≤1)
+      simpa [if_neg unequal, mul_assoc] using product
+    · have same : j = k := Fin.ext equal
+      subst j
+      have h := Hex.GramSchmidt.Int.coeffs_diag s.b k.val k.isLt
+      change gsoCoeff s.b k k = 1 at h
+      rw [h,if_pos rfl]
+      simp only [one_pow,one_mul]
+      push_cast
+      linarith [bounded k]
+    · have unequal : j ≠ k := fun h => (Nat.ne_of_gt later) (congrArg Fin.val h)
+      have h := Hex.GramSchmidt.Int.coeffs_upper s.b k.val j.val k.isLt j.isLt later
+      change gsoCoeff s.b k j = 0 at h
+      simp [h,unequal]
+  have rat : 4 * (((s.b.row k).normSq : Int) : Rat) ≤ ((n : Rat)+3) * cap := by
+    rw [row_norm_decomposition,Finset.mul_sum]
+    refine (Finset.sum_le_sum (fun j _ => pointwise j)).trans_eq ?_
+    rw [Finset.sum_add_distrib]
+    simp
+    ring
+  exact_mod_cast rat
+
 theorem fully_reduced_row_norm_le {n m : Nat} (s : LLLState n m)
     (valid : s.Valid) (independent : s.b.independent) (D : Nat)
     (bound : ∀ j, s.d.get j ≤ D) (k : Fin n)
