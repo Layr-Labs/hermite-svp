@@ -23,7 +23,7 @@ def scanInstructions : List Instr :=
   [.BEQ .x20 .x0 112, .ADDI .x20 .x20 (-1), .SRLI .x5 .x20 5,
    .SLLI .x5 .x5 3, .ADD .x5 .x17 .x5, .LD .x5 .x5 16,
    .ANDI .x6 .x20 31, .SRL .x11 .x5 .x6, .ANDI .x11 .x11 1,
-   .LUI .x10 536, .JAL .x1 (-320)]
+   .LUI .x10 536, .JAL .x1 376]
 
 def scanState (state : State) (i : Nat) : State :=
   (scanInstructions.take i).foldl execInstrBr state
@@ -112,7 +112,7 @@ theorem run_scan (state : State)
 
 theorem scanEnd_pc (state : State) (running : state.getReg .x20 ≠ 0)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 868)) :
-    (scanEnd state).pc = BitVec.ofNat 64 (4096 + 4 * Program.shift_oneIndex) := by
+    (scanEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 972) := by
   rw [scanEnd, scanState_next state ⟨10, by decide⟩]
   simp only [scanInstructions, List.getElem_cons_succ, List.getElem_cons_zero,
     execInstrBr, MachineState.setReg, MachineState.setPC]
@@ -166,7 +166,7 @@ private theorem decrement_counter (state : State) :
       state.getReg .x20 + signExtend12 (-1) := rfl
 
 private theorem shiftCall_target (state : State) :
-    (execInstrBr state (.JAL .x1 (-320))).getReg .x10 = state.getReg .x10 := rfl
+    (execInstrBr state (.JAL .x1 376)).getReg .x10 = state.getReg .x10 := rfl
 
 private theorem set_remainder_target (state : State) :
     (execInstrBr state (.LUI .x10 536)).getReg .x10 = remainderAddress := rfl
@@ -203,7 +203,7 @@ theorem scanEnd_counter (state : State) :
 theorem scanEnd_target (state : State) :
     (scanEnd state).getReg .x10 = remainderAddress := by
   rw [scanEnd, scanState_next state ⟨10, by decide⟩]
-  change (execInstrBr (scanState state 10) (.JAL .x1 (-320))).getReg .x10 = _
+  change (execInstrBr (scanState state 10) (.JAL .x1 376)).getReg .x10 = _
   rw [shiftCall_target]
   rw [scanState_next state ⟨9, by decide⟩]
   exact set_remainder_target (scanState state 9)

@@ -984,7 +984,7 @@ def code : List (BitVec 32) := [
   0x0062d5b3, -- srl x11,x5,x6
   0x0015f593, -- andi x11,x11,1
   0x00218537, -- lui x10,536
-  0xec1ff0ef, -- jal x1,shift_one
+  0x178000ef, -- jal x1,leaf_shift
   0x002185b7, -- lui x11,536
   0x00090613, -- addi x12,x18,0
   0xb15ff0ef, -- jal x1,compare_abs
@@ -1001,7 +1001,7 @@ def code : List (BitVec 32) := [
   -- div_quotient_bit:
   0x00080513, -- addi x10,x16,0
   0x000a8593, -- addi x11,x21,0
-  0xe81ff0ef, -- jal x1,shift_one
+  0x138000ef, -- jal x1,leaf_shift
   0xf95ff06f, -- jal x0,div_bit
   -- div_unsigned_done:
   0x02098e63, -- beq x19,x0,div_done
@@ -1089,6 +1089,31 @@ def code : List (BitVec 32) := [
   -- div_sub_normalize:
   0x979ff0ef, -- jal x1,normalize
   0xec1ff06f, -- jal x0,div_set_quotient_bit
+  -- leaf_shift:
+  0x00853283, -- ld x5,8(x10)
+  0x00058313, -- addi x6,x11,0
+  0x00050393, -- addi x7,x10,0
+  0x00028493, -- addi x9,x5,0
+  0xfff00793, -- addi x15,x0,-1
+  0x0207d793, -- srli x15,x15,32
+  0x02028463, -- beq x5,x0,leaf_shift_carry
+  -- leaf_shift_digit:
+  0x0103b403, -- ld x8,16(x7)
+  0x00141413, -- slli x8,x8,1
+  0x00640433, -- add x8,x8,x6
+  0x02045313, -- srli x6,x8,32
+  0x00f47433, -- and x8,x8,x15
+  0x0083b823, -- sd x8,16(x7)
+  0x00838393, -- addi x7,x7,8
+  0xfff28293, -- addi x5,x5,-1
+  0xfe0290e3, -- bne x5,x0,leaf_shift_digit
+  -- leaf_shift_carry:
+  0x00030863, -- beq x6,x0,leaf_shift_return
+  0x0063b823, -- sd x6,16(x7)
+  0x00148493, -- addi x9,x9,1
+  0x00953423, -- sd x9,8(x10)
+  -- leaf_shift_return:
+  0x00008067, -- jalr x0,x1,0
 ]
 
 def image : Image := ⟨code, []⟩

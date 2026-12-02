@@ -102,8 +102,8 @@ theorem run_remaining (state : State) (negative : Bool)
       simp [noQuotient]
     have bitCost : firstSteps ≤ (if bit < cutoff then
         if bit < quotientBits+1 then expensiveBitBudget numerator.length divisor.length quotientBits
-        else 81+22*divisor.length
-        else 81 + 12 * divisor.length) := by
+        else 51+19*divisor.length
+        else 51 + 9 * divisor.length) := by
       by_cases reachesWidth : bit < cutoff
       · rw [if_pos reachesWidth]
         by_cases needsSubtract : bit < quotientBits+1

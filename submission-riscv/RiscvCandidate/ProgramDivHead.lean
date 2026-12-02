@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramDivRead
+import RiscvCandidate.ProgramLeafShift
 
 /-! Scan one numerator bit and perform the actual in-place remainder shift. -/
 
@@ -9,12 +10,6 @@ open Riscv RiscvZkvm.Rv64 ProgramLayout ProgramMemory
 set_option maxRecDepth 10000
 set_option maxHeartbeats 400000
 
-def headEnd (state : State) (remainderDigits : List Nat) : State :=
-  ProgramShift.shiftEnd (scanEnd state) remainderDigits.length
-
-def headCycles (state : State) (remainderDigits : List Nat) : Nat :=
-  11 + ProgramShift.shiftCycles (scanEnd state) remainderDigits.length
-
 def headDigits (state : State) (remainderDigits : List Nat) : List Nat :=
   shiftedDigits remainderDigits (selectedBit state).toNat
 
@@ -24,18 +19,6 @@ theorem scanEnd_stores (state : State) (address : Word) (negative : Bool)
   unfold Stores MachineState.getMem at *
   rw [scanEnd_memory]
   exact stored
-
-theorem scanEnd_shiftFrame (state : State) :
-    ProgramShift.frameBase (scanEnd state) = ProgramShift.frameBase state := by
-  unfold ProgramShift.frameBase
-  rw [scanEnd_register_frame state .x2 (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide)]
-
-theorem headCycles_bound (state : State) (digits : List Nat) :
-    headCycles state digits ≤ 38 + 12 * digits.length := by
-  have bound := ProgramShift.shiftCycles_bound (scanEnd state) digits.length
-  unfold headCycles
-  omega
 
 theorem headDigits_value (state : State) (numeratorDigits remainderDigits : List Nat)
     (negative : Bool) (bit : Nat)
@@ -49,6 +32,14 @@ theorem headDigits_value (state : State) (numeratorDigits remainderDigits : List
     remainderStored.2.2.2.1 (selectedBit_lt_two state)]
   rw [selectedBit_toNat state numeratorDigits negative numeratorStored bit counter inside]
 
+structure HeadResult (start finish : State) (remainder : List Nat) : Prop where
+  pc : finish.pc = BitVec.ofNat 64 (4096+4*879)
+  stored : Stores finish remainderAddress false (headDigits start remainder)
+  registers : ∀ reg ∈ [Reg.x2,.x16,.x17,.x18,.x19], finish.getReg reg = start.getReg reg
+  counter : finish.getReg .x20 = bitIndex start
+  memory : ∀ address, (∀ offset < 4096, address ≠ wordAddress remainderAddress offset) →
+    finish.getMem address = start.getMem address
+
 theorem run_head (state : State) (numeratorDigits remainderDigits : List Nat)
     (negative : Bool) (bit : Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 868))
@@ -58,12 +49,9 @@ theorem run_head (state : State) (numeratorDigits remainderDigits : List Nat)
     (inside : bit < 32 * numeratorDigits.length)
     (room : remainderDigits.length < 256)
     (numeratorSafe : SlotSafe (state.getReg .x17))
-    (remainderSafe : SlotSafe remainderAddress)
-    (frameSafe : RegionSafe (ProgramShift.frameBase state) 48)
-    (frameDisjoint : RegionsDisjoint remainderAddress Program.integerBytes
-      (ProgramShift.frameBase state) 48) :
-    Runs Program.image state (headEnd state remainderDigits)
-      (headCycles state remainderDigits) (headCycles state remainderDigits) := by
+    (remainderSafe : SlotSafe remainderAddress) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧
+      steps ≤ 23+9*remainderDigits.length ∧ HeadResult state finish remainderDigits := by
   have bounded := numeratorStored.2.2.1
   have small : bit + 1 < 2 ^ 64 := by change numeratorDigits.length ≤ 256 at bounded; omega
   have running : state.getReg .x20 ≠ 0 := by
@@ -78,94 +66,25 @@ theorem run_head (state : State) (numeratorDigits remainderDigits : List Nat)
   have stored : Stores (scanEnd state) ((scanEnd state).getReg .x10) false remainderDigits := by
     rw [scanEnd_target]
     exact scanEnd_stores state remainderAddress false remainderDigits remainderStored
-  have shift := ProgramShift.run_shift_stored (scanEnd state) remainderDigits
-    (scanEnd_pc state running pc) stored room
-    (by rw [scanEnd_target]; exact remainderSafe)
-    (by rw [scanEnd_shiftFrame]; exact frameSafe)
-    (by rw [scanEnd_target, scanEnd_shiftFrame]; exact frameDisjoint)
-  exact scan.thenDo shift
-
-theorem headEnd_stores (state : State) (remainderDigits : List Nat)
-    (remainderStored : Stores state remainderAddress false remainderDigits)
-    (room : remainderDigits.length < 256)
-    (remainderSafe : SlotSafe remainderAddress)
-    (frameSafe : RegionSafe (ProgramShift.frameBase state) 48)
-    (frameDisjoint : RegionsDisjoint remainderAddress Program.integerBytes
-      (ProgramShift.frameBase state) 48) :
-    Stores (headEnd state remainderDigits) remainderAddress false
-      (headDigits state remainderDigits) := by
-  have stored : Stores (scanEnd state) ((scanEnd state).getReg .x10) false remainderDigits := by
-    rw [scanEnd_target]
-    exact scanEnd_stores state remainderAddress false remainderDigits remainderStored
-  have result := ProgramShift.shiftEnd_stores (scanEnd state) remainderDigits stored
-    (by rw [scanEnd_bit]; exact selectedBit_lt_two state) room
-    (by rw [scanEnd_target]; exact remainderSafe)
-    (by rw [scanEnd_shiftFrame]; exact frameSafe)
-    (by rw [scanEnd_target, scanEnd_shiftFrame]; exact frameDisjoint)
-  simpa only [scanEnd_target, scanEnd_bit, headEnd, headDigits] using result
-
-theorem headEnd_pc (state : State) (remainderDigits : List Nat)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 868))
-    (running : state.getReg .x20 ≠ 0)
-    (room : remainderDigits.length < 256)
-    (remainderSafe : SlotSafe remainderAddress)
-    (frameSafe : RegionSafe (ProgramShift.frameBase state) 48)
-    (frameDisjoint : RegionsDisjoint remainderAddress Program.integerBytes
-      (ProgramShift.frameBase state) 48) :
-    (headEnd state remainderDigits).pc = BitVec.ofNat 64 (4096 + 4 * 879) := by
-  rw [headEnd, ProgramShift.shiftEnd_pc _ _ room
-    (by rw [scanEnd_target]; exact remainderSafe)
-    (by rw [scanEnd_shiftFrame]; exact frameSafe)
-    (by rw [scanEnd_target, scanEnd_shiftFrame]; exact frameDisjoint),
-    scanEnd_return state running pc]
-  rfl
-
-theorem headEnd_counter (state : State) (remainderDigits : List Nat)
-    (room : remainderDigits.length < 256)
-    (remainderSafe : SlotSafe remainderAddress)
-    (frameSafe : RegionSafe (ProgramShift.frameBase state) 48)
-    (frameDisjoint : RegionsDisjoint remainderAddress Program.integerBytes
-      (ProgramShift.frameBase state) 48) :
-    (headEnd state remainderDigits).getReg .x20 = bitIndex state := by
-  rw [headEnd, ProgramShift.shiftEnd_registers _ _ room
-    (by rw [scanEnd_target]; exact remainderSafe)
-    (by rw [scanEnd_shiftFrame]; exact frameSafe)
-    (by rw [scanEnd_target, scanEnd_shiftFrame]; exact frameDisjoint)
-    .x20 (by decide) (by decide) (by decide) (by decide) (by decide),
-    scanEnd_counter]
-
-theorem headEnd_registers (state : State) (remainderDigits : List Nat)
-    (room : remainderDigits.length < 256)
-    (remainderSafe : SlotSafe remainderAddress)
-    (frameSafe : RegionSafe (ProgramShift.frameBase state) 48)
-    (frameDisjoint : RegionsDisjoint remainderAddress Program.integerBytes
-      (ProgramShift.frameBase state) 48)
-    (reg : Reg) (h1 : reg ≠ .x1) (h5 : reg ≠ .x5) (h6 : reg ≠ .x6)
-    (h7 : reg ≠ .x7) (h10 : reg ≠ .x10) (h11 : reg ≠ .x11) (h20 : reg ≠ .x20) :
-    (headEnd state remainderDigits).getReg reg = state.getReg reg := by
-  rw [headEnd, ProgramShift.shiftEnd_registers _ _ room
-    (by rw [scanEnd_target]; exact remainderSafe)
-    (by rw [scanEnd_shiftFrame]; exact frameSafe)
-    (by rw [scanEnd_target, scanEnd_shiftFrame]; exact frameDisjoint) reg h5 h6 h7 h10 h11]
-  exact scanEnd_register_frame state reg h1 h5 h6 h10 h11 h20
-
-theorem headEnd_memory (state : State) (remainderDigits : List Nat)
-    (room : remainderDigits.length < 256) (address : Word)
-    (outsideRemainder : ∀ offset < 4096, address ≠ wordAddress remainderAddress offset)
-    (outsideFrame : ∀ offset < 48,
-      address ≠ wordAddress (ProgramShift.frameBase state) offset) :
-    (headEnd state remainderDigits).getMem address = state.getMem address := by
-  rw [headEnd, ProgramShift.shiftEnd_memory_frame]
-  · exact congrFun (scanEnd_memory state) address
-  · rw [scanEnd_target]
-    exact outsideRemainder 8 (by decide)
-  · intro i hi
-    rw [scanEnd_target]
-    exact outsideRemainder (16 + 8 * i) (by omega)
-  · intro i
-    rw [scanEnd_shiftFrame]
-    exact outsideFrame (8 * i.val) (by omega)
-
-attribute [irreducible] headEnd
+  obtain ⟨finish,steps,shift,budget,result⟩ := LeafShift.run_shift (scanEnd state) remainderDigits
+    (scanEnd_pc state running pc) stored (by rw [scanEnd_bit]; exact selectedBit_lt_two state)
+    room (by rw [scanEnd_target]; exact remainderSafe)
+  refine ⟨finish,11+steps,scan.thenDo shift,by omega,?_,?_,?_,?_,?_⟩
+  · change finish.pc = _
+    rw [result.pc,scanEnd_return state running pc]
+    rfl
+  · simpa only [headDigits,scanEnd_target,scanEnd_bit] using result.stored
+  · intro reg member
+    have stable : reg ∈ [Reg.x1,.x2,.x10,.x11,.x16,.x17,.x18,.x19,.x20] := by
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at member ⊢
+      tauto
+    refine (result.stable reg stable).trans ?_
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at member
+    rcases member with rfl|rfl|rfl|rfl|rfl <;>
+      exact scanEnd_register_frame state _ (by decide) (by decide) (by decide)
+        (by decide) (by decide) (by decide)
+  · exact (result.stable .x20 (by simp)).trans (scanEnd_counter state)
+  · intro address outside
+    exact (result.memory address (by rwa [scanEnd_target])).trans (congrFun (scanEnd_memory state) address)
 
 end HermiteSVP.RiscvCandidate.ProgramDiv

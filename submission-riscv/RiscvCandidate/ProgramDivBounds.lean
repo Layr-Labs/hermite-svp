@@ -113,7 +113,7 @@ def phaseCutoff (dividend divisor numeratorBits quotientBits : Nat) : Nat :=
     (min (numeratorBits + 1 - 32 * (divisor - 1)) (quotientBits + 33))
 
 def expensiveBitBudget (dividend divisor quotientBits : Nat) : Nat :=
-  106 + 12 * divisor + 12 * min (dividend + 1 - divisor) (quotientBits / 32 + 1) +
+  76 + 9 * divisor + 9 * min (dividend + 1 - divisor) (quotientBits / 32 + 1) +
     30 * divisor
 
 def threePhase (cheap compare expensive cut qCut remaining : Nat) : Nat :=
@@ -158,7 +158,7 @@ theorem threePhase_mono {cheap compare exp₁ exp₂ cut₁ cut₂ qCut rem₁ r
     (Nat.mul_le_mul_left _ (Nat.sub_le_sub_right mid _))
 
 def phaseBudget (dividend divisor numeratorBits quotientBits remaining : Nat) : Nat :=
-  threePhase (81+12*divisor) (81+22*divisor)
+  threePhase (51+9*divisor) (51+19*divisor)
     (expensiveBitBudget dividend divisor quotientBits)
     (phaseCutoff dividend divisor numeratorBits quotientBits) (quotientBits+1) remaining
 
@@ -167,8 +167,8 @@ theorem phaseBudget_step (dividend divisor numeratorBits quotientBits bit : Nat)
       phaseBudget dividend divisor numeratorBits quotientBits bit +
       (if bit < phaseCutoff dividend divisor numeratorBits quotientBits then
         if bit < quotientBits+1 then expensiveBitBudget dividend divisor quotientBits
-        else 81+22*divisor
-       else 81+12*divisor) :=
+        else 51+19*divisor
+       else 51+9*divisor) :=
   threePhase_step _ _ _ _ _ _
 
 theorem prefix_lt_of_bit_ge_cutoff {num bit left right : Nat}

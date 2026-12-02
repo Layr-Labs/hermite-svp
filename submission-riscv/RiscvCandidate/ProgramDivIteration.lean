@@ -71,79 +71,53 @@ theorem run_iteration (state : State) (negative : Bool)
     (remainderSmall : limbValue remainder < limbValue divisor)
     (layout : LoopLayout state) :
     ∃ finish steps outputQ outputR, Runs Program.image state finish steps steps ∧
-      steps ≤ 12 * remainder.length + 12 * quotient.length +
-        (if (headDigits state remainder).length < divisor.length then 81
+      steps ≤ 9 * remainder.length + 9 * quotient.length +
+        (if (headDigits state remainder).length < divisor.length then 51
          else if limbValue (headDigits state remainder) < limbValue divisor then
-           81 + 10 * divisor.length
-         else 106 + 30 * divisor.length) ∧
+           51 + 10 * divisor.length
+         else 76 + 30 * divisor.length) ∧
       IterationResult state finish negative numerator quotient remainder divisor outputQ outputR bit := by
-  have frameSafe := smallFrame_safe state layout.stackSafe
-  have frameDisjoint := smallFrame_disjoint state remainderAddress layout.stackSafe layout.remainderStack
-  have headRun := run_head state numerator remainder negative bit pc numeratorStored remainderStored
-    counter inside remainderRoom layout.numeratorSafe layout.remainderSafe frameSafe frameDisjoint
-  have running : state.getReg .x20 ≠ 0 := by
-    rw [counter]
-    intro equal
-    have bound := numeratorStored.2.2.1
-    have small : bit + 1 < 2 ^ 64 := by change numerator.length ≤ 256 at bound; omega
-    have value := congrArg BitVec.toNat equal
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt small] at value
-    change bit + 1 = 0 at value
-    omega
-  have headRegs : LoopPreserved state (headEnd state remainder) := by
-    intro reg member
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl | rfl | rfl | rfl <;>
-      exact headEnd_registers state remainder remainderRoom layout.remainderSafe frameSafe frameDisjoint
-        _ (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-  have headMemory (address : Word) (outsideR : OutsideSlot address remainderAddress)
-      (outsideFrame : OutsideStack state address) :
-      (headEnd state remainder).getMem address = state.getMem address :=
-    headEnd_memory state remainder remainderRoom address outsideR
-      (outside_smallFrame state address outsideFrame)
+  obtain ⟨scanned,headSteps,headRun,headBudget,head⟩ := run_head state numerator remainder negative bit
+    pc numeratorStored remainderStored counter inside remainderRoom layout.numeratorSafe layout.remainderSafe
+  have headRegs : LoopPreserved state scanned := head.registers
   have keep (base : Word) (sign : Bool) (digits : List Nat)
       (stored : Stores state base sign digits) (safe : SlotSafe base)
-      (separate : SlotsDisjoint base remainderAddress)
-      (stack : RegionsDisjoint base 4096 (ProgramFrame144.frameBase state) 144) :
-      Stores (headEnd state remainder) base sign digits := by
+      (separate : SlotsDisjoint base remainderAddress) :
+      Stores scanned base sign digits := by
     apply stores_of_slot_memory state _ base sign digits stored
     intro offset offsetBound
-    exact headMemory _ (outside_of_disjoint safe layout.remainderSafe separate offset offsetBound)
-      (outside_of_disjoint safe layout.stackSafe stack offset offsetBound)
-  have headQ : Stores (headEnd state remainder)
-      ((headEnd state remainder).getReg .x16) false quotient := by
+    exact head.memory _ (outside_of_disjoint safe layout.remainderSafe separate offset offsetBound)
+  have headQ : Stores scanned
+      (scanned.getReg .x16) false quotient := by
     rw [headRegs .x16 (by simp)]
-    exact keep _ false quotient quotientStored layout.quotientSafe layout.quotientRemainder layout.quotientStack
-  have headD : Stores (headEnd state remainder)
-      ((headEnd state remainder).getReg .x18) false divisor := by
+    exact keep _ false quotient quotientStored layout.quotientSafe layout.quotientRemainder
+  have headD : Stores scanned
+      (scanned.getReg .x18) false divisor := by
     rw [headRegs .x18 (by simp)]
-    exact keep _ false divisor divisorStored layout.divisorSafe layout.divisorRemainder layout.divisorStack
+    exact keep _ false divisor divisorStored layout.divisorSafe layout.divisorRemainder
   have shiftedSmall : limbValue (headDigits state remainder) < 2 * limbValue divisor := by
     rw [headDigits_value state numerator remainder negative bit numeratorStored remainderStored counter inside]
     have bitBound : (Nat.testBit (limbValue numerator) bit).toNat ≤ 1 := by cases Nat.testBit (limbValue numerator) bit <;> decide
     omega
   obtain ⟨finish, bodySteps, outputQ, outputR, bodyRun, bodyCost, finalPC, finalQ, finalR,
     finalD, qValue, rValue, qLength, rLength, bodyRegs, bodyMemory⟩ :=
-    run_body (headEnd state remainder) quotient (headDigits state remainder) divisor
-      (headEnd_pc state remainder pc running remainderRoom layout.remainderSafe frameSafe frameDisjoint)
-      headQ (headEnd_stores state remainder remainderStored remainderRoom layout.remainderSafe
-        frameSafe frameDisjoint) headD shiftedSmall quotientRoom
+    run_body scanned quotient (headDigits state remainder) divisor
+      head.pc headQ head.stored headD shiftedSmall quotientRoom
       (layout.toLayout.of_registers (headRegs .x2 (by simp)) (headRegs .x16 (by simp))
         (headRegs .x18 (by simp)))
   have memory (address : Word) (outsideQ : OutsideSlot address (state.getReg .x16))
       (outsideR : OutsideSlot address remainderAddress)
       (outsideS : OutsideSlot address scratchAddress) (outsideFrame : OutsideStack state address) :
       finish.getMem address = state.getMem address := by
-    rw [bodyMemory address ?_ outsideR outsideS ?_, headMemory address outsideR outsideFrame]
+    rw [bodyMemory address ?_ outsideR outsideS ?_, head.memory address outsideR]
     · rw [headRegs .x16 (by simp)]
       exact outsideQ
-    · change Outside _ (ProgramFrame144.frameBase (headEnd state remainder)) 144
+    · change Outside _ (ProgramFrame144.frameBase scanned) 144
       rw [headRegs.frame]
       exact outsideFrame
-  refine ⟨finish, headCycles state remainder + bodySteps, outputQ, outputR,
+  refine ⟨finish, headSteps + bodySteps, outputQ, outputR,
     headRun.thenDo bodyRun, ?_, finalPC, ?_, finalR, ?_, ?_, ?_, ?_, ?_, memory⟩
-  · have headCost := headCycles_bound state remainder
-    by_cases smaller : (headDigits state remainder).length < divisor.length
+  · by_cases smaller : (headDigits state remainder).length < divisor.length
     · simp only [if_pos smaller] at bodyCost ⊢
       omega
     · by_cases less : limbValue (headDigits state remainder) < limbValue divisor <;>
@@ -166,7 +140,7 @@ theorem run_iteration (state : State) (negative : Bool)
       tauto
     exact (bodyRegs reg bodyMember).trans (headRegs reg member)
   · rw [bodyRegs .x20 (by simp),
-      headEnd_counter state remainder remainderRoom layout.remainderSafe frameSafe frameDisjoint,
+      head.counter,
       bitIndex_eq state bit counter]
 
 end HermiteSVP.RiscvCandidate.ProgramDiv

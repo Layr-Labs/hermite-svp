@@ -62,9 +62,9 @@ theorem run_body (state : State) (quotient remainder divisor : List Nat)
     (layout : Layout state) :
     ∃ finish steps outputQ outputR,
       Runs Program.image state finish steps steps ∧
-      steps ≤ 12 * quotient.length + (if remainder.length < divisor.length then 43
-        else if limbValue remainder < limbValue divisor then 43 + 10 * divisor.length
-        else 30 * divisor.length + 68) ∧
+      steps ≤ 9 * quotient.length + (if remainder.length < divisor.length then 28
+        else if limbValue remainder < limbValue divisor then 28 + 10 * divisor.length
+        else 30 * divisor.length + 53) ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 868) ∧
       Stores finish (state.getReg .x16) false outputQ ∧
       Stores finish remainderAddress false outputR ∧
@@ -99,8 +99,6 @@ theorem run_body (state : State) (quotient remainder divisor : List Nat)
     qRegs, qMemory⟩ :=
     run_quotientStage reduced quotient rPC reducedQ quotientRoom bit
       (by rw [rRegs.q]; exact layout.quotientSafe)
-      (by rw [rRegs.frame]; exact layout.stackSafe)
-      (by rw [rRegs.q, rRegs.frame]; exact layout.quotientStack)
   have memory (address : BitVec 64) (outsideQ : OutsideSlot address (state.getReg .x16))
       (outsideR : OutsideSlot address remainderAddress)
       (outsideS : OutsideSlot address scratchAddress) (outsideFrame : OutsideStack state address) :
@@ -154,7 +152,7 @@ theorem values_step (q r d shifted : Nat) (bit : Bool)
 
 theorem body_budget (qLength dLength : Nat)
     (hq : qLength < 256) (hd : dLength < 256) :
-    12 * qLength + 30 * dLength + 68 ≤ 16730 := by
+    9 * qLength + 30 * dLength + 53 ≤ 16730 := by
   omega
 
 end HermiteSVP.RiscvCandidate.ProgramDivBody
