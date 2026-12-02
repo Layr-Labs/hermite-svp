@@ -66,9 +66,14 @@ theorem run_head (state : State) (numeratorDigits remainderDigits : List Nat)
   have stored : Stores (scanEnd state) ((scanEnd state).getReg .x10) false remainderDigits := by
     rw [scanEnd_target]
     exact scanEnd_stores state remainderAddress false remainderDigits remainderStored
-  obtain ⟨finish,steps,shift,budget,result⟩ := LeafShift.run_shift (scanEnd state) remainderDigits
+  obtain ⟨finish,steps,shift,amortized,result⟩ := LeafShift.run_shift (scanEnd state) remainderDigits
     (scanEnd_pc state running pc) stored (by rw [scanEnd_bit]; exact selectedBit_lt_two state)
     room (by rw [scanEnd_target]; exact remainderSafe)
+  have growth : (shiftedDigits remainderDigits ((scanEnd state).getReg .x11).toNat).length ≤
+      remainderDigits.length+1 := by
+    rw [shiftedDigits_length remainderDigits _ stored.2.2.2.1
+      (by rw [scanEnd_bit]; exact selectedBit_lt_two state)]
+    split <;> omega
   refine ⟨finish,11+steps,scan.thenDo shift,by omega,?_,?_,?_,?_,?_⟩
   · change finish.pc = _
     rw [result.pc,scanEnd_return state running pc]

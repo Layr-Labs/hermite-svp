@@ -27,7 +27,7 @@ structure LoopResult (start finish : State) (negative : Bool)
     OutsideStack start address → finish.getMem address = start.getMem address
 
 def divisionLoopBudget (numeratorBits divisorBits quotientBits : Nat) : Nat :=
-  phaseSup numeratorBits divisorBits quotientBits
+  phaseSup numeratorBits divisorBits quotientBits + 3*(quotientBits/32+1)
 
 theorem run_remaining (state : State) (negative : Bool)
     (numerator quotient remainder divisor : List Nat) (remaining numeratorBits divisorBits quotientBits : Nat)
@@ -46,11 +46,13 @@ theorem run_remaining (state : State) (negative : Bool)
       (limbValue quotient) (limbValue remainder))
     (layout : LoopLayout state) :
     ∃ finish steps outputQ outputR, Runs Program.image state finish steps steps ∧
-      steps ≤ phaseBudget numerator.length divisor.length numeratorBits quotientBits remaining ∧ LoopResult state finish negative numerator divisor outputQ outputR := by
+      steps + 3*quotient.length ≤
+        phaseBudget numerator.length divisor.length numeratorBits quotientBits remaining +
+          3*outputQ.length ∧ LoopResult state finish negative numerator divisor outputQ outputR := by
   induction remaining generalizing state quotient remainder with
   | zero =>
     have values := invariant.finish
-    refine ⟨state, 0, quotient, remainder, Runs.zero _ _, Nat.zero_le _, ?_⟩
+    refine ⟨state, 0, quotient, remainder, Runs.zero _ _, by omega, ?_⟩
     exact ⟨pc, quotientStored, remainderStored, numeratorStored, divisorStored,
       values.1, values.2, fun _ _ => rfl, counter, fun _ _ _ _ _ => rfl⟩
   | succ bit ih =>
@@ -74,9 +76,8 @@ theorem run_remaining (state : State) (negative : Bool)
     have qLength : quotient.length ≤ numerator.length + 1 - divisor.length :=
       LimbCapacity.length_le_of_lt_capacity quotient _
         quotientStored.2.2.2.2.2.1 qBound
-    have quotientCap : quotient.length ≤ quotientBits / 32 + 1 :=
-      LimbCapacity.length_le_of_le_pow quotient _ quotientStored.2.2.2.2.2.1
-        (invariant.quotient_le_div.trans quotientBound)
+    have quotientCap := liveQuotient_bound quotient quotientStored.2.2.2.2.2.1
+      qLength invariant quotientBound
     have rLength : remainder.length ≤ divisor.length :=
       LimbCapacity.length_le_of_lt_capacity remainder _
         remainderStored.2.2.2.2.2.1 (invariant.2.trans divisorFits)
@@ -100,15 +101,15 @@ theorem run_remaining (state : State) (negative : Bool)
         omega
       apply LimbCapacity.length_le_of_lt_capacity quotient 0 quotientStored.2.2.2.2.2.1
       simp [noQuotient]
-    have bitCost : firstSteps ≤ (if bit < cutoff then
-        if bit < quotientBits+1 then expensiveBitBudget numerator.length divisor.length quotientBits
-        else 51+19*divisor.length
-        else 51 + 9 * divisor.length) := by
+    have bitCost : firstSteps + 3*quotient.length ≤ (if bit < cutoff then
+        if bit < quotientBits+1 then expensiveBitBudget divisor.length +
+          9*liveQuotient (numerator.length+1-divisor.length) quotientBits bit
+        else 48+19*divisor.length
+        else 48 + 9 * divisor.length) + 3*nextQ.length := by
       by_cases reachesWidth : bit < cutoff
       · rw [if_pos reachesWidth]
         by_cases needsSubtract : bit < quotientBits+1
         · rw [if_pos needsSubtract]
-          have cap := le_min qLength quotientCap
           unfold expensiveBitBudget
           split at firstBudget
           · omega
@@ -218,7 +219,12 @@ theorem run_divisionLoop (state : State) (negative : Bool) (numerator divisor : 
     · rw [equal, widthCutoff]
     · omega
   rw [width] at budget
-  exact ⟨finish, steps, outputQ, outputR, run,
-    budget.trans (phaseBudget_le_sup (le_min length jointLength) divisorLength divisorHasLimb), result⟩
+  have sup := phaseBudget_le_sup (le_min length jointLength) divisorLength divisorHasLimb
+  have outputBound : outputQ.length ≤ quotientBits/32+1 :=
+    LimbCapacity.length_le_of_le_pow outputQ quotientBits result.quotientStored.2.2.2.2.2.1
+      (by rw [result.quotientValue]; exact quotientBound)
+  refine ⟨finish, steps, outputQ, outputR, run, ?_, result⟩
+  unfold divisionLoopBudget
+  omega
 
 end HermiteSVP.RiscvCandidate.ProgramDiv

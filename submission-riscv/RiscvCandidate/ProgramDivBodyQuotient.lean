@@ -15,7 +15,7 @@ theorem run_quotientStage (state : State) (quotient : List Nat)
     (bit : (state.getReg .x21).toNat < 2)
     (slot : SlotSafe (state.getReg .x16)) :
     ∃ finish steps output, Runs Program.image state finish steps steps ∧
-      steps ≤ 9 * quotient.length + 16 ∧
+      steps + 3*quotient.length ≤ 9 * quotient.length + 13 + 3*output.length ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 868) ∧
       Stores finish (state.getReg .x16) false output ∧
       limbValue output = 2 * limbValue quotient + (state.getReg .x21).toNat ∧

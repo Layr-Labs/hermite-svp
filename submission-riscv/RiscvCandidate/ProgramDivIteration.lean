@@ -71,11 +71,11 @@ theorem run_iteration (state : State) (negative : Bool)
     (remainderSmall : limbValue remainder < limbValue divisor)
     (layout : LoopLayout state) :
     ∃ finish steps outputQ outputR, Runs Program.image state finish steps steps ∧
-      steps ≤ 9 * remainder.length + 9 * quotient.length +
-        (if (headDigits state remainder).length < divisor.length then 51
+      steps + 3*quotient.length ≤ 9 * remainder.length + 9 * quotient.length +
+        (if (headDigits state remainder).length < divisor.length then 48
          else if limbValue (headDigits state remainder) < limbValue divisor then
-           51 + 10 * divisor.length
-         else 90 + 20 * divisor.length) ∧
+           48 + 10 * divisor.length
+         else 87 + 20 * divisor.length) + 3*outputQ.length ∧
       IterationResult state finish negative numerator quotient remainder divisor outputQ outputR bit := by
   obtain ⟨scanned,headSteps,headRun,headBudget,head⟩ := run_head state numerator remainder negative bit
     pc numeratorStored remainderStored counter inside remainderRoom layout.numeratorSafe layout.remainderSafe

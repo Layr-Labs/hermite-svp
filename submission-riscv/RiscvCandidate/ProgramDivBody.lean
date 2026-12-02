@@ -62,9 +62,10 @@ theorem run_body (state : State) (quotient remainder divisor : List Nat)
     (layout : Layout state) :
     ∃ finish steps outputQ outputR,
       Runs Program.image state finish steps steps ∧
-      steps ≤ 9 * quotient.length + (if remainder.length < divisor.length then 28
-        else if limbValue remainder < limbValue divisor then 28 + 10 * divisor.length
-        else 20 * divisor.length + 67) ∧
+      steps + 3*quotient.length ≤ 9 * quotient.length +
+        (if remainder.length < divisor.length then 25
+         else if limbValue remainder < limbValue divisor then 25 + 10 * divisor.length
+         else 20 * divisor.length + 64) + 3*outputQ.length ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 868) ∧
       Stores finish (state.getReg .x16) false outputQ ∧
       Stores finish remainderAddress false outputR ∧

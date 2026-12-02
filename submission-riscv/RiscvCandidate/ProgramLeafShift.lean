@@ -23,7 +23,8 @@ theorem run_shift (state : State) (digits : List Nat)
     (small : (state.getReg .x11).toNat < 2)
     (capacity : digits.length < 256) (slot : SlotSafe (state.getReg .x10)) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧
-      steps ≤ 9*digits.length+12 ∧ ShiftResult state finish digits := by
+      steps + 3*digits.length ≤ 9*digits.length+9 +
+        3*(shiftedDigits digits (state.getReg .x11).toNat).length ∧ ShiftResult state finish digits := by
   let base := state.getReg .x10
   let carry := (state.getReg .x11).toNat
   let first := entryEnd state
@@ -86,9 +87,18 @@ theorem run_shift (state : State) (digits : List Nat)
   have outLength : (shiftedDigits digits carry).length ≤ digits.length+1 := by
     rw [lengthFormula]
     split <;> omega
-  have footerCost : footerCycles ready ≤ 5 := by unfold footerCycles; split <;> omega
+  have footerCost : 7+9*digits.length+footerCycles ready+3*digits.length ≤
+      9*digits.length+9+3*(shiftedDigits digits carry).length := by
+    rw [lengthFormula]
+    unfold footerCycles
+    by_cases zero : model.2=0
+    · simp [tailZero.mpr zero, show (shiftLimbs digits carry).2=0 from zero]
+      omega
+    · have active : ready.getReg .x6 ≠ 0#64 := fun h => zero (tailZero.mp h)
+      simp [active, show (shiftLimbs digits carry).2 ≠ 0 from zero]
+      omega
   refine ⟨final,7+9*digits.length+footerCycles ready,
-    ((run_entry state pc slot).thenDo loopRun).thenDo footRun,by omega,?_⟩
+    ((run_entry state pc slot).thenDo loopRun).thenDo footRun,footerCost,?_⟩
   refine ⟨?_,?_,stable.trans footFields.2.1,?_⟩
   · change (footerEnd ready).pc = _
     rw [footFields.1,stable .x1 (by simp)]
