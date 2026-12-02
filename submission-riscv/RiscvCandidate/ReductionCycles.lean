@@ -49,7 +49,7 @@ def pivotCycleBudget (divisorBits updateBits : Nat) : Nat :=
   75 + 34 * (max divisorBits updateBits / 32 + 1)
 
 def reductionRowBudget (column : Nat) : Nat :=
-  70 * 8 + rowPrefixCost true column + 3 +
+  374 + rowPrefixCost true column + 3 +
     pivotCycleBudget (35 * (column + 1)) (35 * (column + 1) + 27)
 
 def reductionProbeBudget (rank index : Nat) : Nat :=

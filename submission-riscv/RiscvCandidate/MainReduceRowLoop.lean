@@ -57,7 +57,7 @@ theorem reduceRowProgress_step (coefficients : Bool) (start current : State)
     (sourceBound : ∀ col, col < limit → (source col).natAbs ≤ 2^coordinateSourceBits coefficients col)
     (targetBound : ∀ col, col < limit → (target col).natAbs ≤ 2^coordinateUpdateBits coefficients col)
     (productBound : ∀ col, col < limit → (quotient*source col).natAbs ≤ 2^coordinateUpdateBits coefficients col)
-    (sp : start.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
+    (sp : start.getReg .x2 = BitVec.ofNat 64 Program.stackTop) (live : coefficients = true) :
     ∃ finish steps cycles, Runs Program.image current finish steps cycles ∧ cycles ≤ coordinateCycleBudget coefficients count + 2 ∧
       ReduceRowProgress start finish coefficients k j limit (count+1) quotient source target := by
   have currentPc : current.pc = BitVec.ofNat 64 (4096+4*reduceRowIndex coefficients .multiply) := by
@@ -70,7 +70,7 @@ theorem reduceRowProgress_step (coefficients : Bool) (start current : State)
   obtain ⟨updated,steps,cycles,run,cost,result⟩ := run_reduceCoordinate coefficients current k j count
     quotient (source count) (target count) currentPc currentK currentJ progress.counter
     hk hj (by omega) different progress.quotientStored (progress.sourceStored count before) currentTarget
-    qBound (sourceBound count before) (targetBound count before) (productBound count before) currentSp
+    qBound (sourceBound count before) (targetBound count before) live
   have updatedPc : updated.pc = BitVec.ofNat 64 (4096+4*reduceRowTailIndex coefficients) := by
     cases coefficients <;> simpa only [reduceRowIndex,reduceRowTailIndex,Bool.false_eq_true,↓reduceIte] using result.pc
   have updatedCounter := (result.effect.main .x21 (by simp [MainRegister])).trans progress.counter
@@ -140,7 +140,7 @@ theorem run_reduceRowPrefix (coefficients : Bool) (state : State) (k j limit cou
     (sourceBound : ∀ col, col < limit → (source col).natAbs ≤ 2^coordinateSourceBits coefficients col)
     (targetBound : ∀ col, col < limit → (target col).natAbs ≤ 2^coordinateUpdateBits coefficients col)
     (productBound : ∀ col, col < limit → (quotient*source col).natAbs ≤ 2^coordinateUpdateBits coefficients col)
-    (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
+    (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) (live : coefficients = true) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ rowPrefixCost coefficients count ∧
       ReduceRowProgress state finish coefficients k j limit count quotient source target := by
   induction count with
@@ -151,7 +151,7 @@ theorem run_reduceRowPrefix (coefficients : Bool) (state : State) (k j limit cou
     obtain ⟨current,steps,cycles,run,cost,progress⟩ := ih (by omega)
     obtain ⟨finish,moreSteps,moreCycles,nextRun,nextCost,nextProgress⟩ :=
       reduceRowProgress_step coefficients state current k j limit count quotient source target progress
-        (by omega) limitBound hk hj different rk rj limitReg qBound sourceBound targetBound productBound sp
+        (by omega) limitBound hk hj different rk rj limitReg qBound sourceBound targetBound productBound sp live
     exact ⟨finish,steps+moreSteps,cycles+moreCycles,run.thenDo nextRun,by rw [rowPrefixCost]; omega,nextProgress⟩
 
 end HermiteSVP.RiscvCandidate.MainExecution

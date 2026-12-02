@@ -262,7 +262,7 @@ def code : List (BitVec 32) := [
   0x1bd000ef, -- jal x1,div
   0x00000a93, -- addi x21,x0,0
   -- reduce_basis:
-  0x1700106f, -- jal x0,reduce_basis_fast
+  0x3a10106f, -- jal x0,brow_1983
   0x002105b7, -- lui x11,528
   0x003a1613, -- slli x12,x20,3
   0x01560633, -- add x12,x12,x21
@@ -2152,7 +2152,71 @@ def code : List (BitVec 32) := [
   0x00210537, -- .lui .x10 528
   0x00053023, -- .sd .x10 .x0 0
   0x00053423, -- .sd .x10 .x0 8
-  0xc60fe06f -- .jal .x0 (bitvec.ofint 21 (-7072))
+  0xc60fe06f, -- .jal .x0 (bitvec.ofint 21 (-7072))
+  -- brow (size reduction of one basis row: quotient decoded once, 44 cycles per coordinate):
+  0x002103b7, -- .lui .x7 528
+  0x0083b403, -- .ld .x8 .x7 8
+  0x0103b483, -- .ld .x9 .x7 16
+  0x40800433, -- .sub .x8 .x0 .x8
+  0x0084f4b3, -- .and .x9 .x9 .x8
+  0x0003b403, -- .ld .x8 .x7 0
+  0x40800433, -- .sub .x8 .x0 .x8
+  0x0084c4b3, -- .xor .x9 .x9 .x8
+  0x408484b3, -- .sub .x9 .x9 .x8
+  0x00fa1293, -- .slli .x5 .x20 15
+  0x001007b7, -- .lui .x15 256
+  0x00f282b3, -- .add .x5 .x5 .x15
+  0x00f99513, -- .slli .x10 .x19 15
+  0x00f50533, -- .add .x10 .x10 .x15
+  0x00001237, -- .lui .x4 1
+  0x00c91193, -- .slli .x3 .x18 12
+  0x005181b3, -- .add .x3 .x3 .x5
+  0xfff00093, -- .addi .x1 .x0 (bitvec.ofint 12 (-1))
+  0x0200d093, -- .srli .x1 .x1 32
+  -- loop:
+  0x0082b403, -- .ld .x8 .x5 8
+  0x0102b303, -- .ld .x6 .x5 16
+  0x40800433, -- .sub .x8 .x0 .x8
+  0x00837333, -- .and .x6 .x6 .x8
+  0x0002b403, -- .ld .x8 .x5 0
+  0x40800433, -- .sub .x8 .x0 .x8
+  0x00834333, -- .xor .x6 .x6 .x8
+  0x40830333, -- .sub .x6 .x6 .x8
+  0x02930333, -- .mul .x6 .x6 .x9
+  0x00853583, -- .ld .x11 .x10 8
+  0x01053603, -- .ld .x12 .x10 16
+  0x01853683, -- .ld .x13 .x10 24
+  0x00b03733, -- .sltu .x14 .x0 .x11
+  0x40e00733, -- .sub .x14 .x0 .x14
+  0x00e67633, -- .and .x12 .x12 .x14
+  0x0025b713, -- .sltiu .x14 .x11 2
+  0xfff70713, -- .addi .x14 .x14 (bitvec.ofint 12 (-1))
+  0x00e6f6b3, -- .and .x13 .x13 .x14
+  0x02069693, -- .slli .x13 .x13 32
+  0x00d60633, -- .add .x12 .x12 .x13
+  0x00053583, -- .ld .x11 .x10 0
+  0x40b005b3, -- .sub .x11 .x0 .x11
+  0x00b64633, -- .xor .x12 .x12 .x11
+  0x40b60633, -- .sub .x12 .x12 .x11
+  0x40660633, -- .sub .x12 .x12 .x6
+  0x000625b3, -- .slt .x11 .x12 .x0
+  0x40b006b3, -- .sub .x13 .x0 .x11
+  0x00d64633, -- .xor .x12 .x12 .x13
+  0x40d60633, -- .sub .x12 .x12 .x13
+  0x02065693, -- .srli .x13 .x12 32
+  0x00d03733, -- .sltu .x14 .x0 .x13
+  0x00c03433, -- .sltu .x8 .x0 .x12
+  0x00870733, -- .add .x14 .x14 .x8
+  0x00167433, -- .and .x8 .x12 .x1
+  0x00b53023, -- .sd .x10 .x11 0
+  0x00e53423, -- .sd .x10 .x14 8
+  0x00853823, -- .sd .x10 .x8 16
+  0x00d53c23, -- .sd .x10 .x13 24
+  0x004282b3, -- .add .x5 .x5 .x4
+  0x00450533, -- .add .x10 .x10 .x4
+  0xf63290e3, -- .bne .x5 .x3 (bitvec.ofint 13 (-160))
+  0x00090a93, -- .addi .x21 .x18 0
+  0xbd0fe06f -- .jal .x0 (bitvec.ofint 21 (-7216))
 ]
 
 def image : Image := ⟨code, []⟩

@@ -2,6 +2,7 @@ import RiscvCandidate.MainReduceMemory
 import RiscvCandidate.MainReduceControl
 import RiscvCandidate.MainReducePivot
 import RiscvCandidate.ReductionCycles
+import RiscvCandidate.BRow
 
 /-! Full basis-row, coefficient-prefix, and pivot updates after quotient selection. -/
 namespace HermiteSVP.RiscvCandidate.MainExecution
@@ -51,8 +52,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
   have resetRegs : RowRegisters state basisStart := fun reg _ ne => reset.2.2.1 reg ne
   have resetMemory : ColumnMemory state basisStart k j := ColumnMemory.of_memory k j reset.2.2.2
   obtain ⟨basisEnd,basisSteps,basisCycles,basisRun,basisCost,basisResult⟩ :=
-    run_reduceRowPrefix false basisStart k j n n q bs bt hn nle (by omega)
-      (by omega) (by omega) (by omega) reset.1 reset.2.1
+    run_reduceBasisRow basisStart k j n q bs bt hn nle (by omega) (by omega) (by omega) reset.1
       ((resetRegs .x19 (by simp [MainRegister]) (by decide)).trans rk)
       ((resetRegs .x20 (by simp [MainRegister]) (by decide)).trans rj)
       ((resetRegs .x18 (by simp [MainRegister]) (by decide)).trans rn)
@@ -61,9 +61,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
         (bsStored col hc).frame (resetFrame _))
       (fun col hc => by simpa only [reduceRowSlot,reduceRowBase,Bool.false_eq_true,ite_false,basisSlot,matrixSlot] using
         (btStored col hc).frame (resetFrame _))
-      qBound (by simpa [coordinateSourceBits] using bsBound) (by simpa [coordinateUpdateBits] using btBound)
-      (by simpa [coordinateUpdateBits] using qbsBound)
-      ((resetRegs .x2 (by simp [MainRegister]) (by decide)).trans sp)
+      qBound bsBound btBound qbsBound
   have basisPc : basisEnd.pc = BitVec.ofNat 64 (4096+4*240) := by
     simpa only [lt_self_iff_false,ite_false,reduceRowTailIndex,Bool.false_eq_true,↓reduceIte] using basisResult.pc
   have basisRegs : RowRegisters state basisEnd := fun reg h ne =>
@@ -131,6 +129,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
       · simpa [coordinateUpdateBits] using ctBound
       · simpa [coordinateUpdateBits] using qcsBound
       · exact (headRegs .x2 (by simp [MainRegister]) (by decide)).trans sp
+      · rfl
   obtain ⟨coeffEnd,coeffSteps,coeffCycles,coeffRun,coeffCost,coeffResult⟩ := coeffRunExists
   have coeffPc : coeffEnd.pc = BitVec.ofNat 64 (4096+4*267) := by
     simpa only [lt_self_iff_false,ite_false,reduceRowTailIndex,↓reduceIte] using coeffResult.pc
@@ -165,7 +164,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     ((((run_reductionReset state pc).thenDo basisRun).thenDo
       (run_coefficientHead basisEnd basisPc)).thenDo coeffRun).thenDo pivotRun,
     by
-      rw [rowPrefixCost_basis] at basisCost
+      have nb : 22 + 44 * n ≤ 374 := by omega
       unfold reductionRowBudget
       omega,?_,?_,?_,pivotResult.stored,?_,coeffMemory.trans pivotResult.effect.pivotMemory⟩
   · exact pivotResult.pc

@@ -28,7 +28,7 @@ structure ReduceCoordinateResult (start finish : State) (coefficients : Bool)
   pc : finish.pc = BitVec.ofNat 64 (4096 + 4 * (reduceRowIndex coefficients .copy + 7))
   effect : WorkEffect start finish [259,260,reduceRowWork coefficients k i]
 
-private theorem run_reduceCoordinateCalls (coefficients : Bool) (state : State)
+theorem run_reduceCoordinateCalls (coefficients : Bool) (state : State)
     (k j i : Nat) (quotient source target : Int)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * reduceRowIndex coefficients .multiply))
     (rk : state.getReg .x19 = BitVec.ofNat 64 k)
@@ -67,21 +67,11 @@ theorem run_reduceCoordinate (coefficients : Bool) (state : State)
     (sourceStored : StoresInt state (reduceRowSlot coefficients j i) source)
     (targetStored : StoresInt state (reduceRowSlot coefficients k i) target)
     (qBound : quotient.natAbs ≤ 2^29) (sourceBound : source.natAbs ≤ 2^coordinateSourceBits coefficients i)
-    (targetBound : target.natAbs ≤ 2^coordinateUpdateBits coefficients i) (productBound : (quotient*source).natAbs ≤ 2^coordinateUpdateBits coefficients i)
-    (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
+    (targetBound : target.natAbs ≤ 2^coordinateUpdateBits coefficients i)
+    (live : coefficients = true) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ coordinateCycleBudget coefficients i ∧
-      ReduceCoordinateResult state finish coefficients k i (target-quotient*source) := by
-  cases coefficients with
-  | true =>
-    exact run_reduceCoordinateCalls true state k j i quotient source target pc rk rj ri hk hj hi different
-      qStored sourceStored targetStored qBound sourceBound targetBound rfl
-  | false =>
-    obtain ⟨finish, steps, cycles, run, cost, stored, finishPc, effect⟩ :=
-      run_reduceCoordinateFast state k j i quotient source target pc rk rj ri hk hj hi
-        qStored sourceStored targetStored qBound sourceBound targetBound productBound
-    refine ⟨finish, steps, cycles, run, by simpa [coordinateCycleBudget] using cost,
-      ⟨stored, finishPc, ?_⟩⟩
-    exact ⟨effect.main, fun index bound outside =>
-      effect.memory index bound (fun h => outside (by simp at h; simp [h]))⟩
+      ReduceCoordinateResult state finish coefficients k i (target-quotient*source) :=
+  run_reduceCoordinateCalls coefficients state k j i quotient source target pc rk rj ri hk hj hi different
+    qStored sourceStored targetStored qBound sourceBound targetBound live
 
 end HermiteSVP.RiscvCandidate.MainExecution
