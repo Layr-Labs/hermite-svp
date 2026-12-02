@@ -8,6 +8,9 @@ open MainOutput (reg_set reg_pc pc_set mem_pc reg_zero)
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
+/-- Cycle allowance of one exchanged coordinate pair, including the loop tail. -/
+def iterationBudget (region : Section) : Nat := 27 + 3 * copyCallBudget (cellBits region)
+
 def limitReg : Section → Reg | .basis => .x18 | .coefficients => .x20
 def limit (region : Section) (n k : Nat) : Nat :=
   match region with | .basis => n | .coefficients => k-1
@@ -79,8 +82,9 @@ theorem run_iteration (region : Section) (state : State) (n k j : Nat) (top bott
     (pc : state.pc = BitVec.ofNat 64 (4096+4*startIndex region))
     (control : Control state n k j)
     (topStored : StoresInt state (workSlot (rowSlot region k j)) top)
-    (bottomStored : StoresInt state (workSlot (rowSlot region (k-1) j)) bottom) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤4667 ∧
+    (bottomStored : StoresInt state (workSlot (rowSlot region (k-1) j)) bottom)
+    (topSmall : top.natAbs ≤ 2^cellBits region) (bottomSmall : bottom.natAbs ≤ 2^cellBits region) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ iterationBudget region ∧
       finish.pc = BitVec.ofNat 64 (4096+4*
         (if j+1<limit region n k then startIndex region else endIndex region)) ∧
       Control finish n k (j+1) ∧ MainExceptColumn state finish ∧
@@ -89,7 +93,7 @@ theorem run_iteration (region : Section) (state : State) (n k j : Nat) (top bott
       (∀ slot, slot<288 → slot∉[265,rowSlot region k j,rowSlot region (k-1) j] →
         SlotMemoryEq state finish (workSlot slot)) := by
   obtain ⟨middle,steps,run,budget,middlePc,middleControl,topResult,bottomResult,effect⟩ :=
-    run_swapCell region state n k j top bottom positive bound columnBound pc control topStored bottomStored
+    run_swapCell region state n k j top bottom positive bound columnBound pc control topStored bottomStored topSmall bottomSmall
   have boundary : middle.getReg (limitReg region) = BitVec.ofNat 64 (limit region n k) := by
     cases region
     · exact middleControl.dimension
@@ -99,7 +103,7 @@ theorem run_iteration (region : Section) (state : State) (n k j : Nat) (top bott
   have lastMain : MainExceptColumn middle (tailEnd region middle) :=
     fun reg _ h21 => fields.2.2.2 reg h21
   refine ⟨tailEnd region middle,steps+2,run.thenDo (run_tail region middle middlePc),
-    by omega,fields.1,middleControl.after_column lastMain fields.2.1,
+    by unfold iterationBudget; omega,fields.1,middleControl.after_column lastMain fields.2.1,
     (MainPreserved.exceptColumn effect.main).trans lastMain,?_,?_,?_⟩
   · exact topResult.frame (fun _ _ => fields.2.2.1 _)
   · exact bottomResult.frame (fun _ _ => fields.2.2.1 _)

@@ -544,4 +544,48 @@ theorem native_reduction_tight_rows {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     have close : cj.val < j.val := before
     omega
 
+
+/-- Bounds for the two rows exchanged by a swap at index `k`: every basis
+coordinate of the size-reduced state has at most 19 magnitude bits, and the
+coefficient prefixes of rows `k-1` and `k` before column `k-1` fit in 210 bits. -/
+theorem native_swap_row_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
+    (basis : Hex.Matrix Int n n)
+    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
+    (independent : basis.independent) (fuel : Nat) (k : Fin n)
+    (index : k.val = (nativeOuter basis hn fuel).index) :
+    (∀ r c : Fin n,
+      ((((nativeOuter basis hn fuel).state.sizeReduce k.val).b.getRow r).get c).natAbs ≤ 2^19) ∧
+    (∀ r : Fin n, r.val ≤ k.val → ∀ c : Fin n, c.val < r.val → c.val + 1 < k.val →
+      ((((nativeOuter basis hn fuel).state.sizeReduce k.val).ν.getRow r).get c).natAbs ≤ 2^210) := by
+  let s := (nativeOuter basis hn fuel).state
+  have good := nativeOuter_good basis hn independent fuel
+  constructor
+  · intro r c
+    apply natAbs_le_pow_of_sq_le _ 37 19 (by decide)
+    exact (coordinate_sq_le_norm _ r c).trans
+      (nativeOuter_sizeReduce_smallNorms basis hn nle fits independent fuel k.val r)
+  · intro r hr c hcr hck
+    have d := nativeOuter_gramDet_bound basis hn nle fits independent fuel
+      ⟨c.val+1, Nat.succ_lt_succ c.isLt⟩
+    have hs : 35*(c.val+1) ≤ 210 := by have := k.isLt; omega
+    have cap : s.d.get ⟨c.val+1, Nat.succ_lt_succ c.isLt⟩ ≤ 2^210 :=
+      d.trans (Nat.pow_le_pow_right (by decide) hs)
+    have twice : 2 * (((s.sizeReduce k.val).ν.getRow r).get c).natAbs ≤
+        s.d.get ⟨c.val+1, Nat.succ_lt_succ c.isLt⟩ := by
+      by_cases equal : r.val = k.val
+      · have rk : r = k := Fin.ext equal
+        rw [rk]
+        have h := sizeReduce_ν_bound s k.val k.isLt good.1 good.2 c.val (by omega)
+        simpa using h
+      · have prefixR := nativeOuter_prefixReduced basis hn independent fuel
+        rw [← index] at prefixR
+        have red := sizeReduce_prefixLLLReduced s k.val (77/96) prefixR
+        have v := LLLState.sizeReduce_valid s k.val good.1
+        have e := earlierRowsScaled_of_prefix (s.sizeReduce k.val) k v red r (by omega) c hcr
+        unfold reductionDivisor at e
+        rw [LLLState.sizeReduce_d] at e
+        exact e
+    change (((s.sizeReduce k.val).ν.getRow r).get c).natAbs ≤ 2^210
+    omega
+
 end HermiteSVP.RiscvCandidate

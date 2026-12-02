@@ -23,14 +23,18 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
     (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ denBits)
     (laterQuotientBounds : ∀ r, k < r → r < n →
       (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits (k-1) ∧
-      (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits k) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + 73330 + swapLaterIterationBudget k denBits * (n - (k + 1)) ∧
+      (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits k)
+    (basisSmall : ∀ c, c<n →
+      (values.basis k c).natAbs ≤ 2^19 ∧ (values.basis (k-1) c).natAbs ≤ 2^19)
+    (prefixSmall : ∀ c, c<k-1 →
+      (values.coefficient k c).natAbs ≤ 2^210 ∧ (values.coefficient (k-1) c).natAbs ≤ 2^210) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + swapRowsBudget n k + 2 + swapLaterIterationBudget k denBits * (n - (k + 1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧ MainSwapRows.Control finish n k n ∧
       MainSwapRows.MainExceptColumn state finish ∧ OutputStored state finish n k values := by
   have bound : k<8 := by omega
   obtain ⟨middle,frontSteps,frontCycles,frontRun,frontBudget,front⟩ :=
     run_front state n k values denBits denBitsCap positiveIndex hk hn pc control dimension input numStored oneStored
-      numeratorBound denWidth pivotPositive pivotCoefficientBound pivotQuotientBound
+      numeratorBound denWidth pivotPositive pivotCoefficientBound pivotQuotientBound basisSmall prefixSmall
   obtain ⟨finish,steps,cycles,run,budget,finishPc,finishControl,main,stable,later,memory⟩ :=
     MainSwapLater.run_loop middle n k (k-1) (values.determinant (k-1))
       (values.determinant (k+1)) (values.coefficient k (k-1)) (values.determinant k)

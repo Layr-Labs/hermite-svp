@@ -40,8 +40,12 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
     (denWidth : (values.determinant k).natAbs ≤ 2 ^ denBits)
     (pivotPositive : 0<values.determinant k)
     (coefficientBound : (values.coefficient k (k-1)).natAbs ≤ 2 ^ (denBits-1))
-    (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ denBits) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + 73328 ∧
+    (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ denBits)
+    (basisSmall : ∀ c, c<n →
+      (values.basis k c).natAbs ≤ 2^19 ∧ (values.basis (k-1) c).natAbs ≤ 2^19)
+    (prefixSmall : ∀ c, c<k-1 →
+      (values.coefficient k c).natAbs ≤ 2^210 ∧ (values.coefficient (k-1) c).natAbs ≤ 2^210) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + swapRowsBudget n k ∧
       FrontResult state finish n k values := by
   have bound : k<8 := by omega
   obtain ⟨s1,t1,c1,run1,budget1,pc1,control1,pivot1,den1,B1,effect1⟩ :=
@@ -61,6 +65,7 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
     MainSwapRows.run_rows .basis s1 n k (s1.getReg .x21).toNat (values.basis k) (values.basis (k-1))
       (by omega) positiveIndex bound hn pc1 (rows_control s1 n k control1 dimension1)
       (by simpa only [MainSwapRows.limit,MainSwapRows.rowSlot,MainSwapRows.offset,Nat.zero_add] using basis1)
+      (by simpa only [MainSwapRows.limit,MainSwapRows.cellBits] using basisSmall)
   have prefix2 : ∀c,c<k-1 →
       StoresInt s2 (workSlot (64+8*k+c)) (values.coefficient k c) ∧
       StoresInt s2 (workSlot (64+8*(k-1)+c)) (values.coefficient (k-1) c) := by
@@ -75,6 +80,7 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
     MainSwapRows.run_rows .coefficients s2 n k n (values.coefficient k) (values.coefficient (k-1))
       (by omega) positiveIndex bound (by change k-1≤8; omega) pc2 control2
       (by simpa only [MainSwapRows.limit,MainSwapRows.rowSlot,MainSwapRows.offset] using prefix2)
+      (by simpa only [MainSwapRows.limit,MainSwapRows.cellBits] using prefixSmall)
   have rowsFrame (slot : Nat) (inside : slot<288) (large : 128 ≤ slot) (different : slot≠265) :
       SlotMemoryEq s1 s3 (workSlot slot) :=
     (memory2 slot inside (basisClean_large n k slot hn bound (by omega) different)).trans
@@ -114,8 +120,13 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
     ⟨pc3,control3,(MainSwapRows.MainPreserved.exceptColumn effect1.main).trans (main2.trans main3),
       pivot1.frame (rowsFrame _ (by omega) (by omega) (by omega)),
       basis3,?_,stable,later3,?_⟩⟩
-  · change t2≤2+4667*n at budget2
-    change t3≤2+4667*(k-1) at budget3
+  · change t2≤2+MainSwapRows.iterationBudget .basis*n at budget2
+    change t3≤2+MainSwapRows.iterationBudget .coefficients*(k-1) at budget3
+    have basisCost : MainSwapRows.iterationBudget .basis = 69 := by decide
+    have prefixCost : MainSwapRows.iterationBudget .coefficients = 177 := by decide
+    rw [basisCost] at budget2
+    rw [prefixCost] at budget3
+    unfold swapRowsBudget
     omega
   · simpa only [MainSwapRows.limit,MainSwapRows.rowSlot,MainSwapRows.offset] using prefix3
   · intro slot inside clean

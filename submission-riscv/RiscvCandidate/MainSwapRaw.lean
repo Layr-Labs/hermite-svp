@@ -27,7 +27,11 @@ theorem run_swap (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
     (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ denBits)
     (laterQuotientBounds : ∀ r, k < r → r < n →
       (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits (k-1) ∧
-      (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits k) :
+      (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits k)
+    (basisSmall : ∀ c, c<n →
+      (values.basis k c).natAbs ≤ 2^19 ∧ (values.basis (k-1) c).natAbs ≤ 2^19)
+    (prefixSmall : ∀ c, c<k-1 →
+      (values.coefficient k c).natAbs ≤ 2^210 ∧ (values.coefficient (k-1) c).natAbs ≤ 2^210) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapContinuationBudget n k denBits ∧
       finish.pc=BitVec.ofNat 64 (4096+4*172) ∧
       finish.getReg .x19=BitVec.ofNat 64 (max 1 (k-1)) ∧
@@ -36,6 +40,7 @@ theorem run_swap (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
   obtain ⟨middle,steps,cycles,run,budget,middlePc,middleControl,main,output⟩ :=
     run_body state n k values denBits denBitsCap positiveIndex hk hn pc control dimension input numStored oneStored
       detBound numeratorBound denWidth pivotPositive coefficientBound pivotCoefficientBound pivotQuotientBound laterQuotientBounds
+      basisSmall prefixSmall
   have test : (middle.getReg .x19=1#64) ↔ decide (k=1)=true := by
     rw [middleControl.index,MainLovasz.one_word k (by omega)]
     simp

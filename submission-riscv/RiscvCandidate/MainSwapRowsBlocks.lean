@@ -50,6 +50,9 @@ def source (region : Section) (stage : Stage) (k j : Nat) : Nat :=
   match stage with
   | .save => rowSlot region k j | .first => rowSlot region (k-1) j | .second => 265
 
+/-- Magnitude exponent of every coordinate moved by the row exchange. -/
+def cellBits : Section → Nat | .basis => 19 | .coefficients => 210
+
 theorem run_setup (region : Section) (stage : Stage) (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4*callIndex region stage)) :
     Runs Program.image state (callEnd region stage state)
@@ -135,8 +138,10 @@ theorem run_copyCall (region : Section) (stage : Stage) (state : State) (n k j :
     (value : Int) (positive : 0<k) (bound : k<8) (columnBound : j<8)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*callIndex region stage))
     (control : Control state n k j)
-    (stored : StoresInt state (workSlot (source region stage k j)) value) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 1555 ∧
+    (stored : StoresInt state (workSlot (source region stage k j)) value)
+    (valueBound : value.natAbs ≤ 2^cellBits region) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧
+      steps ≤ (instructions region stage).length + copyCallBudget (cellBits region) ∧
       CallResult state finish region stage k j value := by
   have indices : destination region stage k j < 288 ∧ source region stage k j < 288 ∧
       source region stage k j ≠ destination region stage k j ∧
@@ -146,12 +151,12 @@ theorem run_copyCall (region : Section) (stage : Stage) (state : State) (n k j :
   have args := callEnd_arguments region stage state k j control.index control.previous control.column
   have prepare := callEnd_effect region stage state
   obtain ⟨finish,steps,run,budget,result⟩ :=
-    run_workCopy (callEnd region stage state) (destination region stage k j)
-      (source region stage k j) value fields.1 args.1 args.2
+    run_workCopyBounded (callEnd region stage state) (destination region stage k j)
+      (source region stage k j) value (cellBits region) fields.1 args.1 args.2
       (prepare.frame _ indices.2.1 (by simp) stored) indices.1 indices.2.1 indices.2.2.1
-      (control.after prepare.main).stack
+      valueBound (control.after prepare.main).stack
   refine ⟨finish,(instructions region stage).length+steps,(run_setup region stage state pc).thenDo run,
-    by have h:=indices.2.2.2; omega,⟨result.stored,?_,?_⟩⟩
+    by omega,⟨result.stored,?_,?_⟩⟩
   · rw [result.pc,fields.2]
     exact return_aligned region stage
   · simpa using prepare.trans result.effect

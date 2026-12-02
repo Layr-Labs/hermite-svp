@@ -1,4 +1,4 @@
-This RISC-V submission claims **841,267,704 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
+This RISC-V submission claims **175,359,050 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
 
 The program uses exact integer LLL with Lovász parameter 77/96 and size-reduction parameter 1/2. `RiscvCandidate/LLLBridge.lean` connects the mathematical algorithm to the challenge's length, nonzero, and lattice-membership requirements. The initialization proof sums the squares of the trailing block sizes, charging at most 140 fraction-free cell updates at the width of each pivot’s bordered Gram minors. The execution proofs also cover input decoding, Gram matrix construction, fraction-free elimination, every reduction and swap, output serialization, and HALT.
 
@@ -14,10 +14,10 @@ The outer-loop proof sums the index-dependent advance costs across the run. It c
 
 | Component | Proved cycle bound |
 | --- | ---: |
-| Initialization for dimensions 2 through 8 | 4,486,128 |
-| Complete LLL loop | 836,781,418 |
+| Initialization for dimensions 2 through 8 | 732,549 |
+| Complete LLL loop | 174,626,343 |
 | Output and successful HALT | 158 |
-| Combined bound | 841,267,704 |
+| Combined bound | 175,359,050 |
 
 Dimension one takes seven cycles. The claimed bound covers every dimension. The score is the universal bound on the fixed executor’s modeled cycles.
 
@@ -77,3 +77,12 @@ signed footer. The cycle certificate includes the selector on every path.
 
 For a one-limb divisor and a longer dividend, the divider consumes one
 32-bit limb per iteration and canonicalizes the quotient before returning.
+
+The swap's row exchange copies each coordinate through a temporary slot with
+three calls to the length-aware copy routine. Its cycle proof charges each copy
+by the actual operand width instead of the 256-limb slot capacity: every basis
+coordinate of the size-reduced state has at most 19 magnitude bits (its row's
+squared norm stays below 2^37), and the exchanged coefficient prefixes before
+column k-1 are size-reduced, so they are at most half of a Gram determinant of
+index at most six, i.e. below 2^210. One exchanged basis coordinate therefore
+costs at most 69 cycles and one coefficient at most 177, instead of 4,667.

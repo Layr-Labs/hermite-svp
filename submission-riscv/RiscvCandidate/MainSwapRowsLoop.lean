@@ -33,8 +33,10 @@ theorem run_prefix (region : Section) (state : State) (n k count : Nat)
     (within : count≤limit region n k)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*startIndex region))
     (control : Control state n k 0)
-    (stored : PrefixStored state region k (limit region n k) 0 top bottom) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤4667*count ∧
+    (stored : PrefixStored state region k (limit region n k) 0 top bottom)
+    (small : ∀ j, j<limit region n k →
+      (top j).natAbs ≤ 2^cellBits region ∧ (bottom j).natAbs ≤ 2^cellBits region) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ iterationBudget region*count ∧
       finish.pc = BitVec.ofNat 64 (4096+4*
         (if count<limit region n k then startIndex region else endIndex region)) ∧
       Control finish n k count ∧ MainExceptColumn state finish ∧
@@ -54,8 +56,8 @@ theorem run_prefix (region : Section) (state : State) (n k count : Nat)
     obtain ⟨finish,nextSteps,nextRun,nextBudget,nextPc,nextControl,nextMain,topResult,bottomResult,nextMemory⟩ :=
       run_iteration region middle n k count (top count) (bottom count) positive bound
         (by omega) limitBound (by simpa only [if_pos before] using middlePc)
-        middleControl current.1 current.2
-    refine ⟨finish,steps+nextSteps,run.thenDo nextRun,by omega,nextPc,nextControl,
+        middleControl current.1 current.2 (small count before).1 (small count before).2
+    refine ⟨finish,steps+nextSteps,run.thenDo nextRun,by rw [Nat.mul_succ]; omega,nextPc,nextControl,
       main.trans nextMain,?_,?_⟩
     · intro j hj
       by_cases equal : j=count
@@ -85,9 +87,11 @@ theorem run_loop (region : Section) (state : State) (n k : Nat) (top bottom : Na
     (control : Control state n k 0)
     (stored : ∀ j, j<limit region n k →
       StoresInt state (workSlot (rowSlot region k j)) (top j) ∧
-      StoresInt state (workSlot (rowSlot region (k-1) j)) (bottom j)) :
+      StoresInt state (workSlot (rowSlot region (k-1) j)) (bottom j))
+    (small : ∀ j, j<limit region n k →
+      (top j).natAbs ≤ 2^cellBits region ∧ (bottom j).natAbs ≤ 2^cellBits region) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧
-      steps≤4667*limit region n k ∧
+      steps ≤ iterationBudget region*limit region n k ∧
       finish.pc = BitVec.ofNat 64 (4096+4*endIndex region) ∧
       Control finish n k (limit region n k) ∧ MainExceptColumn state finish ∧
       (∀ j, j<limit region n k →
@@ -97,7 +101,7 @@ theorem run_loop (region : Section) (state : State) (n k : Nat) (top bottom : Na
         SlotMemoryEq state finish (workSlot slot)) := by
   obtain ⟨finish,steps,run,budget,finishPc,finishControl,main,finishStored,memory⟩ :=
     run_prefix region state n k (limit region n k) top bottom positive bound nonempty limitBound
-      (by omega) pc control (by simpa only [PrefixStored,Nat.not_lt_zero,↓reduceIte] using stored)
+      (by omega) pc control (by simpa only [PrefixStored,Nat.not_lt_zero,↓reduceIte] using stored) small
   refine ⟨finish,steps,run,budget,?_,finishControl,main,?_,memory⟩
   · simpa only [lt_self_iff_false,↓reduceIte] using finishPc
   · intro j hj

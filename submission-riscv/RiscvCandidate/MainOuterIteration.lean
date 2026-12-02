@@ -52,6 +52,33 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
     obtain ⟨determinantBound,pivotPositive,coefficientBound,pivotCoefficientBound⟩ :=
       outerReduced_bounds basis hn nle fits independent processed running denBits cap
     have quotientBounds := outer_swap_quotient_caps basis hn nle fits independent processed running denBits cap fails
+    have rowBounds := native_swap_row_bounds hn nle basis fits independent processed k rfl
+    have basisSmall : ∀ c, c<n →
+        ((NativeSwap.valuesOf reduced).basis k.val c).natAbs ≤ 2^19 ∧
+        ((NativeSwap.valuesOf reduced).basis (k.val-1) c).natAbs ≤ 2^19 := by
+      intro c hc
+      constructor
+      · rw [show (NativeSwap.valuesOf reduced).basis k.val c =
+          (reduced.b.getRow k).get ⟨c,hc⟩ from NativeSwap.values_basis reduced k ⟨c,hc⟩]
+        exact rowBounds.1 k ⟨c,hc⟩
+      · rw [show (NativeSwap.valuesOf reduced).basis (k.val-1) c =
+          (reduced.b.getRow ⟨k.val-1,by omega⟩).get ⟨c,hc⟩ from
+            NativeSwap.values_basis reduced ⟨k.val-1,by omega⟩ ⟨c,hc⟩]
+        exact rowBounds.1 ⟨k.val-1,by omega⟩ ⟨c,hc⟩
+    have prefixSmall : ∀ c, c<k.val-1 →
+        ((NativeSwap.valuesOf reduced).coefficient k.val c).natAbs ≤ 2^210 ∧
+        ((NativeSwap.valuesOf reduced).coefficient (k.val-1) c).natAbs ≤ 2^210 := by
+      intro c hc
+      have cn : c < n := by omega
+      constructor
+      · rw [show (NativeSwap.valuesOf reduced).coefficient k.val c =
+          (reduced.ν.getRow k).get ⟨c,cn⟩ from NativeSwap.values_coefficient reduced k ⟨c,cn⟩]
+        exact rowBounds.2 k le_rfl ⟨c,cn⟩ (by change c < k.val; omega) (by change c+1 < k.val; omega)
+      · rw [show (NativeSwap.valuesOf reduced).coefficient (k.val-1) c =
+          (reduced.ν.getRow ⟨k.val-1,by omega⟩).get ⟨c,cn⟩ from
+            NativeSwap.values_coefficient reduced ⟨k.val-1,by omega⟩ ⟨c,cn⟩]
+        exact rowBounds.2 ⟨k.val-1,by omega⟩ (by change k.val-1 ≤ k.val; omega) ⟨c,cn⟩
+          (by change c < k.val-1; omega) (by change c+1 < k.val; omega)
     obtain ⟨finish,swapSteps,swapCycles,swapRun,swapCost,swapPc,swapIndex,swapRegs,swapOutput⟩ :=
       MainSwap.run_swap tested n k.val (NativeSwap.valuesOf reduced) denBits denRoom kpos k.isLt nle pc
         testResult.control testResult.dimension (NativeSwap.input_of_native tested reduced testResult.native)
@@ -59,7 +86,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
           rw [NativeSwap.numerator_values]
           exact testResult.numerator)
         (constants_one testResult.constants) determinantBound quotientBounds.1 denCap pivotPositive coefficientBound pivotCoefficientBound
-        quotientBounds.2.1 quotientBounds.2.2
+        quotientBounds.2.1 quotientBounds.2.2 basisSmall prefixSmall
     have next := nativeNext_swap position running fails
     have successor := nativeOuter_succ basis hn processed _ next
     have good := nativeOuter_good basis hn independent processed

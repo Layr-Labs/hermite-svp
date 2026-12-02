@@ -70,9 +70,11 @@ theorem run_rows (region : Section) (state : State) (n k j : Nat) (top bottom : 
     (control : Control state n k j)
     (stored : ∀ c,c<limit region n k →
       StoresInt state (workSlot (rowSlot region k c)) (top c) ∧
-      StoresInt state (workSlot (rowSlot region (k-1) c)) (bottom c)) :
+      StoresInt state (workSlot (rowSlot region (k-1) c)) (bottom c))
+    (small : ∀ c, c<limit region n k →
+      (top c).natAbs ≤ 2^cellBits region ∧ (bottom c).natAbs ≤ 2^cellBits region) :
     ∃ finish steps,Runs Program.image state finish steps steps ∧
-      steps≤2+4667*limit region n k ∧ finish.pc=BitVec.ofNat 64 (4096+4*endIndex region) ∧
+      steps ≤ 2+iterationBudget region*limit region n k ∧ finish.pc=BitVec.ofNat 64 (4096+4*endIndex region) ∧
       Control finish n k (limit region n k) ∧ MainExceptColumn state finish ∧
       (∀ c,c<limit region n k →
         StoresInt finish (workSlot (rowSlot region k c)) (bottom c) ∧
@@ -98,7 +100,7 @@ theorem run_rows (region : Section) (state : State) (n k j : Nat) (top bottom : 
         (stored c hc).2.frame (fun _ _ => fields.2.2.2 _)⟩
     obtain ⟨finish,steps,nextRun,budget,finishPc,finishControl,main,finishStored,memory⟩ :=
       run_loop region (entryEnd region state) n k top bottom positive bound (by omega)
-        limitBound startPc fields.2.1 startStored
+        limitBound startPc fields.2.1 startStored small
     refine ⟨finish,(entryInstructions region).length+steps,run.thenDo nextRun,by omega,
       finishPc,finishControl,fields.2.2.1.trans main,finishStored,?_⟩
     intro slot inside untouched

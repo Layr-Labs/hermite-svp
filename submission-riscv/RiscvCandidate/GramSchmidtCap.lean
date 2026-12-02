@@ -181,6 +181,32 @@ theorem nativeOuter_smallNorms {n : Nat} (basis : Hex.Matrix Int n n)
   exact (nativeLoop_smallNorms position good (2 ^ 35) (2 ^ 37) large gso row fuel).2
 
 
+/-- Every row of the size-reduced native state, including the freshly reduced
+active row, keeps the squared-norm cap `2^37`. -/
+theorem nativeOuter_sizeReduce_smallNorms {n : Nat} (basis : Hex.Matrix Int n n)
+    (hn : 0 < n) (nle : n ≤ 8)
+    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
+    (independent : basis.independent) (fuel k : Nat) :
+    NormRowsBound ((nativeOuter basis hn fuel).state.sizeReduce k) (2 ^ 37) := by
+  let position : NativePosition n n := ⟨LLLState.ofBasis basis, 1, by omega, hn⟩
+  have good : position.Good := ⟨HexLLLTheory.LLLState.ofBasis_valid basis, independent⟩
+  have initial := initial_norm_bound_35 nle basis fits
+  have gso : GramSchmidtCap position.state (2 ^ 35) := fun j =>
+    initial_gsoNorm_le_35 nle basis fits j
+  have large : ((n : Int)+3) * (2 ^ 35 : Nat) ≤ 4*2^37 := by
+    push_cast
+    have dim : (n : Int) ≤ 8 := by exact_mod_cast nle
+    calc
+      _ ≤ 11 * (2 : Int)^35 := mul_le_mul_of_nonneg_right (by omega) (by positivity)
+      _ ≤ _ := by decide
+  have row : NormRowsBound position.state (2^37) := by
+    intro i
+    exact (initial i).trans (by decide)
+  have both := nativeLoop_smallNorms position good (2 ^ 35) (2 ^ 37) large gso row fuel
+  have current := nativeOuter_good basis hn independent fuel
+  exact sizeReduce_norm_of_gsoCap _ k current.1 current.2 _
+    (sizeReduce_gsoCap _ k current.1 current.2 _ both.1) _ large both.2
+
 theorem nativeOuter_gramDet_bound {n : Nat} (basis : Hex.Matrix Int n n)
     (hn : 0 < n) (nle : n ≤ 8)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
