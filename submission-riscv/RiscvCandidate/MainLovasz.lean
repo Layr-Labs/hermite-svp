@@ -100,36 +100,69 @@ theorem run_lovasz {n : Nat} (state : State) (native : LLLState n n) (k : Fin n)
     simpa [pivotDeterminant,determinantSlot_work] using stored.determinants
       ⟨k.val,Nat.lt_succ_of_lt k.isLt⟩
   obtain ⟨computed,t1,c1,arithmeticRun,arithmeticBudget,arithmeticPC,arithmeticControl,
-      numeratorStored,leftStored,rightStored,arithmeticEffect,leftBound,rightBound⟩ :=
+      numeratorStored,squareStored,arithmeticEffect,numeratorBound,squareBound⟩ :=
     run_arithmetic (initialEnd state) k.val (nextDeterminant native k) (previousDeterminant native k)
       (pivotCoefficient native k) (pivotDeterminant native k) positive (by have h:=k.isLt; omega)
       initial.2.1 initial.1 nextStored previousStored coefficientStored pivotStored
-      (transfer deltaDenominator)
       (by simpa [nextDeterminant] using determinants ⟨k.val+1,Nat.succ_lt_succ k.isLt⟩)
       (by simpa [previousDeterminant] using determinants ⟨k.val-1,Nat.lt_succ_of_lt (previousRow k).isLt⟩)
       coefficientBound
       (by simpa [pivotDeterminant] using determinants ⟨k.val,Nat.lt_succ_of_lt k.isLt⟩)
-  obtain ⟨finish,t2,testRun,testBudget,testPC,testControl,testEffect⟩ :=
-    run_test computed k.val (leftValue native k) (rightValue native k)
-      arithmeticPC arithmeticControl leftStored rightStored leftBound rightBound
-      (by
-        unfold leftValue numerator
-        apply mul_nonneg ?_ (by decide)
-        exact add_nonneg (mul_nonneg (Int.natCast_nonneg _) (Int.natCast_nonneg _))
-          (mul_self_nonneg _))
-      (by unfold rightValue; positivity)
+  obtain ⟨sX,dX,storedX,valueX⟩ := numeratorStored
+  obtain ⟨sY,dY,storedY,valueY⟩ := squareStored
+  obtain ⟨finish,t2,c2,testRun,testBudget,testPC,testMemory,testMain⟩ :=
+    Lcmp.run_lcmp computed k.val sX sY dX dY positive (by have h:=k.isLt; omega) arithmeticPC
+      arithmeticControl.index storedX storedY
+  have lengthX : dX.length ≤ (lovaszProductBits k.val + 1)/32+1 :=
+    LimbCapacity.stored_length_le computed _ sX dX _ storedX (by rw [valueX]; exact numeratorBound)
+  have lengthY : dY.length ≤ (lovaszProductBits k.val + 1)/32+1 :=
+    LimbCapacity.stored_length_le computed _ sY dY _ storedY (by
+      rw [valueY]; exact squareBound.trans (Nat.pow_le_pow_right (by decide) (by omega)))
+  have testEffect : WorkEffect computed finish [] :=
+    WorkEffect.of_memory testMain testMemory
   have effect := arithmeticEffect.trans testEffect
   have initialStored : NativeStored (initialEnd state) native := by
     exact ⟨fun i j => transfer (stored.basis i j),
       fun i j lower => transfer (stored.coefficients i j lower),
       fun i => transfer (stored.determinants i)⟩
-  refine ⟨finish,2+t1+t2,2+c1+t2,((run_initial state pc).thenDo arithmeticRun).thenDo testRun,
-    by unfold outerLovaszBudget; omega,testPC,testControl,?_,?_,?_⟩
+  have numeratorNonneg : 0 ≤ numerator native k := by
+    unfold numerator
+    exact add_nonneg (mul_nonneg (Int.natCast_nonneg _) (Int.natCast_nonneg _)) (mul_self_nonneg _)
+  have absX : (limbValue dX : Int) = numerator native k := by
+    have h := signedLimbValue_natAbs sX dX
+    rw [valueX] at h
+    unfold numerator
+    rw [← h]
+    exact Int.natAbs_of_nonneg numeratorNonneg
+  have absY : (limbValue dY : Int) =
+      (pivotDeterminant native k : Int) * pivotDeterminant native k := by
+    have h := signedLimbValue_natAbs sY dY
+    rw [valueY] at h
+    rw [← h]
+    exact Int.natAbs_of_nonneg (mul_nonneg (Int.natCast_nonneg _) (Int.natCast_nonneg _))
+  have condition : (96 * (limbValue dX : Int) < (lovaszNumerator k.val : Int) * (limbValue dY : Int)) ↔
+      leftValue native k < rightValue native k := by
+    rw [absX, absY]
+    unfold leftValue rightValue
+    constructor <;> intro h <;> linarith
+  refine ⟨finish,2+t1+t2,2+c1+c2,((run_initial state pc).thenDo arithmeticRun).thenDo testRun,
+    ?_,?_,arithmeticControl.after testMain,?_,?_,?_⟩
+  · have : max dX.length dY.length ≤ (lovaszProductBits k.val + 1)/32+1 := max_le lengthX lengthY
+    unfold outerLovaszBudget lovaszCompareBudget
+    omega
+  · rw [testPC]
+    by_cases h : leftValue native k < rightValue native k
+    · rw [if_pos (condition.2 h), if_pos h]
+    · rw [if_neg (fun q => h (condition.1 q)), if_neg h]
   · apply nativeStored_frame native nle initialStored effect
     intro slot member
     simp only [List.append_nil,List.mem_cons,List.not_mem_nil,or_false] at member
-    rcases member with rfl|rfl|rfl|rfl|rfl|rfl <;> decide
-  · exact testEffect.frame 278 (by decide) (by simp) numeratorStored
-  · simpa using effect
+    rcases member with rfl|rfl|rfl|rfl <;> decide
+  · exact StoresInt.frame (start := computed) (value := numerator native k) ⟨sX,dX,storedX,valueX⟩
+      (fun offset _ => testMemory _)
+  · apply WorkEffect.mono effect
+    intro x member
+    simp only [List.append_nil,List.mem_cons,List.not_mem_nil,or_false] at member ⊢
+    omega
 
 end HermiteSVP.RiscvCandidate.MainLovasz

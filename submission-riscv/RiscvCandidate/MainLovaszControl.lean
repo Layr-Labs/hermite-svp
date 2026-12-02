@@ -60,38 +60,6 @@ theorem nonnegative_natAbs_lt (left right : Int) (hl : 0 ≤ left) (hr : 0 ≤ r
   have req := Int.natAbs_of_nonneg hr
   omega
 
-/-- Comparison follows the actual absolute-value routine, justified here by
-nonnegativity of the two Lovász expressions. -/
-theorem run_test (state : State) (k : Nat) (left right : Int)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 333))
-    (control : Control state k)
-    (lhs : StoresInt state (workSlot 258) left)
-    (rhs : StoresInt state (workSlot 259) right)
-    (leftBound : left.natAbs ≤ 2 ^ lovaszCompareBits k)
-    (rightBound : right.natAbs ≤ 2 ^ lovaszCompareBits k)
-    (leftNonnegative : 0 ≤ left) (rightNonnegative : 0 ≤ right) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ lovaszCompareBudget k ∧
-      finish.pc = BitVec.ofNat 64 (4096 + 4 * if left < right then 339 else 337) ∧
-      Control finish k ∧ WorkEffect state finish [] := by
-  have fields := callEnd_control .compare state pc
-  have args := callEnd_arguments .compare state k control.index control.previous control.next
-  have prepare := callEnd_effect .compare state
-  obtain ⟨compared,steps,run,budget,comparison,comparedPC,comparedEffect⟩ :=
-    run_workCompareBounded (callEnd .compare state) 258 259 left right (lovaszCompareBits k) fields.1 args.2.1
-      (args.2.2 (by decide) (by decide) (by decide))
-      (prepare.frame _ (by decide) (by simp) lhs)
-      (prepare.frame _ (by decide) (by simp) rhs) leftBound rightBound (by decide) (by decide)
-  have comparedPC' : compared.pc = BitVec.ofNat 64 (4096 + 4 * 336) := by
-    rw [comparedPC,fields.2,return_aligned]
-    rfl
-  have effect := (prepare.trans comparedEffect).trans (branchEnd_effect compared)
-  refine ⟨branchEnd compared,3+steps+1,
-    ((run_callSetup .compare state pc).thenDo run).thenDo (run_branch compared comparedPC'),
-    by unfold lovaszCompareBudget; omega,?_,control.after effect.main,?_⟩
-  · rw [branchEnd_pc compared left.natAbs right.natAbs comparedPC' comparison]
-    simp only [nonnegative_natAbs_lt left right leftNonnegative rightNonnegative]
-  · simpa using effect
-
 def advanceInstructions : List Instr := [.ADDI .x19 .x19 1,.JAL .x0 (-664)]
 def advanceEnd (state : State) : State := advanceInstructions.foldl execInstrBr state
 

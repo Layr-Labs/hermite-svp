@@ -11,12 +11,11 @@ def lovaszMulBudget (a b : Nat) : Nat :=
 def lovaszArithmeticBudget (k : Nat) : Nat :=
   lovaszMulBudget (35 * (k + 1)) (35 * (k - 1)) +
   lovaszMulBudget (35 * k - 1) (35 * k - 1) +
-  (MainExecution.addSubCallBudget (lovaszProductBits k) + 4) +
-  lovaszMulBudget (lovaszProductBits k + 1) 7 +
-  lovaszMulBudget (35 * k) (35 * k) +
-  (ProgramMul.multiplicationCallBudget (lovaszProductBits k / 32 + 1) (7 / 32 + 1) + 40)
+  (MainExecution.addSubCallBudget (lovaszProductBits k) + 4) + 1 +
+  lovaszMulBudget (35 * k) (35 * k)
 
-def lovaszCompareBudget (k : Nat) : Nat := 10 * (lovaszCompareBits k / 32 + 1) + 11
+/-- The fused test block: one signed-carry digit pass over both operands. -/
+def lovaszCompareBudget (k : Nat) : Nat := 36 + 15 * ((lovaszProductBits k + 1) / 32 + 1)
 
 def outerLovaszBudget (k : Nat) : Nat := 6 + lovaszArithmeticBudget k + lovaszCompareBudget k
 

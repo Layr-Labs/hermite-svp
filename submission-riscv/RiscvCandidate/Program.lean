@@ -368,7 +368,7 @@ def code : List (BitVec 32) := [
   0x002005b7, -- lui x11,512
   0x00201637, -- lui x12,513
   0x438000ef, -- jal x1,add
-  0x00202537, -- lui x10,514
+  0x0100006f, -- jal x0,lovasz_square
   0x002165b7, -- lui x11,534
   0x0021d637, -- lui x12,541
   0x60c000ef, -- jal x1,mul
@@ -380,7 +380,7 @@ def code : List (BitVec 32) := [
   0x001c07b7, -- lui x15,448
   0x00f60633, -- add x12,x12,x15
   0x5ec000ef, -- jal x1,mul
-  0x76d0006f, -- jal x0,lovasz_numerator
+  0x42d0106f, -- jal x0,lc_2132
   0x002005b7, -- lui x11,512
   0x0021c637, -- lui x12,540
   0x5dc000ef, -- jal x1,mul
@@ -2314,7 +2314,77 @@ def code : List (BitVec 32) := [
   0x00d036b3, -- sltu 13 0 13
   0x00d2f2b3, -- and 5 5 13
   0x00553023, -- sd 10 5 0
-  0x00008067 -- jalr 0 1 0
+  0x00008067, -- jalr 0 1 0
+  -- lc (fused Lovász test: sign of 96*N - p_k*d_k^2 by one signed-carry pass, no products stored):
+  0x00399293, -- slli 5 19 3
+  0x2e3f44b7, -- lui 9 189428
+  0x34a48493, -- addi 9 9 842
+  0x02049493, -- slli 9 9 32
+  0x4f546337, -- lui 6 324934
+  0x90030313, -- addi 6 6 -1792
+  0x006484b3, -- add 9 9 6
+  0x0054d4b3, -- srl 9 9 5
+  0x0ff4f493, -- andi 9 9 255
+  0x00216537, -- lui 10 534
+  0x00200637, -- lui 12 512
+  0x00853683, -- ld 13 10 8
+  0x00863703, -- ld 14 12 8
+  0x40e683b3, -- sub 7 13 14
+  0x00e6b7b3, -- sltu 15 13 14
+  0x40f007b3, -- sub 15 0 15
+  0x00f3f3b3, -- and 7 7 15
+  0x00e383b3, -- add 7 7 14
+  0x00369693, -- slli 13 13 3
+  0x00a686b3, -- add 13 13 10
+  0x01068693, -- addi 13 13 16
+  0x00371713, -- slli 14 14 3
+  0x00c70733, -- add 14 14 12
+  0x01070713, -- addi 14 14 16
+  0x00339393, -- slli 7 7 3
+  0x00a383b3, -- add 7 7 10
+  0x01038393, -- addi 7 7 16
+  0x01050513, -- addi 10 10 16
+  0x01060613, -- addi 12 12 16
+  0x00000213, -- addi 4 0 0
+  0x02750a63, -- beq 10 7 lc_cdone
+  -- lc_c:
+  0x00053283, -- ld 5 10 0
+  0x00063303, -- ld 6 12 0
+  0x00629413, -- slli 8 5 6
+  0x00529293, -- slli 5 5 5
+  0x008282b3, -- add 5 5 8
+  0x02930333, -- mul 6 6 9
+  0x406282b3, -- sub 5 5 6
+  0x004282b3, -- add 5 5 4
+  0x4202d213, -- srai 4 5 32
+  0x00850513, -- addi 10 10 8
+  0x00860613, -- addi 12 12 8
+  0xfc751ae3, -- bne 10 7 lc_c
+  -- lc_cdone:
+  0x02d50263, -- beq 10 13 lc_xdone
+  -- lc_x:
+  0x00053283, -- ld 5 10 0
+  0x00629413, -- slli 8 5 6
+  0x00529293, -- slli 5 5 5
+  0x008282b3, -- add 5 5 8
+  0x004282b3, -- add 5 5 4
+  0x4202d213, -- srai 4 5 32
+  0x00850513, -- addi 10 10 8
+  0xfed512e3, -- bne 10 13 lc_x
+  -- lc_xdone:
+  0x00e60e63, -- beq 12 14 lc_ydone
+  -- lc_y:
+  0x00063303, -- ld 6 12 0
+  0x02930333, -- mul 6 6 9
+  0x406202b3, -- sub 5 4 6
+  0x4202d213, -- srai 4 5 32
+  0x00860613, -- addi 12 12 8
+  0xfee616e3, -- bne 12 14 lc_y
+  -- lc_ydone:
+  0x00024463, -- blt 4 0 lc_swap
+  0xb04fe06f, -- jal 0 ('abs', 337)
+  -- lc_swap:
+  0xb08fe06f -- jal 0 ('abs', 339)
 ]
 
 def image : Image := ⟨code, []⟩

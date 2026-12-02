@@ -9,17 +9,17 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 2000000
 
 inductive CallBlock
-  | adjacent | coefficientSquare | sum | timesDeltaDenominator | pivotSquare | compare
+  | adjacent | coefficientSquare | sum | pivotSquare | compare
   | savePivot | saveCoefficient | pivotDivide | pivotCopy
   deriving DecidableEq
 
 def callIndex : CallBlock → Nat
-  | .adjacent => 293 | .coefficientSquare => 301 | .sum => 313 | .timesDeltaDenominator => 317
+  | .adjacent => 293 | .coefficientSquare => 301 | .sum => 313
   | .pivotSquare => 321 | .compare => 333 | .savePivot => 339
   | .saveCoefficient => 344 | .pivotDivide => 351 | .pivotCopy => 355
 
 def callTarget : CallBlock → Nat
-  | .adjacent | .coefficientSquare | .timesDeltaDenominator | .pivotSquare => 707
+  | .adjacent | .coefficientSquare | .pivotSquare => 707
   | .sum => 586 | .compare => 566 | .savePivot | .saveCoefficient | .pivotCopy => 520
   | .pivotDivide => 1377
 
@@ -32,7 +32,6 @@ def callInstructions : CallBlock → List Instr
      .LUI .x15 320, .ADD .x11 .x11 .x15, .SLLI .x12 .x19 3, .ADD .x12 .x12 .x20,
      .SLLI .x12 .x12 12, .LUI .x15 320, .ADD .x12 .x12 .x15, .JAL .x1 1580]
   | .sum => [.LUI .x10 534, .LUI .x11 512, .LUI .x12 513, .JAL .x1 1080]
-  | .timesDeltaDenominator => [.LUI .x10 514, .LUI .x11 534, .LUI .x12 541, .JAL .x1 1548]
   | .pivotSquare =>
     [.LUI .x10 512, .SLLI .x11 .x19 12, .LUI .x15 448, .ADD .x11 .x11 .x15,
      .SLLI .x12 .x19 12, .LUI .x15 448, .ADD .x12 .x12 .x15, .JAL .x1 1516]
@@ -117,17 +116,17 @@ theorem coefficient_calc_flat (k j : Nat) :
 def destination (block : CallBlock) (k : Nat) : Nat :=
   match block with
   | .adjacent | .pivotSquare | .pivotDivide => 256
-  | .coefficientSquare => 257 | .sum => 278 | .timesDeltaDenominator => 258
+  | .coefficientSquare => 257 | .sum => 278
   | .savePivot => 273 | .saveCoefficient => 274 | .pivotCopy => 192+k | .compare => 0
 def leftIndex (block : CallBlock) (k : Nat) : Nat :=
   match block with
   | .adjacent => 192+(k+1) | .coefficientSquare | .saveCoefficient => 64+8*k+(k-1)
-  | .sum | .pivotCopy => 256 | .timesDeltaDenominator | .pivotDivide => 278
+  | .sum | .pivotCopy => 256 | .pivotDivide => 278
   | .pivotSquare | .savePivot => 192+k | .compare => 258
 def rightIndex (block : CallBlock) (k : Nat) : Nat :=
   match block with
   | .adjacent => 192+(k-1) | .coefficientSquare => 64+8*k+(k-1)
-  | .sum => 257 | .timesDeltaDenominator => 285 | .pivotSquare => 192+k
+  | .sum => 257 | .pivotSquare => 192+k
   | .compare => 259 | .pivotDivide => 273 | .savePivot | .saveCoefficient | .pivotCopy => 0
 
 theorem callEnd_arguments (block : CallBlock) (state : State) (k : Nat)
