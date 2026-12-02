@@ -242,7 +242,7 @@ def code : List (BitVec 32) := [
   0x5d4000ef, -- jal x1,compare_abs
   0x00100293, -- addi x5,x0,1
   0x16551a63, -- bne x10,x5,reduce_next
-  0x00201537, -- lui x10,513
+  0x26d0106f, -- jal x0,nq_1887
   0x002005b7, -- lui x11,512
   0x00cc1613, -- slli x12,x24,12
   0x001c07b7, -- lui x15,448
@@ -2052,7 +2052,107 @@ def code : List (BitVec 32) := [
   0x00218337, -- lui 6 536
   0x00033303, -- ld 6 6 0
   0xf6671ce3, -- bne 14 6 hcol
-  0x9c5ff06f -- jal 0 ('abs', 1487)
+  0x9c5ff06f, -- jal 0 ('abs', 1487)
+  -- nq (nearest quotient of size reduction: top-word DIVU estimate and one borrow chain):
+  0x00200537, -- .lui .x10 512
+  0x00cc1593, -- .slli .x11 .x24 12
+  0x001c07b7, -- .lui .x15 448
+  0x00f585b3, -- .add .x11 .x11 .x15
+  0x00853183, -- .ld .x3 .x10 8
+  0x0085b203, -- .ld .x4 .x11 8
+  0x1441ec63, -- .bltu .x3 .x4 344
+  0x00321293, -- .slli .x5 .x4 3
+  0x00b28333, -- .add .x6 .x5 .x11
+  0x00a283b3, -- .add .x7 .x5 .x10
+  0x00833403, -- .ld .x8 .x6 8
+  0x00033483, -- .ld .x9 .x6 0
+  0x0103b603, -- .ld .x12 .x7 16
+  0x0083b683, -- .ld .x13 .x7 8
+  0x0003b703, -- .ld .x14 .x7 0
+  0x00223793, -- .sltiu .x15 .x4 2
+  0xfff78793, -- .addi .x15 .x15 (bitvec.ofint 12 (-1))
+  0x00f4f4b3, -- .and .x9 .x9 .x15
+  0x00f77733, -- .and .x14 .x14 .x15
+  0x003231b3, -- .sltu .x3 .x4 .x3
+  0x403001b3, -- .sub .x3 .x0 .x3
+  0x00367633, -- .and .x12 .x12 .x3
+  0x02061613, -- .slli .x12 .x12 32
+  0x00d60633, -- .add .x12 .x12 .x13
+  0x00000293, -- .addi .x5 .x0 0
+  -- stages:
+  0x01045693, -- .srli .x13 .x8 16
+  0x0016b693, -- .sltiu .x13 .x13 1
+  0x00469693, -- .slli .x13 .x13 4
+  0x00d41433, -- .sll .x8 .x8 .x13
+  0x00d282b3, -- .add .x5 .x5 .x13
+  0x01845693, -- .srli .x13 .x8 24
+  0x0016b693, -- .sltiu .x13 .x13 1
+  0x00369693, -- .slli .x13 .x13 3
+  0x00d41433, -- .sll .x8 .x8 .x13
+  0x00d282b3, -- .add .x5 .x5 .x13
+  0x01c45693, -- .srli .x13 .x8 28
+  0x0016b693, -- .sltiu .x13 .x13 1
+  0x00269693, -- .slli .x13 .x13 2
+  0x00d41433, -- .sll .x8 .x8 .x13
+  0x00d282b3, -- .add .x5 .x5 .x13
+  0x01e45693, -- .srli .x13 .x8 30
+  0x0016b693, -- .sltiu .x13 .x13 1
+  0x00169693, -- .slli .x13 .x13 1
+  0x00d41433, -- .sll .x8 .x8 .x13
+  0x00d282b3, -- .add .x5 .x5 .x13
+  0x01f45693, -- .srli .x13 .x8 31
+  0x0016b693, -- .sltiu .x13 .x13 1
+  0x00069693, -- .slli .x13 .x13 0
+  0x00d41433, -- .sll .x8 .x8 .x13
+  0x00d282b3, -- .add .x5 .x5 .x13
+  0x02000693, -- .addi .x13 .x0 32
+  0x405686b3, -- .sub .x13 .x13 .x5
+  0x00d4d4b3, -- .srl .x9 .x9 .x13
+  0x00940433, -- .add .x8 .x8 .x9
+  0x00561633, -- .sll .x12 .x12 .x5
+  0x00d75733, -- .srl .x14 .x14 .x13
+  0x00e60633, -- .add .x12 .x12 .x14
+  0x02865633, -- .divu .x12 .x12 .x8
+  0x00053783, -- .ld .x15 .x10 0
+  0x00078293, -- .addi .x5 .x15 0
+  0x01050313, -- .addi .x6 .x10 16
+  0x01058393, -- .addi .x7 .x11 16
+  0x00321493, -- .slli .x9 .x4 3
+  0x006484b3, -- .add .x9 .x9 .x6
+  0x00000693, -- .addi .x13 .x0 0
+  0xfff00093, -- .addi .x1 .x0 (bitvec.ofint 12 (-1))
+  0x0200d093, -- .srli .x1 .x1 32
+  -- loop:
+  0x0003b703, -- .ld .x14 .x7 0
+  0x02c70733, -- .mul .x14 .x14 .x12
+  0x00d70733, -- .add .x14 .x14 .x13
+  0x02075693, -- .srli .x13 .x14 32
+  0x00177733, -- .and .x14 .x14 .x1
+  0x00f70733, -- .add .x14 .x14 .x15
+  0x00033403, -- .ld .x8 .x6 0
+  0x00e437b3, -- .sltu .x15 .x8 .x14
+  0x00830313, -- .addi .x6 .x6 8
+  0x00838393, -- .addi .x7 .x7 8
+  0xfc931ce3, -- .bne .x6 .x9 (bitvec.ofint 13 (-40))
+  0x00033403, -- .ld .x8 .x6 0
+  0x00347433, -- .and .x8 .x8 .x3
+  0x00f68733, -- .add .x14 .x13 .x15
+  0x00e43733, -- .sltu .x14 .x8 .x14
+  0x40e60633, -- .sub .x12 .x12 .x14
+  0x00160613, -- .addi .x12 .x12 1
+  0x00165613, -- .srli .x12 .x12 1
+  0x00c03733, -- .sltu .x14 .x0 .x12
+  0x00e2f2b3, -- .and .x5 .x5 .x14
+  0x00210537, -- .lui .x10 528
+  0x00553023, -- .sd .x10 .x5 0
+  0x00e53423, -- .sd .x10 .x14 8
+  0x00c53823, -- .sd .x10 .x12 16
+  0xc70fe06f, -- .jal .x0 (bitvec.ofint 21 (-7056))
+  -- zero:
+  0x00210537, -- .lui .x10 528
+  0x00053023, -- .sd .x10 .x0 0
+  0x00053423, -- .sd .x10 .x0 8
+  0xc60fe06f -- .jal .x0 (bitvec.ofint 21 (-7072))
 ]
 
 def image : Image := ⟨code, []⟩

@@ -8,8 +8,10 @@ namespace HermiteSVP.RiscvCandidate
 def reductionDividendBits (rank index : Nat) : Nat := reductionCoefficientBits rank index + 2
 def reductionDivisorBits (index : Nat) : Nat := 35 * index + 1
 
-def reductionDivisionBudget (rank index : Nat) : Nat :=
-  ProgramDiv.divisionCallBudgetWithQuotient (reductionDividendBits rank index) (reductionDivisorBits index) (reductionPrefixBits rank index)
+/-- The nearest-quotient block (`NQRun.lean`): `85 + 14·L` cycles for a divisor
+of `L ≤ ⌊35·index/32⌋ + 1` limbs. -/
+def reductionDivisionBudget (_rank index : Nat) : Nat :=
+  85 + 14 * (35 * index / 32 + 1)
 
 /-- Magnitude exponent of the source coordinate at a column: 19 bits for basis
 coordinates, and half of the column's Gram determinant cap for coefficients. -/
@@ -54,9 +56,8 @@ def reductionProbeBudget (rank index : Nat) : Nat :=
   MainExecution.addSubCallBudget (reductionCoefficientBits rank index) +
     10 * ((reductionCoefficientBits rank index + 1) / 32 + 1) + 26
 
-def reductionQuotientPrepBudget (rank index : Nat) : Nat :=
-  MainExecution.addSubCallBudget (reductionCoefficientBits rank index + 1) +
-    MainExecution.addSubCallBudget (35 * index) + 18
+/-- No separate preparation: the block reads `2a` and `d` directly. -/
+def reductionQuotientPrepBudget (_rank _index : Nat) : Nat := 0
 
 def reductionColumnCycleBudget (rank column : Nat) : Nat :=
   reductionDivisionBudget rank (column + 1) + reductionRowBudget column +
