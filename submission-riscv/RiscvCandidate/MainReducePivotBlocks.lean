@@ -29,20 +29,6 @@ def pivotLeft (k j : Nat) : ReduceRowStage → Nat
 def pivotRight (state : State) (index : Nat) : ReduceRowStage → Word
   | .multiply => workSlot (192+index) | .subtract => workSlot 259 | .copy => state.getReg .x12
 
-theorem run_pivotSetup (stage : ReduceRowStage) (state : State)
-    (pc : state.pc = BitVec.ofNat 64 (4096+4*pivotIndex stage)) :
-    Runs Program.image state (pivotSetup stage state) (pivotCount stage) (pivotCount stage) := by
-  have count : (pivotInstructions stage).length = pivotCount stage := by cases stage <;> rfl
-  rw [← count]
-  apply run_path (pivotInstructions stage)
-    ((List.range (pivotCount stage)).map (pivotIndex stage + ·)) state (by cases stage <;> rfl)
-  · cases stage <;> intro i <;> fin_cases i <;> rfl
-  · cases stage <;> intro i <;> fin_cases i <;>
-      simp [pivotInstructions,pivotIndex,pivotCount,execInstrBr,MachineState.setPC,pc]
-  · cases stage <;> intro i <;> fin_cases i <;> simp [pivotIndex,pivotCount]
-  · cases stage <;> intro i <;> fin_cases i <;> rfl
-  · cases stage <;> intro i <;> fin_cases i <;> rfl
-
 theorem pivotSetup_main (stage : ReduceRowStage) (state : State) : MainPreserved state (pivotSetup stage state) := by
   intro reg saved
   rcases saved with h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h <;> subst reg <;> cases stage <;>

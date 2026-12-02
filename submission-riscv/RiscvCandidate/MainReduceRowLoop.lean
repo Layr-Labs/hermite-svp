@@ -69,7 +69,7 @@ theorem reduceRowProgress_step (coefficients : Bool) (start current : State)
     simpa using progress.targetStored count before
   obtain ⟨updated,steps,cycles,run,cost,result⟩ := run_reduceCoordinate coefficients current k j count
     quotient (source count) (target count) currentPc currentK currentJ progress.counter
-    hk hj (by omega) progress.quotientStored (progress.sourceStored count before) currentTarget
+    hk hj (by omega) different progress.quotientStored (progress.sourceStored count before) currentTarget
     qBound (sourceBound count before) (targetBound count before) (productBound count before) currentSp
   have updatedPc : updated.pc = BitVec.ofNat 64 (4096+4*reduceRowTailIndex coefficients) := by
     cases coefficients <;> simpa only [reduceRowIndex,reduceRowTailIndex,Bool.false_eq_true,↓reduceIte] using result.pc

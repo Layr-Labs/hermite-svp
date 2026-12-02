@@ -31,67 +31,13 @@ theorem run_pivot (state : State) (k j index : Nat) (quotient divisor target : I
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ pivotCycleBudget divisorBits updateBits ∧
       PivotResult state finish k j (target-quotient*divisor) := by
-  have targetIndex := reduceRowWork_lt true k j hk hj
-  have target0 : StoresInt state (workSlot (reduceRowWork true k j)) target := by
-    simpa only [coefficientSlot_work,reduceRowWork,ite_true] using targetStored
-  let mulStart := pivotSetup .multiply state
-  have mulFields := pivotSetup_fields .multiply state k j index pc rk rj rnext
-  have mulSetup := pivotSetup_effect .multiply state
-  obtain ⟨mulEnd,mulSteps,mulCycles,mulRun,mulCost,mulResult⟩ :=
-    run_workMul mulStart 259 272 (192+index) quotient divisor 29 divisorBits mulFields.1
-      mulFields.2.2.1 mulFields.2.2.2.1 mulFields.2.2.2.2
-      (mulSetup.frame 272 (by decide) (by simp) qStored)
-      (mulSetup.frame _ (by omega) (by simp) dStored)
-      (by decide) (by decide) (by omega) (by decide) (by omega) qBound dBound (by omega)
-      ((mulSetup.main .x2 (by simp [MainRegister])).trans sp)
-  have mulEffect : WorkEffect state mulEnd [259] := by simpa using mulSetup.trans mulResult.effect
-  have mulPc : mulEnd.pc = BitVec.ofNat 64 (4096+4*273) := by
-    rw [mulResult.pc,mulFields.2.1,pivotReturn]; rfl
-  have mulK := (mulEffect.main .x19 (by simp [MainRegister])).trans rk
-  have mulJ := (mulEffect.main .x20 (by simp [MainRegister])).trans rj
-  have mulNext := (mulEffect.main .x24 (by simp [MainRegister])).trans rnext
-  let subStart := pivotSetup .subtract mulEnd
-  have subFields := pivotSetup_fields .subtract mulEnd k j index mulPc mulK mulJ mulNext
-  have subSetup := pivotSetup_effect .subtract mulEnd
-  have one : (29:Nat)/32+1 = 1 := rfl
-  rw [one] at mulCost
-  have target1 := mulEffect.frame _ (by omega) (by simp; omega) target0
-  obtain ⟨subEnd,subSteps,subRun,subCost,subResult⟩ :=
-    run_workAddSubBounded subStart 260 (reduceRowWork true k j) 259 target (quotient*divisor) true updateBits
-      subFields.1 subFields.2.2.1 subFields.2.2.2.1 subFields.2.2.2.2
-      (subSetup.frame _ (by omega) (by simp) target1)
-      (subSetup.frame 259 (by decide) (by simp) mulResult.stored)
-      (by decide) (by omega) (by decide) (by omega) (by decide) targetBound productBound (by omega)
-      ((subSetup.main .x2 (by simp [MainRegister])).trans
-        ((mulEffect.main .x2 (by simp [MainRegister])).trans sp))
-  have subEffect : WorkEffect state subEnd [259,260] := by
-    simpa using (mulEffect.trans subSetup).trans subResult.effect
-  have subPc : subEnd.pc = BitVec.ofNat 64 (4096+4*281) := by
-    rw [subResult.pc,subFields.2.1,pivotReturn]; rfl
-  have subK := (subEffect.main .x19 (by simp [MainRegister])).trans rk
-  have subJ := (subEffect.main .x20 (by simp [MainRegister])).trans rj
-  have subNext := (subEffect.main .x24 (by simp [MainRegister])).trans rnext
-  let copyStart := pivotSetup .copy subEnd
-  have copyFields := pivotSetup_fields .copy subEnd k j index subPc subK subJ subNext
-  have copySetup := pivotSetup_effect .copy subEnd
-  have outputBound : (target-quotient*divisor).natAbs ≤ 2^(updateBits+1) := by
-    simpa only [sub_eq_add_neg, Int.natAbs_neg] using
-      add_abs_pow_bound target (-(quotient*divisor)) updateBits targetBound
-        (by simpa only [Int.natAbs_neg] using productBound)
-  obtain ⟨finish,copySteps,copyRun,copyCost,copyResult⟩ :=
-    run_workCopyBounded copyStart (reduceRowWork true k j) 260 (target-quotient*divisor) (updateBits+1)
-      copyFields.1 copyFields.2.2.1 copyFields.2.2.2.1
-      (copySetup.frame 260 (by decide) (by simp) subResult.stored)
-      (by omega) (by decide) (by omega) outputBound
-      ((copySetup.main .x2 (by simp [MainRegister])).trans
-        ((subEffect.main .x2 (by simp [MainRegister])).trans sp))
-  have fullRun := ((((run_pivotSetup .multiply state pc).thenDo mulRun).thenDo
-    (run_pivotSetup .subtract mulEnd mulPc)).thenDo subRun).thenDo
-    ((run_pivotSetup .copy subEnd subPc).thenDo copyRun)
-  refine ⟨finish,6+mulSteps+8+subSteps+(7+copySteps),
-    6+mulCycles+8+subSteps+(7+copySteps),fullRun,by unfold pivotCycleBudget; omega,?_,?_,?_⟩
-  · simpa only [coefficientSlot_work,reduceRowWork,ite_true] using copyResult.stored
-  · rw [copyResult.pc,copyFields.2.1,pivotReturn]; rfl
-  · simpa using (subEffect.trans copySetup).trans copyResult.effect
+  obtain ⟨finish, steps, cycles, run, cost, stored, fpc, effect⟩ :=
+    Axpy.run_axpyPivot state k j index quotient divisor target (max divisorBits updateBits)
+      pc rk rj rnext hk hj hi qStored dStored targetStored qBound
+      (dBound.trans (Nat.pow_le_pow_right (by norm_num) (le_max_left _ _)))
+      (targetBound.trans (Nat.pow_le_pow_right (by norm_num) (le_max_right _ _))) (by omega)
+  refine ⟨finish, steps, cycles, run, by unfold pivotCycleBudget; omega, stored, fpc, ?_⟩
+  exact ⟨effect.main, fun index bound outside =>
+    effect.memory index bound (fun h => outside (by simp at h; simp [h]))⟩
 
 end HermiteSVP.RiscvCandidate.MainExecution

@@ -23,10 +23,7 @@ def coordinateUpdateBits (coefficients : Bool) (col : Nat) : Nat :=
 /-- Basis coordinates are updated in registers (`MainReduceBasisFast`); scaled
 coefficients use the multiply/subtract/copy calls. -/
 def coordinateCycleBudget (coefficients : Bool) (col : Nat) : Nat :=
-  if coefficients then
-    23 + ProgramMul.multiplicationCallBudget 1 (coordinateSourceBits coefficients col / 32 + 1) +
-      MainExecution.addSubCallBudget (coordinateUpdateBits coefficients col) +
-      MainExecution.copyCallBudget (coordinateUpdateBits coefficients col + 1)
+  if coefficients then 77 + 34 * (coordinateUpdateBits coefficients col / 32 + 1)
   else 68
 
 /-- Cycles of the first `count` coordinate updates of one row sweep. -/
@@ -47,8 +44,7 @@ theorem rowPrefixCost_basis (count : Nat) : rowPrefixCost false count = 70 * cou
 
 /-- Final update `ν[k][j] -= q·d_(j+1)` of one reduction column. -/
 def pivotCycleBudget (divisorBits updateBits : Nat) : Nat :=
-  21 + ProgramMul.multiplicationCallBudget 1 (divisorBits / 32 + 1) +
-    MainExecution.addSubCallBudget updateBits + MainExecution.copyCallBudget (updateBits + 1)
+  75 + 34 * (max divisorBits updateBits / 32 + 1)
 
 def reductionRowBudget (column : Nat) : Nat :=
   70 * 8 + rowPrefixCost true column + 3 +

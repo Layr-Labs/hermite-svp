@@ -62,26 +62,6 @@ def reduceRowInstructions (coefficients : Bool) : ReduceRowStage → List Instr
 def reduceRowSetup (coefficients : Bool) (stage : ReduceRowStage) (state : State) : State :=
   (reduceRowInstructions coefficients stage).foldl execInstrBr state
 
-theorem run_reduceRowSetup (coefficients : Bool) (stage : ReduceRowStage) (state : State)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * reduceRowIndex coefficients stage))
-    (live : coefficients = true) :
-    Runs Program.image state (reduceRowSetup coefficients stage state)
-      (reduceRowCount stage) (reduceRowCount stage) := by
-  subst live
-  have count : (reduceRowInstructions true stage).length = reduceRowCount stage := by
-    cases stage <;> rfl
-  rw [← count]
-  apply run_path (reduceRowInstructions true stage)
-    ((List.range (reduceRowCount stage)).map (reduceRowIndex true stage + ·)) state
-      (by cases stage <;> rfl)
-  · cases stage <;> intro i <;> fin_cases i <;> rfl
-  · cases stage <;> intro i <;> fin_cases i <;>
-      simp [reduceRowInstructions, reduceRowIndex, reduceRowCount, execInstrBr, MachineState.setPC, pc]
-  · cases stage <;> intro i <;> fin_cases i <;>
-      simp [reduceRowIndex, reduceRowCount]
-  · cases stage <;> intro i <;> fin_cases i <;> rfl
-  · cases stage <;> intro i <;> fin_cases i <;> rfl
-
 theorem reduceRowAddress_calc (coefficients : Bool) (row col : Nat) :
     (((BitVec.ofNat 64 row <<< 3) + BitVec.ofNat 64 col) <<< 12) +
       (if coefficients then 1310720#64 else 1048576#64) = reduceRowSlot coefficients row col := by
