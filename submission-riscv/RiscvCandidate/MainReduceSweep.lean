@@ -159,7 +159,7 @@ theorem native_prefixBounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (index : k.val = (nativeOuter basis hn fuel).index) : PrefixBounds (nativeOuter basis hn fuel).state k := by
   intro visited j length
   obtain ⟨ds,_active,_earlier⟩ := native_reduction_prefix_bounds hn nle basis fits independent fuel k visited (by have := k.isLt; omega)
-  have pivot := native_reduction_scaled_bounds hn nle basis fits independent fuel k index visited (k.val-(j.val+1)) (by omega) j
+  have pivot := native_reduction_scaled_bounds hn nle basis fits independent fuel k index visited (k.val-(j.val+1)) (by omega) (by have := k.isLt; omega) j
   have rows := native_reduction_tight_rows hn nle basis fits independent fuel k index visited (by omega) j
   exact ⟨rows.1,rows.2.1,rows.2.2.1,rows.2.2.2,pivot.1,pivot.2.1,(ds _).1,pivot.2.2⟩
 

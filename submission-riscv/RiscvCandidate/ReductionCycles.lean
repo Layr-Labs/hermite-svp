@@ -68,7 +68,7 @@ def guaranteedRetreatCredit (rank : Nat) : Nat :=
 
 theorem reductionDividendBits_le {rank index : Nat} (hr : rank ≤ 7) (hi : index ≤ 8) :
     reductionDividendBits rank index ≤ 5506 := by
-  unfold reductionDividendBits reductionCoefficientBits reductionPrefixBits reductionInitialBits
+  unfold reductionDividendBits reductionCoefficientBits reductionPrefixBits reductionInitialBits reductionGrowthBits
   omega
 
 end HermiteSVP.RiscvCandidate

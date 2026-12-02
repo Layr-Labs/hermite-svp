@@ -25,7 +25,7 @@ theorem run_probe (state : State) (k j : Nat) (a : Int) (d : Nat)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ reductionProbeBudget k (j+1) ∧ ProbeResult state finish a d := by
   have capacity : reductionCoefficientBits k (j+1) / 32 + 1 < 256 := by
-    unfold reductionCoefficientBits reductionPrefixBits reductionInitialBits
+    unfold reductionCoefficientBits reductionPrefixBits reductionInitialBits reductionGrowthBits
     omega
   have doubledBound : (2*a).natAbs ≤ 2^(reductionCoefficientBits k (j+1)+1) := by
     simpa only [Nat.add_comm 1] using

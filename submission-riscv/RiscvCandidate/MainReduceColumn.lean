@@ -46,13 +46,13 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
   let d := s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
   let q := columnQuotient s j k
   have aBound : a.natAbs ≤ 2^273 := grow_bound bounds.pivot (by
-    unfold reductionCoefficientBits reductionPrefixBits reductionInitialBits
+    unfold reductionCoefficientBits reductionPrefixBits reductionInitialBits reductionGrowthBits
     have := j.isLt
     have := k.isLt
     omega)
   have dBound : d ≤ 2 ^ (35 * (j.val+1)) := bounds.determinant
   have qBound : q.natAbs ≤ 2^29 := grow_bound bounds.quotient (by
-    unfold reductionPrefixBits reductionInitialBits
+    unfold reductionPrefixBits reductionInitialBits reductionGrowthBits
     have := k.isLt
     omega)
   have doubleBound : (2*a).natAbs ≤ 2^(reductionCoefficientBits k.val (j.val+1)+1) := by
