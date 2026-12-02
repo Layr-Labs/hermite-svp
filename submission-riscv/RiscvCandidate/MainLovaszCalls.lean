@@ -36,14 +36,14 @@ theorem return_aligned (block : CallBlock) :
 
 def IsMul (block : CallBlock) : Prop :=
   block = .adjacent ∨ block = .coefficientSquare ∨ block = .timesDeltaDenominator ∨
-    block = .pivotSquare ∨ block = .timesDeltaNumerator
+    block = .pivotSquare
 
 theorem mul_properties (block : CallBlock) (mul : IsMul block) (k : Nat) (bound : k < 8) :
     callTarget block = 707 ∧ block ≠ .compare ∧ block ≠ .savePivot ∧
       block ≠ .saveCoefficient ∧ block ≠ .pivotCopy ∧
       leftIndex block k ≠ destination block k ∧ rightIndex block k ≠ destination block k ∧
       (callInstructions block).length ≤ 12 := by
-  rcases mul with rfl|rfl|rfl|rfl|rfl <;>
+  rcases mul with rfl|rfl|rfl|rfl <;>
     simp [callTarget,leftIndex,rightIndex,destination,callInstructions] <;> omega
 
 theorem run_mulCall (block : CallBlock) (state : State) (k : Nat) (left right : Int)

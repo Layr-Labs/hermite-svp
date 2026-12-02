@@ -38,8 +38,9 @@ theorem nativeNext_d_le {n m : Nat} (position next : NativePosition n m)
       simp only [LLLState.sizeReduce_d, le_refl]
     · rename_i failed
       have positive := valid_d_pos (s.sizeReduce k) valid independent k (by omega) (by omega)
-      have ratio := swapStep_pivot_ratio (s.sizeReduce k) k (by omega) running positive
-        (by push Not at failed; exact failed)
+      have ratio := (swapStep_pivot_ratio (s.sizeReduce k) k (by omega) running positive
+        (by push Not at failed; exact failed)).trans
+        (Nat.mul_le_mul_right _ (lovaszNumerator_le k))
       have pivot : ((s.sizeReduce k).swapStep k).d.get ⟨k, Nat.lt_succ_of_lt running⟩ ≤
           (s.sizeReduce k).d.get ⟨k, Nat.lt_succ_of_lt running⟩ := by omega
       have le := swapStep_d_le (s.sizeReduce k) k (by omega) running pivot i

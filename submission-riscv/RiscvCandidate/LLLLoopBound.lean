@@ -2,18 +2,36 @@ import RiscvCandidate.PotentialBound
 import RiscvCandidate.HexLLLTheory.ReductionInvariant
 
 /-!
-Logarithmic iteration fuel for the executable integer LLL reducer at δ = 77/96.
+Logarithmic iteration fuel for the executable integer LLL reducer with an
+index-dependent Lovász parameter δ_k = p_k/96 (`lovaszNumerator`).
 The proof tracks the positive product of the stored leading Gram determinants.
-A failed Lovász comparison contracts the product by at least 77/96; every other
-outer iteration advances the index. An initial potential below 2^1400 and
-at most eight basis vectors therefore need at most 16,808 outer iterations.
-
-The resulting theorem identifies that finite run with upstream's complete
-reducer. Arithmetic bounds and implementation by RISC-V instructions are
+A failed Lovász comparison contracts the product by at least p_k/96 ≤ 89/96;
+every other outer iteration advances the index. An initial potential below
+2^1400 and at most eight basis vectors therefore need at most 28,008 outer
+iterations. Arithmetic bounds and implementation by RISC-V instructions are
 separate proof obligations; this file does not assert a machine cycle score.
 -/
 
 namespace HermiteSVP.RiscvCandidate
+
+/-- Numerator of the Lovász parameter δ_k = p_k/96 tested at index k
+(the pair of rows k-1 and k). It is nonincreasing, at least 72 (δ ≥ 3/4)
+through index 6, and above 24 (δ > 1/4) everywhere. -/
+def lovaszNumerator (k : Nat) : Nat :=
+  if k ≤ 1 then 89 else if k = 2 then 82 else if k = 3 then 76 else if k ≤ 6 then 72 else 44
+
+theorem lovaszNumerator_le (k : Nat) : lovaszNumerator k ≤ 89 := by
+  unfold lovaszNumerator; split_ifs <;> omega
+
+theorem lovaszNumerator_gt (k : Nat) : 24 < lovaszNumerator k := by
+  unfold lovaszNumerator; split_ifs <;> omega
+
+theorem lovaszNumerator_anti {j k : Nat} (order : j ≤ k) :
+    lovaszNumerator k ≤ lovaszNumerator j := by
+  unfold lovaszNumerator; split_ifs <;> omega
+
+theorem lovaszNumerator_ge_72 {k : Nat} (small : k ≤ 6) : 72 ≤ lovaszNumerator k := by
+  unfold lovaszNumerator; split_ifs <;> omega
 
 /-- The only two kinds of iteration in the Native LLL outer loop. -/
 inductive ProgressTrace (dimension : Nat) : Nat → Nat → Nat → Nat → Nat → Nat → Prop
@@ -25,7 +43,7 @@ inductive ProgressTrace (dimension : Nat) : Nat → Nat → Nat → Nat → Nat 
       ProgressTrace dimension before index after finalIndex (steps + 1) swaps
   | swap {before reduced index after finalIndex steps swaps : Nat}
       (running : index < dimension)
-      (decay : 96 * reduced ≤ 77 * before)
+      (decay : 96 * reduced ≤ 89 * before)
       (rest : ProgressTrace dimension reduced (max (index - 1) 1) after finalIndex steps swaps) :
       ProgressTrace dimension before index after finalIndex (steps + 1) (swaps + 1)
 
@@ -39,44 +57,44 @@ theorem ProgressTrace.index_balance {n before first after last steps swaps : Nat
 
 theorem ProgressTrace.potential_decay {n before first after last steps swaps : Nat}
     (trace : ProgressTrace n before first after last steps swaps) :
-    96 ^ swaps * after ≤ 77 ^ swaps * before := by
+    96 ^ swaps * after ≤ 89 ^ swaps * before := by
   induction trace with
   | refl => simp
   | advance running rest ih => exact ih
   | @swap before reduced index after finalIndex steps swaps running decay rest ih =>
       calc
         96 ^ (swaps + 1) * after = 96 * (96 ^ swaps * after) := by ring
-        _ ≤ 96 * (77 ^ swaps * reduced) := Nat.mul_le_mul_left _ ih
-        _ = 77 ^ swaps * (96 * reduced) := by ring
-        _ ≤ 77 ^ swaps * (77 * before) := Nat.mul_le_mul_left _ decay
-        _ = 77 ^ (swaps + 1) * before := by ring
+        _ ≤ 96 * (89 ^ swaps * reduced) := Nat.mul_le_mul_left _ ih
+        _ = 89 ^ swaps * (96 * reduced) := by ring
+        _ ≤ 89 ^ swaps * (89 * before) := Nat.mul_le_mul_left _ decay
+        _ = 89 ^ (swaps + 1) * before := by ring
 
-theorem swaps_lt_six_times_bits {before after swaps bits : Nat}
+theorem swaps_lt_ten_times_bits {before after swaps bits : Nat}
     (initial : before < 2 ^ bits) (positive : 0 < after)
-    (decay : 96 ^ swaps * after ≤ 77 ^ swaps * before) : swaps < 6 * bits := by
+    (decay : 96 ^ swaps * after ≤ 89 ^ swaps * before) : swaps < 10 * bits := by
   by_contra tooMany
-  have enough : 6 * bits ≤ swaps := by omega
-  let extra := swaps - 6 * bits
-  have split : swaps = 6 * bits + extra := by omega
-  have canceled : 96 ^ extra * (96 ^ (6 * bits) * after) ≤
-      96 ^ extra * (77 ^ (6 * bits) * before) := by
+  have enough : 10 * bits ≤ swaps := by omega
+  let extra := swaps - 10 * bits
+  have split : swaps = 10 * bits + extra := by omega
+  have canceled : 96 ^ extra * (96 ^ (10 * bits) * after) ≤
+      96 ^ extra * (89 ^ (10 * bits) * before) := by
     calc
       _ = 96 ^ swaps * after := by rw [split, pow_add]; ring
-      _ ≤ 77 ^ swaps * before := decay
-      _ = 77 ^ extra * (77 ^ (6 * bits) * before) := by rw [split, pow_add]; ring
-      _ ≤ 96 ^ extra * (77 ^ (6 * bits) * before) :=
+      _ ≤ 89 ^ swaps * before := decay
+      _ = 89 ^ extra * (89 ^ (10 * bits) * before) := by rw [split, pow_add]; ring
+      _ ≤ 96 ^ extra * (89 ^ (10 * bits) * before) :=
         Nat.mul_le_mul_right _ (Nat.pow_le_pow_left (by decide) extra)
-  have sixes : 96 ^ (6 * bits) * after ≤ 77 ^ (6 * bits) * before :=
+  have tens : 96 ^ (10 * bits) * after ≤ 89 ^ (10 * bits) * before :=
     Nat.le_of_mul_le_mul_left canceled (by positivity)
-  have halving : 77 ^ (6 * bits) * 2 ^ bits ≤ 96 ^ (6 * bits) := by
+  have halving : 89 ^ (10 * bits) * 2 ^ bits ≤ 96 ^ (10 * bits) := by
     rw [pow_mul, ← mul_pow, pow_mul]
     exact Nat.pow_le_pow_left (by norm_num) bits
-  have low : 77 ^ (6 * bits) * (2 ^ bits * after) ≤
-      77 ^ (6 * bits) * before := by
+  have low : 89 ^ (10 * bits) * (2 ^ bits * after) ≤
+      89 ^ (10 * bits) * before := by
     calc
-      _ = (77 ^ (6 * bits) * 2 ^ bits) * after := by ring
-      _ ≤ 96 ^ (6 * bits) * after := Nat.mul_le_mul_right _ halving
-      _ ≤ _ := sixes
+      _ = (89 ^ (10 * bits) * 2 ^ bits) * after := by ring
+      _ ≤ 96 ^ (10 * bits) * after := Nat.mul_le_mul_right _ halving
+      _ ≤ _ := tens
   have bound : 2 ^ bits * after ≤ before := Nat.le_of_mul_le_mul_left low (by positivity)
   have : 2 ^ bits ≤ before := (Nat.le_mul_of_pos_right _ positive).trans bound
   omega
@@ -84,8 +102,8 @@ theorem swaps_lt_six_times_bits {before after swaps bits : Nat}
 theorem ProgressTrace.steps_lt {n before first after last steps swaps bits : Nat}
     (trace : ProgressTrace n before first after last steps swaps)
     (initial : before < 2 ^ bits) (positive : 0 < after) (lastBound : last ≤ n) :
-    steps + first < 12 * bits + n := by
-  have swapBound := swaps_lt_six_times_bits initial positive trace.potential_decay
+    steps + first < 20 * bits + n := by
+  have swapBound := swaps_lt_ten_times_bits initial positive trace.potential_decay
   have indexBound := trace.index_balance
   omega
 
@@ -105,7 +123,7 @@ structure ProgressRules {State : Type*} (next : State → Option State)
   step : ∀ state state', Good state → next state = some state' →
     Good state' ∧ index state < dimension ∧
       ((potential state' = potential state ∧ index state' = index state + 1) ∨
-        (96 * potential state' ≤ 77 * potential state ∧
+        (96 * potential state' ≤ 89 * potential state ∧
           index state' = max (index state - 1) 1))
 
 theorem loopWithin_of_done {State : Type*} (next : State → Option State)
@@ -168,10 +186,10 @@ theorem ProgressRules.log_fuel_finishes {State : Type*} {next : State → Option
     (rules : ProgressRules next index potential dimension Good)
     (bits : Nat) (state : State) (good : Good state)
     (initial : potential state < 2 ^ bits) :
-    next (loopWithin next (12 * bits + dimension) state) = none := by
-  rcases rules.trace_or_done (12 * bits + dimension) state good with done | ⟨swaps, trace⟩
+    next (loopWithin next (20 * bits + dimension) state) = none := by
+  rcases rules.trace_or_done (20 * bits + dimension) state good with done | ⟨swaps, trace⟩
   · exact done
-  · have valid := rules.preserves (12 * bits + dimension) state good
+  · have valid := rules.preserves (20 * bits + dimension) state good
     have bound := trace.steps_lt initial (rules.positive _ valid) (rules.index_le _ valid)
     omega
 
@@ -180,8 +198,8 @@ theorem ProgressRules.log_fuel_stable {State : Type*} {next : State → Option S
     (rules : ProgressRules next index potential dimension Good)
     (bits : Nat) (state : State) (good : Good state)
     (initial : potential state < 2 ^ bits) (extra : Nat) :
-    loopWithin next (12 * bits + dimension + extra) state =
-      loopWithin next (12 * bits + dimension) state := by
+    loopWithin next (20 * bits + dimension + extra) state =
+      loopWithin next (20 * bits + dimension) state := by
   rw [loopWithin_add]
   exact loopWithin_of_done _ _ (rules.log_fuel_finishes bits state good initial) extra
 
@@ -236,7 +254,7 @@ private theorem foldl_mul_ratio {α : Type*} {xs : List α} (nodup : xs.Nodup)
       exact ih rest_nodup rest_member
         (fun i hi => same i (List.mem_cons.mpr (.inr hi))) (a * f x)
 
-/-- The integer Lovász failure at δ = 77/96 contracts the changed determinant
+/-- The integer Lovász failure at δ_k = p_k/96 contracts the changed determinant
 slot by at least that ratio. Integer division can only make the slot smaller. -/
 theorem swapStep_pivot_ratio {n m : Nat} (s : LLLState n m) (k : Nat)
     (hk0 : 0 < k) (hk : k < n)
@@ -248,9 +266,9 @@ theorem swapStep_pivot_ratio {n m : Nat} (s : LLLState n m) (k : Nat)
                 Nat.lt_succ_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le k 1) hk)⟩ : Int) +
             ((s.ν.getRow ⟨k, hk⟩).get
                 ⟨k - 1, Nat.lt_of_le_of_lt (Nat.sub_le k 1) hk⟩) ^ 2) <
-        77 * (s.d.get ⟨k, Nat.lt_succ_of_lt hk⟩ : Int) ^ 2) :
+        (lovaszNumerator k : Int) * (s.d.get ⟨k, Nat.lt_succ_of_lt hk⟩ : Int) ^ 2) :
     96 * (s.swapStep k).d.get ⟨k, Nat.lt_succ_of_lt hk⟩ ≤
-      77 * s.d.get ⟨k, Nat.lt_succ_of_lt hk⟩ := by
+      lovaszNumerator k * s.d.get ⟨k, Nat.lt_succ_of_lt hk⟩ := by
   rw [LLLState.swapStep_d_pivot s k hk hk0]
   let d : Int := s.d.get ⟨k, Nat.lt_succ_of_lt hk⟩
   let a : Int := (s.d.get ⟨k + 1, Nat.succ_lt_succ hk⟩ : Int) *
@@ -264,23 +282,23 @@ theorem swapStep_pivot_ratio {n m : Nat} (s : LLLState n m) (k : Nat)
   have floor : ((a / d).toNat : Int) * d ≤ a := by
     rw [Int.toNat_of_nonneg divnonneg]
     exact Int.ediv_mul_le _ (ne_of_gt dpos)
-  have ratio : 96 * ((a / d).toNat : Int) ≤ 77 * d := by
+  have ratio : 96 * ((a / d).toNat : Int) ≤ (lovaszNumerator k : Int) * d := by
     apply Int.le_of_mul_le_mul_right (a := d)
     · calc
         _ = 96 * (((a / d).toNat : Int) * d) := by ring
         _ ≤ 96 * a := mul_le_mul_of_nonneg_left floor (by norm_num)
-        _ ≤ 77 * d ^ 2 := le_of_lt failed
+        _ ≤ (lovaszNumerator k : Int) * d ^ 2 := le_of_lt failed
         _ = _ := by ring
     · exact dpos
   dsimp [a, d] at ratio
   exact_mod_cast ratio
 
 /-- Only one factor in the stored LLL potential changes in a swap. -/
-theorem swapStep_potential_ratio {n m : Nat} (s : LLLState n m) (k : Nat)
+theorem swapStep_potential_ratio {n m : Nat} (s : LLLState n m) (k p : Nat)
     (hk0 : 0 < k) (hk : k < n)
     (pivot : 96 * (s.swapStep k).d.get ⟨k, Nat.lt_succ_of_lt hk⟩ ≤
-      77 * s.d.get ⟨k, Nat.lt_succ_of_lt hk⟩) :
-    96 * (s.swapStep k).potential ≤ 77 * s.potential := by
+      p * s.d.get ⟨k, Nat.lt_succ_of_lt hk⟩) :
+    96 * (s.swapStep k).potential ≤ p * s.potential := by
   have offPivot : ∀ (i : Nat) (hi : i < n + 1), i ≠ k →
       (s.swapStep k).d.get ⟨i, hi⟩ = s.d.get ⟨i, hi⟩ := by
     intro i hi hik
@@ -305,7 +323,7 @@ theorem swapStep_potential_ratio {n m : Nat} (s : LLLState n m) (k : Nat)
       dsimp [i₀]
       omega
     exact (offPivot _ _ different).symm
-  apply foldl_mul_ratio (List.nodup_finRange _) (List.mem_finRange i₀) f g 96 77 same
+  apply foldl_mul_ratio (List.nodup_finRange _) (List.mem_finRange i₀) f g 96 p same
   have idx : (⟨i₀.val + 1,
       Nat.succ_lt_succ (Nat.lt_of_lt_of_le i₀.isLt (Nat.sub_le n 1))⟩ : Fin (n + 1)) =
       ⟨k, Nat.lt_succ_of_lt hk⟩ := by apply Fin.eq_of_val_eq; dsimp [i₀]; omega
@@ -355,7 +373,7 @@ structure NativePosition (n m : Nat) where
   index_pos : 1 ≤ index
   index_le : index ≤ n
 
-/-- One exact outer iteration of the vendored native reducer at δ = 77/96.
+/-- One exact outer iteration of the integer reducer at δ_k = p_k/96.
 `none` is returned exactly when its final index has been reached. -/
 def nativeNext {n m : Nat} (position : NativePosition n m) : Option (NativePosition n m) :=
   let s := position.state
@@ -369,7 +387,7 @@ def nativeNext {n m : Nat} (position : NativePosition n m) : Option (NativePosit
     let pivot := reduced.d.get ⟨k, Nat.lt_succ_of_lt hlt⟩
     let next := reduced.d.get ⟨k + 1, Nat.succ_lt_succ hlt⟩
     let coeff := (reduced.ν.getRow ⟨k, hlt⟩).get ⟨k - 1, hkm1lt⟩
-    if (96 : Int) * ((next : Int) * (prev : Int) + coeff ^ 2) ≥ 77 * (pivot : Int) ^ 2 then
+    if (96 : Int) * ((next : Int) * (prev : Int) + coeff ^ 2) ≥ (lovaszNumerator k : Int) * (pivot : Int) ^ 2 then
       some ⟨reduced, k + 1, by omega, by omega⟩
     else
       some ⟨reduced.swapStep k, max (k - 1) 1, by omega, by
@@ -405,76 +423,14 @@ theorem nativeProgressRules {n m : Nat} :
           (by omega) (by omega)
         have pivotRatio := swapStep_pivot_ratio (s.sizeReduce k) k (by omega) running
           pivotPositive (by push Not at failed; exact failed)
-        have ratio := swapStep_potential_ratio (s.sizeReduce k) k (by omega) running pivotRatio
+        have ratio := swapStep_potential_ratio (s.sizeReduce k) k _ (by omega) running pivotRatio
         rw [samePotential] at ratio
+        have bounded := Nat.mul_le_mul_right s.potential (lovaszNumerator_le k)
+        replace ratio := ratio.trans bounded
         cases Option.some.inj step
         exact ⟨⟨LLLState.swapStep_valid _ _ reducedIndependent reducedValid,
           LLLState.swapStep_independent _ _ reducedIndependent reducedValid (by omega) running⟩,
           running, .inr ⟨ratio, rfl⟩⟩
 
-
-/-- The transition formulation executes exactly the vendored `lllLoop`.
-It merely retains the final Gram data and index instead of projecting its basis. -/
-theorem nativeLoop_eq {n m : Nat} (position : NativePosition n m) (fuel : Nat) :
-    lllLoop position.state position.index (77 / 96) (by norm_num) (by norm_num)
-      position.index_pos position.index_le fuel =
-      (loopWithin nativeNext fuel position).state.b := by
-  induction fuel generalizing position with
-  | zero => rfl
-  | succ fuel ih =>
-      rcases position with ⟨s, k, hk, hkn⟩
-      rw [lllLoop]
-      by_cases done : k = n
-      · simp [loopWithin, nativeNext, done]
-      · simp only [loopWithin, nativeNext, done, ↓reduceDIte]
-        have numerator : (77 / 96 : Rat).num = 77 := by norm_num
-        have denominator : (77 / 96 : Rat).den = 96 := by norm_num
-        simp only [numerator, denominator]
-        have cast (x : Nat) : Int.ofNat x = (x : Int) := rfl
-        simp only [cast]
-        norm_num only
-        split
-        · exact ih ⟨s.sizeReduce k, k + 1, by omega, by omega⟩
-        · exact ih ⟨(s.sizeReduce k).swapStep k, max (k - 1) 1, by omega, by omega⟩
-
-/-- Native LLL at δ=77/96 stabilizes after a number of outer iterations linear
-in the bit length of the initial potential. -/
-theorem nativeLoop_log_fuel_stable {n m : Nat} (position : NativePosition n m)
-    (good : position.Good) (bits : Nat) (initial : position.state.potential < 2 ^ bits)
-    (extra : Nat) :
-    lllLoop position.state position.index (77 / 96) (by norm_num) (by norm_num)
-        position.index_pos position.index_le (12 * bits + n + extra) =
-      lllLoop position.state position.index (77 / 96) (by norm_num) (by norm_num)
-        position.index_pos position.index_le (12 * bits + n) := by
-  rw [nativeLoop_eq position, nativeLoop_eq position]
-  rw [nativeProgressRules.log_fuel_stable bits position good initial extra]
-
-/-- Replacing upstream's much larger termination fuel by the logarithmic
-budget does not change the resulting basis. -/
-theorem nativeLoop_log_fuel_eq_aux {n m : Nat} (s : LLLState n m) (hn : 1 ≤ n)
-    (valid : s.Valid) (independent : s.b.independent)
-    (bits : Nat) (initial : s.potential < 2 ^ bits) :
-    lllLoop s 1 (77 / 96) (by norm_num) (by norm_num) (by omega) hn (12 * bits + n) =
-      lllAux s 1 (77 / 96) (by norm_num) (by norm_num) (by omega) hn := by
-  let position : NativePosition n m := ⟨s, 1, by omega, hn⟩
-  have short := nativeLoop_log_fuel_stable position ⟨valid, independent⟩ bits initial (lllFuel s)
-  have long := LLLState.lllLoop_fuel_sufficient s (77 / 96) (by norm_num) (by norm_num)
-    hn valid independent (fuel' := 12 * bits + n + lllFuel s) (by omega)
-  exact short.symm.trans long.symm
-
-
-/-- For the challenge's maximum dimension and 1400-bit initial potential,
-16,808 iterations suffice for the same result as upstream's complete reducer.
-This bounds outer iterations; it is not yet a bound on RISC-V instruction cycles. -/
-theorem nativeLoop_16808_eq_aux {n m : Nat} (s : LLLState n m)
-    (hn : 1 ≤ n) (nle : n ≤ 8) (valid : s.Valid) (independent : s.b.independent)
-    (initial : s.potential < 2 ^ 1400) :
-    lllLoop s 1 (77 / 96) (by norm_num) (by norm_num) (by omega) hn 16808 =
-      lllAux s 1 (77 / 96) (by norm_num) (by norm_num) (by omega) hn := by
-  let position : NativePosition n m := ⟨s, 1, by omega, hn⟩
-  have stable := nativeLoop_log_fuel_stable position ⟨valid, independent⟩ 1400 initial (8 - n)
-  have fuel_eq : 12 * 1400 + n + (8 - n) = 16808 := by omega
-  rw [fuel_eq] at stable
-  exact stable.trans (nativeLoop_log_fuel_eq_aux s hn valid independent 1400 initial)
 
 end HermiteSVP.RiscvCandidate

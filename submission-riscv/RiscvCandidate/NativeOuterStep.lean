@@ -60,31 +60,30 @@ theorem nativeOuter_done_stable {n : Nat} (basis : Hex.Matrix Int n n) (hn : 0<n
   apply loopWithin_of_done
   exact (nativeNext_none_iff _).mpr done
 
-theorem nativeOuter_16808_done {n : Nat} (basis : Hex.Matrix Int n n) (hn : 0<n) (nle : n≤8)
+theorem nativeOuter_28008_done {n : Nat} (basis : Hex.Matrix Int n n) (hn : 0<n) (nle : n≤8)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) : (nativeOuter basis hn 16808).index = n := by
+    (independent : basis.independent) : (nativeOuter basis hn 28008).index = n := by
   let position : NativePosition n n := ⟨LLLState.ofBasis basis,1,by omega,hn⟩
   have good : position.Good := ⟨HexLLLTheory.LLLState.ofBasis_valid basis,independent⟩
   have potential : position.state.potential < 2^1400 := native_initial_potential_bound nle basis fits
   have done := nativeProgressRules.log_fuel_finishes 1400 position good potential
   have stable := nativeProgressRules.log_fuel_stable 1400 position good potential (8-n)
-  have full : 12*1400+n+(8-n)=16808 := by omega
+  have full : 20*1400+n+(8-n)=28008 := by omega
   rw [full] at stable
   apply (nativeNext_none_iff _).mp
-  change nativeNext (loopWithin nativeNext 16808 position) = none
+  change nativeNext (loopWithin nativeNext 28008 position) = none
   rw [stable]
   exact done
 
 theorem nativeOuter_terminal_eq {n : Nat} (basis : Hex.Matrix Int n n) (hn : 0<n)
-    (fuel : Nat) (bound : fuel≤16808) (done : (nativeOuter basis hn fuel).index=n) :
-    nativeOuter basis hn fuel = nativeOuter basis hn 16808 := by
-  have stable := nativeOuter_done_stable basis hn fuel (16808-fuel) done
+    (fuel : Nat) (bound : fuel≤28008) (done : (nativeOuter basis hn fuel).index=n) :
+    nativeOuter basis hn fuel = nativeOuter basis hn 28008 := by
+  have stable := nativeOuter_done_stable basis hn fuel (28008-fuel) done
   rw [Nat.add_sub_of_le bound] at stable
   exact stable.symm
 
 theorem nativeOuter_boundedBasis {n : Nat} (basis : Basis n) (hn : 0<n) :
     (nativeOuter (hexBasis basis) hn baselineIterations).state.b = boundedBasis basis hn := by
-  unfold nativeOuter boundedBasis
-  exact (nativeLoop_eq ⟨LLLState.ofBasis (hexBasis basis),1,by omega,hn⟩ baselineIterations).symm
+  rfl
 
 end HermiteSVP.RiscvCandidate.MainExecution

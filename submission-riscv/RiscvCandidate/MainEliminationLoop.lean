@@ -41,7 +41,7 @@ theorem run_suffix {n : Nat} (basis : Hex.Matrix Int n n) (nle : n ≤ 8)
         cycles ≤ eliminationCycleBudget k remaining ∧
         finish.pc = BitVec.ofNat 64 (4096+4*172) ∧
         finish.getReg .x18 = BitVec.ofNat 64 n ∧ finish.getReg .x19 = 1#64 ∧
-        finish.getReg .x23 = BitVec.ofNat 64 16808 ∧
+        finish.getReg .x23 = BitVec.ofNat 64 28008 ∧
         finish.getReg .x2 = BitVec.ofNat 64 Program.stackTop ∧
         NativeStored finish (LLLState.ofBasis basis) ∧ ProgramConstants finish := by
   induction remaining with

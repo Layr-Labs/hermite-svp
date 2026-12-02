@@ -15,7 +15,7 @@ structure OuterTestResult {n : Nat} (finish : State) (basis : Hex.Matrix Int n n
         (currentRow (nativeOuter basis hn processed) running) then 339 else 337)
   dimension : finish.getReg .x18 = BitVec.ofNat 64 n
   control : MainLovasz.Control finish (nativeOuter basis hn processed).index
-  fuel : finish.getReg .x23 = BitVec.ofNat 64 (16808-(processed+1))
+  fuel : finish.getReg .x23 = BitVec.ofNat 64 (28008-(processed+1))
   native : NativeStored finish
     ((nativeOuter basis hn processed).state.sizeReduce (nativeOuter basis hn processed).index)
   constants : ProgramConstants finish
@@ -62,7 +62,7 @@ theorem native_sizeReduced_pivot_bound {n : Nat} (basis : Hex.Matrix Int n n)
 theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (hn : 0<n) (nle : n≤8)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) (processed : Nat) (within : processed<16808)
+    (independent : basis.independent) (processed : Nat) (within : processed<28008)
     (running : (nativeOuter basis hn processed).index<n)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
@@ -70,7 +70,7 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
   let position := nativeOuter basis hn processed
   let k : Fin n := currentRow position running
   have kpos : 0<k.val := position.index_pos
-  have guard := run_outerContinue state n k.val (16808-processed) stored.pc stored.dimension
+  have guard := run_outerContinue state n k.val (28008-processed) stored.pc stored.dimension
     stored.index stored.fuel nle kpos running (by omega) (by omega)
   let guardEnd := outerFuelEnd (outerTest state)
   have guardNative : NativeStored guardEnd position.state :=
@@ -83,7 +83,7 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
   have guardDimension := (guard.2.2.2.2.main .x18 (by simp [MainRegister]) (by simp)).trans stored.dimension
   have guardIndex := (guard.2.2.2.2.main .x19 (by simp [MainRegister]) (by simp)).trans stored.index
   have guardStack := (guard.2.2.2.2.main .x2 (by simp [MainRegister]) (by simp)).trans stored.stack
-  have guardFuel : guardEnd.getReg .x23 = BitVec.ofNat 64 (16808-(processed+1)) := by
+  have guardFuel : guardEnd.getReg .x23 = BitVec.ofNat 64 (28008-(processed+1)) := by
     convert guard.2.2.2.1 using 1 <;> congr 1 <;> omega
   classical
   let skip := decide (RowNoops position.state k)

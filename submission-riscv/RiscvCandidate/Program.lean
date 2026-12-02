@@ -214,8 +214,8 @@ def code : List (BitVec 32) := [
   0xea9ff06f, -- jal x0,gso_step
   -- gso_done:
   0x00100993, -- addi x19,x0,1
-  0x00004bb7, -- lui x23,4
-  0x1a8b8b93, -- addi x23,x23,424
+  0x00007bb7, -- lui x23,7
+  0xd68b8b93, -- addi x23,x23,-664
   -- lll_outer:
   0x4f29fa63, -- bgeu x19,x18,output
   0x540b8a63, -- beq x23,x0,failure
@@ -380,7 +380,7 @@ def code : List (BitVec 32) := [
   0x001c07b7, -- lui x15,448
   0x00f60633, -- add x12,x12,x15
   0x5ec000ef, -- jal x1,mul
-  0x00203537, -- lui x10,515
+  0x76d0006f, -- jal x0,lovasz_numerator
   0x002005b7, -- lui x11,512
   0x0021c637, -- lui x12,540
   0x5dc000ef, -- jal x1,mul
@@ -1441,7 +1441,23 @@ def code : List (BitVec 32) := [
   0xc20ff0ef, -- 1312: ('JAL', 1, 'normalize')
   0x000d8513, -- 1313: ('ADDI', 10, 27, 0)
   0x00000a13, -- 1314: ('ADDI', 20, 0, 0)
-  0x905ff06f -- 1315: ('JAL', 0, 'exit')
+  0x905ff06f, -- 1315: ('JAL', 0, 'exit')
+  -- lovasz_numerator:
+  0x00399293, -- slli x5,x19,3
+  0x2c4855b7, -- lui x11,181381
+  0x84858593, -- addi x11,x11,-1976
+  0x02059593, -- slli x11,x11,32
+  0x4c526337, -- lui x6,312614
+  0x90030313, -- addi x6,x6,-1792
+  0x006585b3, -- add x11,x11,x6
+  0x0055d5b3, -- srl x11,x11,x5
+  0x0ff5f593, -- andi x11,x11,255
+  0x00201537, -- lui x10,513
+  0xba0ff0ef, -- jal x1,set_word
+  0x00203537, -- lui x10,515
+  0x002005b7, -- lui x11,512
+  0x00201637, -- lui x12,513
+  0x868ff06f -- jal x0,lovasz_numerator_return
 ]
 
 def image : Image := ⟨code, []⟩

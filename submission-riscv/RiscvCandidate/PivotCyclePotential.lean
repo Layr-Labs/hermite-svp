@@ -12,58 +12,85 @@ namespace HermiteSVP.RiscvCandidate
 set_option maxRecDepth 10000
 
 /-- The smallest positive integer that can be the starting determinant
-of a chain of the given number of contractions by 77/96. -/
-private def minimumSwapDeterminant : Nat → Nat
+of a chain of the given number of contractions by p_k/96 at index `k`. -/
+private def minimumSwapDeterminant (k : Nat) : Nat → Nat
   | 0 => 1
-  | s+1 => (96 * minimumSwapDeterminant s + 76) / 77
+  | s+1 => (96 * minimumSwapDeterminant k s + lovaszNumerator k - 1) / lovaszNumerator k
 
-private theorem minimumSwapDeterminant_ge (s : Nat) : s+1 ≤ minimumSwapDeterminant s := by
+private theorem minimumSwapDeterminant_ge (k s : Nat) : s+1 ≤ minimumSwapDeterminant k s := by
   induction s with
-  | zero => decide
+  | zero => simp [minimumSwapDeterminant]
   | succ s ih =>
     rw [minimumSwapDeterminant]
-    omega
+    have high := lovaszNumerator_le k
+    have low := lovaszNumerator_gt k
+    apply (Nat.le_div_iff_mul_le (by omega)).mpr
+    have grow : (s + 1 + 1) * lovaszNumerator k ≤ (minimumSwapDeterminant k s + 1) * lovaszNumerator k :=
+      Nat.mul_le_mul_right _ (by omega)
+    have step : (minimumSwapDeterminant k s + 1) * lovaszNumerator k ≤
+        96 * minimumSwapDeterminant k s + lovaszNumerator k - 1 := by
+      have : minimumSwapDeterminant k s * lovaszNumerator k ≤ minimumSwapDeterminant k s * 89 :=
+        Nat.mul_le_mul_left _ high
+      rw [Nat.add_mul, Nat.one_mul]
+      omega
+    exact grow.trans step
 
-private theorem swapCeiling_exists (d : Nat) : ∃ s : Nat, d < minimumSwapDeterminant s :=
-  ⟨d, by have h := minimumSwapDeterminant_ge d; omega⟩
+private theorem minimumSwapDeterminant_pos (k s : Nat) : 0 < minimumSwapDeterminant k s := by
+  have h := minimumSwapDeterminant_ge k s
+  omega
 
-private noncomputable def swapCeiling (d : Nat) : Nat := Nat.find (swapCeiling_exists d)
+private theorem swapCeiling_exists (k d : Nat) : ∃ s : Nat, d < minimumSwapDeterminant k s :=
+  ⟨d, by have h := minimumSwapDeterminant_ge k d; omega⟩
 
-private noncomputable def pivotFuel (d : Nat) : Nat := swapCeiling d - 1
+private noncomputable def swapCeiling (k d : Nat) : Nat := Nat.find (swapCeiling_exists k d)
 
-private theorem swapCeiling_spec (d : Nat) : d < minimumSwapDeterminant (swapCeiling d) :=
-  Nat.find_spec (swapCeiling_exists d)
+private noncomputable def pivotFuel (k d : Nat) : Nat := swapCeiling k d - 1
 
-private theorem swapCeiling_le {d s : Nat} (threshold : d < minimumSwapDeterminant s) :
-    swapCeiling d ≤ s := Nat.find_min' (swapCeiling_exists d) threshold
+private theorem swapCeiling_spec (k d : Nat) : d < minimumSwapDeterminant k (swapCeiling k d) :=
+  Nat.find_spec (swapCeiling_exists k d)
 
-private theorem swapCeiling_pos {d : Nat} (positive : 0 < d) : 0 < swapCeiling d := by
-  have condition := swapCeiling_spec d
+private theorem swapCeiling_le {k d s : Nat} (threshold : d < minimumSwapDeterminant k s) :
+    swapCeiling k d ≤ s := Nat.find_min' (swapCeiling_exists k d) threshold
+
+private theorem swapCeiling_pos {k d : Nat} (positive : 0 < d) : 0 < swapCeiling k d := by
+  have condition := swapCeiling_spec k d
   by_contra notPositive
-  have zero : swapCeiling d = 0 := by omega
+  have zero : swapCeiling k d = 0 := by omega
   rw [zero,minimumSwapDeterminant] at condition
   omega
 
-private theorem pivotFuel_mono {d e : Nat} (order : d ≤ e) : pivotFuel d ≤ pivotFuel e := by
+private theorem pivotFuel_mono {k d e : Nat} (order : d ≤ e) : pivotFuel k d ≤ pivotFuel k e := by
   unfold pivotFuel
-  exact Nat.sub_le_sub_right (swapCeiling_le (order.trans_lt (swapCeiling_spec e))) 1
+  exact Nat.sub_le_sub_right (swapCeiling_le (order.trans_lt (swapCeiling_spec k e))) 1
 
-private theorem pivotFuel_decreases {before after : Nat} (beforePositive : 0 < before)
-    (afterPositive : 0 < after) (ratio : 96 * after ≤ 77 * before) :
-    pivotFuel after + 1 ≤ pivotFuel before := by
-  have positive := swapCeiling_pos beforePositive
-  obtain ⟨s, equal⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : swapCeiling before ≠ 0)
-  have beforeSpec := swapCeiling_spec before
+private theorem pivotFuel_decreases {k before after : Nat} (beforePositive : 0 < before)
+    (afterPositive : 0 < after) (ratio : 96 * after ≤ lovaszNumerator k * before) :
+    pivotFuel k after + 1 ≤ pivotFuel k before := by
+  have positive := swapCeiling_pos (k := k) beforePositive
+  obtain ⟨s, equal⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : swapCeiling k before ≠ 0)
+  have beforeSpec := swapCeiling_spec k before
   rw [equal, minimumSwapDeterminant] at beforeSpec
-  have afterSpec : after < minimumSwapDeterminant s := by omega
+  have low := lovaszNumerator_gt k
+  have scaled : (before + 1) * lovaszNumerator k ≤
+      96 * minimumSwapDeterminant k s + lovaszNumerator k - 1 :=
+    (Nat.le_div_iff_mul_le (by omega)).mp beforeSpec
+  have strict : lovaszNumerator k * before < 96 * minimumSwapDeterminant k s := by
+    rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm] at scaled
+    omega
+  have afterSpec : after < minimumSwapDeterminant k s := by omega
   have ceiling := swapCeiling_le afterSpec
-  have afterIsPositive := swapCeiling_pos afterPositive
+  have afterIsPositive := swapCeiling_pos (k := k) afterPositive
   unfold pivotFuel
   omega
 
+/-- Largest number of contractions at index `k` from a Hadamard-bounded determinant. -/
+def swapCountBound (k : Nat) : Nat :=
+  if k ≤ 1 then 292 else if k = 2 then 298 else if k = 3 then 306 else if k = 4 then 334
+  else if k = 5 then 419 else if k = 6 then 503 else 217
+
 private theorem pivotFuel_initial {k d : Nat} (positive : 0 < k) (small : k ≤ 7)
-    (size : d ≤ 2 ^ (35 * k)) : pivotFuel d ≤ 110 * k - 5 := by
-  have threshold : 2 ^ (35 * k) < minimumSwapDeterminant (110 * k - 5 + 1) := by
+    (size : d ≤ 2 ^ (35 * k)) : pivotFuel k d ≤ swapCountBound k := by
+  have threshold : 2 ^ (35 * k) < minimumSwapDeterminant k (swapCountBound k + 1) := by
     interval_cases k <;> decide
   have bound := swapCeiling_le (size.trans_lt threshold)
   unfold pivotFuel
@@ -88,20 +115,20 @@ theorem swap_cost_with_prefix {n k : Nat} (denBits : Nat) (positive : 0 < k) (in
   omega
 
 private def thresholdBits (k swaps : Nat) : Nat :=
-  min (gramDetBits k) ((minimumSwapDeterminant swaps - 1).log2 + 1)
+  min (gramDetBits k) ((minimumSwapDeterminant k swaps - 1).log2 + 1)
 
 /-- Width sufficient for the current pivot, using its contraction allowance. -/
-noncomputable def chargedDivisorBits (k d : Nat) : Nat := thresholdBits k (swapCeiling d)
+noncomputable def chargedDivisorBits (k d : Nat) : Nat := thresholdBits k (swapCeiling k d)
 
 theorem chargedDivisorBits_rank (k d : Nat) : chargedDivisorBits k d ≤ gramDetBits k :=
   min_le_left _ _
 
 theorem chargedDivisorBits_bound {k d : Nat} (rankBound : d ≤ 2 ^ gramDetBits k) :
     d ≤ 2 ^ chargedDivisorBits k d := by
-  have ceiling := swapCeiling_spec d
-  have before : d ≤ minimumSwapDeterminant (swapCeiling d) - 1 := by omega
-  have bits : minimumSwapDeterminant (swapCeiling d) - 1 <
-      2 ^ ((minimumSwapDeterminant (swapCeiling d) - 1).log2 + 1) := Nat.lt_log2_self
+  have ceiling := swapCeiling_spec k d
+  have before : d ≤ minimumSwapDeterminant k (swapCeiling k d) - 1 := by omega
+  have bits : minimumSwapDeterminant k (swapCeiling k d) - 1 <
+      2 ^ ((minimumSwapDeterminant k (swapCeiling k d) - 1).log2 + 1) := Nat.lt_log2_self
   unfold chargedDivisorBits thresholdBits
   rw [Nat.min_def]
   split
@@ -117,18 +144,18 @@ private theorem chargeSum_mono (k : Nat) {i j : Nat} (order : i ≤ j) :
 
 private theorem chargeSum_step (k : Nat) {before after : Nat}
     (aPos : 0 < before) (bPos : 0 < after)
-    (ratio : 96 * after ≤ 77 * before) :
-    chargeSum k (pivotFuel after) + swapAllowanceAt k (chargedDivisorBits k before) ≤
-      chargeSum k (pivotFuel before) := by
+    (ratio : 96 * after ≤ lovaszNumerator k * before) :
+    chargeSum k (pivotFuel k after) + swapAllowanceAt k (chargedDivisorBits k before) ≤
+      chargeSum k (pivotFuel k before) := by
   have decreases := pivotFuel_decreases aPos bPos ratio
-  have ceilPos := swapCeiling_pos aPos
-  let prior := pivotFuel before - 1
-  have fuel : pivotFuel before = prior+1 := by dsimp [prior]; omega
-  have ceilEq : swapCeiling before = prior+2 := by dsimp [prior]; unfold pivotFuel at fuel ⊢; omega
+  have ceilPos := swapCeiling_pos (k := k) aPos
+  let prior := pivotFuel k before - 1
+  have fuel : pivotFuel k before = prior+1 := by dsimp [prior]; omega
+  have ceilEq : swapCeiling k before = prior+2 := by dsimp [prior]; unfold pivotFuel at fuel ⊢; omega
   rw [fuel]
   unfold chargeSum
   rw [Finset.sum_range_succ]
-  have earlier := chargeSum_mono k (i := pivotFuel after) (j := prior) (by omega)
+  have earlier := chargeSum_mono k (i := pivotFuel k after) (j := prior) (by omega)
   unfold chargeSum at earlier
   unfold chargedDivisorBits
   rw [ceilEq]
@@ -136,7 +163,7 @@ private theorem chargeSum_step (k : Nat) {before after : Nat}
 
 private noncomputable def pivotCharge {n m : Nat} (state : LLLState n m) (i : Fin 7) : Nat :=
   if present : i.val + 1 < n then
-    chargeSum (i.val + 1) (pivotFuel (state.d.get ⟨i.val + 1, Nat.lt_succ_of_lt present⟩))
+    chargeSum (i.val + 1) (pivotFuel (i.val + 1) (state.d.get ⟨i.val + 1, Nat.lt_succ_of_lt present⟩))
   else 0
 
 noncomputable def pivotPotential {n m : Nat} (state : LLLState n m) : Nat :=
@@ -154,7 +181,8 @@ theorem pivotPotential_swap {n m : Nat} (a b : LLLState n m) (k : Nat)
     (mono : ∀ i, b.d.get i ≤ a.d.get i)
     (aPos : 0 < a.d.get ⟨k, Nat.lt_succ_of_lt inside⟩)
     (bPos : 0 < b.d.get ⟨k, Nat.lt_succ_of_lt inside⟩)
-    (ratio : 96 * b.d.get ⟨k, Nat.lt_succ_of_lt inside⟩ ≤ 77 * a.d.get ⟨k, Nat.lt_succ_of_lt inside⟩) :
+    (ratio : 96 * b.d.get ⟨k, Nat.lt_succ_of_lt inside⟩ ≤
+      lovaszNumerator k * a.d.get ⟨k, Nat.lt_succ_of_lt inside⟩) :
     pivotPotential b +
       swapAllowanceAt k (chargedDivisorBits k (a.d.get ⟨k, Nat.lt_succ_of_lt inside⟩)) ≤
       pivotPotential a := by
@@ -179,9 +207,9 @@ theorem pivotPotential_swap {n m : Nat} (a b : LLLState n m) (k : Nat)
 set_option maxHeartbeats 1200000 in
 theorem pivotPotential_initial {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 160463578 := by
+    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 110321854 := by
   have stored (i : Fin 7) :
-      pivotCharge (LLLState.ofBasis basis) i ≤ chargeSum (i.val + 1) (110 * (i.val + 1) - 5) := by
+      pivotCharge (LLLState.ofBasis basis) i ≤ chargeSum (i.val + 1) (swapCountBound (i.val + 1)) := by
     unfold pivotCharge
     split
     · rename_i present

@@ -45,14 +45,14 @@ def numerator {n : Nat} (native : LLLState n n) (k : Fin n) : Int :=
     pivotCoefficient native k * pivotCoefficient native k
 def leftValue {n : Nat} (native : LLLState n n) (k : Fin n) : Int := numerator native k * 96
 def rightValue {n : Nat} (native : LLLState n n) (k : Fin n) : Int :=
-  ((pivotDeterminant native k : Int) * pivotDeterminant native k) * 77
+  ((pivotDeterminant native k : Int) * pivotDeterminant native k) * lovaszNumerator k.val
 
-/-- This is the integer Lovász inequality used by native LLL at δ=77/96. -/
+/-- This is the integer Lovász inequality used by native LLL at δ_k = p_k/96. -/
 theorem values_lovasz {n : Nat} (native : LLLState n n) (k : Fin n) :
     leftValue native k =
       96 * ((nextDeterminant native k : Int) * previousDeterminant native k +
         pivotCoefficient native k ^ 2) ∧
-    rightValue native k = 77 * (pivotDeterminant native k : Int)^2 := by
+    rightValue native k = (lovaszNumerator k.val : Int) * (pivotDeterminant native k : Int)^2 := by
   simp only [leftValue,rightValue,numerator]
   constructor <;> ring
 
@@ -104,7 +104,7 @@ theorem run_lovasz {n : Nat} (state : State) (native : LLLState n n) (k : Fin n)
     run_arithmetic (initialEnd state) k.val (nextDeterminant native k) (previousDeterminant native k)
       (pivotCoefficient native k) (pivotDeterminant native k) positive (by have h:=k.isLt; omega)
       initial.2.1 initial.1 nextStored previousStored coefficientStored pivotStored
-      (transfer deltaNumerator) (transfer deltaDenominator)
+      (transfer deltaDenominator)
       (by simpa [nextDeterminant] using determinants ⟨k.val+1,Nat.succ_lt_succ k.isLt⟩)
       (by simpa [previousDeterminant] using determinants ⟨k.val-1,Nat.lt_succ_of_lt (previousRow k).isLt⟩)
       coefficientBound

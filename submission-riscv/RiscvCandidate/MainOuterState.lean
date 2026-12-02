@@ -62,7 +62,7 @@ structure OuterStored {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
   pc : state.pc = BitVec.ofNat 64 (4096+4*172)
   dimension : state.getReg .x18 = BitVec.ofNat 64 n
   index : state.getReg .x19 = BitVec.ofNat 64 (nativeOuter basis hn processed).index
-  fuel : state.getReg .x23 = BitVec.ofNat 64 (16808-processed)
+  fuel : state.getReg .x23 = BitVec.ofNat 64 (28008-processed)
   native : NativeStored state (nativeOuter basis hn processed).state
   constants : ProgramConstants state
   stack : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop
@@ -71,12 +71,12 @@ structure OuterFinished {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (hn : 0<n) : Prop where
   pc : state.pc = BitVec.ofNat 64 (4096+4*489)
   dimension : state.getReg .x18 = BitVec.ofNat 64 n
-  native : NativeStored state (nativeOuter basis hn 16808).state
+  native : NativeStored state (nativeOuter basis hn 28008).state
   constants : ProgramConstants state
   stack : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop
 
 theorem outer_finish {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
-    (hn : 0<n) (nle : n≤8) (processed : Nat) (within : processed≤16808)
+    (hn : 0<n) (nle : n≤8) (processed : Nat) (within : processed≤28008)
     (stored : OuterStored state basis hn processed)
     (done : (nativeOuter basis hn processed).index=n) :
     Runs Program.image state (outerTest state) 1 1 ∧
@@ -97,7 +97,7 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
     (hn : 0<n) (nle : n≤8)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent)
-    (step : ∀ (state : State) (processed : Nat), processed<16808 →
+    (step : ∀ (state : State) (processed : Nat), processed<28008 →
       (nativeOuter basis hn processed).index<n → OuterStored state basis hn processed →
       ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
         cycles + nativeReductionCredit (nativeOuter basis hn processed) +
@@ -107,7 +107,7 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
             pivotPotential (nativeOuter basis hn processed).state +
             nativeReductionCredit (nativeOuter basis hn (processed + 1)) ∧
         OuterStored finish basis hn (processed+1))
-    (remaining : Nat) (state : State) (processed : Nat) (total : processed+remaining=16808)
+    (remaining : Nat) (state : State) (processed : Nat) (total : processed+remaining=28008)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
       cycles + nativeReductionCredit (nativeOuter basis hn processed) +
@@ -116,10 +116,10 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
       OuterFinished finish basis hn := by
   induction remaining generalizing state processed with
   | zero =>
-    have same : processed=16808 := by omega
+    have same : processed=28008 := by omega
     have done : (nativeOuter basis hn processed).index=n := by
       rw [same]
-      exact nativeOuter_16808_done basis hn nle fits independent
+      exact nativeOuter_28008_done basis hn nle fits independent
     obtain ⟨run,finish⟩ := outer_finish state basis hn nle processed (by omega) stored done
     exact ⟨outerTest state,1,1,run,by rw [nativeReductionCredit_done _ done,done]; omega,finish⟩
   | succ remaining ih =>

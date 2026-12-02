@@ -42,7 +42,7 @@ def outerFuelEnd (state : State) : State := outerFuelInstructions.foldl execInst
 theorem run_outerFuel (state : State) (fuel : Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*173))
     (counter : state.getReg .x23 = BitVec.ofNat 64 fuel)
-    (positive : 0 < fuel) (cap : fuel ≤ 16808) :
+    (positive : 0 < fuel) (cap : fuel ≤ 28008) :
     Runs Program.image state (outerFuelEnd state) 3 3 := by
   have nonzero : BitVec.ofNat 64 fuel ≠ 0#64 := by
     intro equality
@@ -63,7 +63,7 @@ theorem outerFuelEnd_fields (state : State) (k fuel : Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*173))
     (rk : state.getReg .x19 = BitVec.ofNat 64 k)
     (counter : state.getReg .x23 = BitVec.ofNat 64 fuel)
-    (kpos : 0 < k) (positive : 0 < fuel) (cap : fuel ≤ 16808) :
+    (kpos : 0 < k) (positive : 0 < fuel) (cap : fuel ≤ 28008) :
     (outerFuelEnd state).pc = BitVec.ofNat 64 (4096+4*176) ∧
     (outerFuelEnd state).getReg .x20 = BitVec.ofNat 64 (k-1) ∧
     (outerFuelEnd state).getReg .x23 = BitVec.ofNat 64 (fuel-1) ∧
@@ -103,7 +103,7 @@ theorem run_outerContinue (state : State) (n k fuel : Nat)
     (rn : state.getReg .x18 = BitVec.ofNat 64 n)
     (rk : state.getReg .x19 = BitVec.ofNat 64 k)
     (counter : state.getReg .x23 = BitVec.ofNat 64 fuel)
-    (nle : n ≤ 8) (kpos : 0 < k) (more : k<n) (positive : 0<fuel) (cap : fuel≤16808) :
+    (nle : n ≤ 8) (kpos : 0 < k) (more : k<n) (positive : 0<fuel) (cap : fuel≤28008) :
     Runs Program.image state (outerFuelEnd (outerTest state)) 4 4 ∧
       (outerFuelEnd (outerTest state)).pc = BitVec.ofNat 64 (4096+4*176) ∧
       (outerFuelEnd (outerTest state)).getReg .x20 = BitVec.ofNat 64 (k-1) ∧

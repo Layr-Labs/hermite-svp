@@ -242,7 +242,11 @@ theorem outer_swap_quotient_caps {n : Nat} (basis : Hex.Matrix Int n n)
         pivotDeterminant reduced k := by
       change leftValue reduced k < rightValue reduced k at fails
       unfold leftValue rightValue at fails
-      nlinarith only [fails,mul_self_nonneg (pivotDeterminant reduced k : Int)]
+      have hp : (lovaszNumerator k.val : Int) ≤ 96 := by
+        have := lovaszNumerator_le k.val; omega
+      have scaled := mul_le_mul_of_nonneg_left hp
+        (mul_self_nonneg (pivotDeterminant reduced k : Int))
+      nlinarith only [fails,mul_self_nonneg (pivotDeterminant reduced k : Int),scaled]
     have absOrder : (numerator reduced k).natAbs ≤ (pivotDeterminant reduced k)^2 := by
       have equality : ((numerator reduced k).natAbs : Int) = numerator reduced k := by
         rw [Int.natCast_natAbs, abs_of_nonneg nonneg]

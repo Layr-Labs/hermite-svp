@@ -137,8 +137,9 @@ private theorem nativeNext_smallNorms {n m : Nat} (position next : NativePositio
       have valid := LLLState.sizeReduce_valid s k good.1
       have independent := LLLState.sizeReduce_independent s k good.2 good.1 valid
       have dPositive := valid_d_pos (s.sizeReduce k) valid independent k positive (by omega)
-      have ratio := swapStep_pivot_ratio (s.sizeReduce k) k positive inside dPositive
-        (by push Not at fails; exact fails)
+      have ratio := (swapStep_pivot_ratio (s.sizeReduce k) k positive inside dPositive
+        (by push Not at fails; exact fails)).trans
+        (Nat.mul_le_mul_right _ (lovaszNumerator_le k))
       have pivotDecrease : ((s.sizeReduce k).swapStep k).d.get ⟨k, by omega⟩ ≤
           (s.sizeReduce k).d.get ⟨k, by omega⟩ := by omega
       exact ⟨swapStep_gsoCap (s.sizeReduce k) valid independent k positive inside pivotDecrease cap gsoReduced,

@@ -20,7 +20,7 @@ theorem run_initialization {n : Nat} (basis : Basis n) (input : RiscvInput basis
     ∃ finish steps cycles, Runs Program.image (riscvInitial Program.image basis) finish steps cycles ∧
       cycles ≤ 732549 ∧ finish.pc = BitVec.ofNat 64 (4096+4*172) ∧
       finish.getReg .x18 = BitVec.ofNat 64 n ∧ finish.getReg .x19 = 1#64 ∧
-      finish.getReg .x23 = BitVec.ofNat 64 16808 ∧
+      finish.getReg .x23 = BitVec.ofNat 64 28008 ∧
       finish.getReg .x2 = BitVec.ofNat 64 Program.stackTop ∧
       NativeStored finish (LLLState.ofBasis (hexBasis basis)) ∧ ProgramConstants finish := by
   obtain ⟨t0,c0,run0,budget0,pc0,sp0,dimension0,constants0,basis0,gram0⟩ :=

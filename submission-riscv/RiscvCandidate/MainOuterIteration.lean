@@ -11,7 +11,7 @@ set_option maxHeartbeats 2000000
 theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (hn : 0<n) (nle : n≤8)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) (processed : Nat) (within : processed<16808)
+    (independent : basis.independent) (processed : Nat) (within : processed<28008)
     (running : (nativeOuter basis hn processed).index<n)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧

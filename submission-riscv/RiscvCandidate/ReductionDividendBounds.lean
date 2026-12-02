@@ -1,5 +1,6 @@
 import RiscvCandidate.GramSchmidtCap
 import RiscvCandidate.MainReduceNative
+import RiscvCandidate.IndexReduced
 
 /-!
 Earlier size-reduced rows bound the update of an active Gram-Schmidt
@@ -12,54 +13,15 @@ set_option maxRecDepth 10000
 
 open Hex Hex.Internal Hex.Internal.LLLState
 
-theorem nativeNext_preserves_prefixReduced {n m : Nat} (position position' : NativePosition n m)
-    (good : position.Good) (reduced : prefixLLLReduced position.state.b position.index (77 / 96))
-    (step : nativeNext position = some position') :
-    prefixLLLReduced position'.state.b position'.index (77 / 96) := by
-  rcases position with ⟨s, k, hk, hkn⟩
-  have valid : s.Valid := good.1
-  have independent : s.b.independent := good.2
-  by_cases done : k = n
-  · simp [nativeNext, done] at step
-  · have running : k < n := by omega
-    have positive : 0 < k := by omega
-    have rowPrefix := sizeReduce_prefixLLLReduced s k (77 / 96) reduced
-    simp only [nativeNext, done, ↓reduceDIte] at step
-    split at step
-    · rename_i passes
-      cases Option.some.inj step
-      apply prefixLLLReduced.advance running rowPrefix
-      · intro j hj
-        exact sizeReduce_size_reduced s k running valid independent j hj
-      · intro _
-        have sv := LLLState.sizeReduce_valid s k valid
-        have si := LLLState.sizeReduce_independent s k independent valid sv
-        have condition := HexLLLTheory.lovasz_check_iff_isLLLReduced_pair
-          (s.sizeReduce k) k running positive sv si (δ := 77 / 96) (by norm_num) (by norm_num)
-        have num : (77 / 96 : Rat).num = 77 := by norm_num
-        have den : (77 / 96 : Rat).den = 96 := by norm_num
-        apply condition.mp
-        rw [num, den]
-        exact passes
-    · cases Option.some.inj step
-      exact swapStep_prefixLLLReduced (s.sizeReduce k) k (77 / 96) rowPrefix
-
 theorem nativeOuter_prefixReduced {n : Nat} (basis : Hex.Matrix Int n n)
-    (hn : 0 < n) (independent : basis.independent) (fuel : Nat) :
-    prefixLLLReduced (nativeOuter basis hn fuel).state.b (nativeOuter basis hn fuel).index (77 / 96) := by
-  induction fuel with
-  | zero => exact prefixLLLReduced_one _ _
-  | succ fuel ih =>
-    have successor :
-        nativeOuter basis hn (fuel + 1) = loopWithin nativeNext 1 (nativeOuter basis hn fuel) := by
-      unfold nativeOuter
-      rw [loopWithin_add]
-    rw [successor]
-    cases step : nativeNext (nativeOuter basis hn fuel) with
-    | none => simpa only [loopWithin, step] using ih
-    | some next =>
-      simpa only [loopWithin, step] using
-        nativeNext_preserves_prefixReduced _ _ (nativeOuter_good basis hn independent fuel) ih step
+    (hn : 0 < n) (independent : basis.independent) (fuel : Nat)
+    (small : (nativeOuter basis hn fuel).index ≤ 7) :
+    prefixLLLReduced (nativeOuter basis hn fuel).state.b (nativeOuter basis hn fuel).index (3 / 4) := by
+  have h : IndexReduced (nativeOuter basis hn fuel).state.b (nativeOuter basis hn fuel).index := by
+    have start : IndexReduced (LLLState.ofBasis basis).b 1 := indexReduced_one _
+    exact nativeLoop_indexReduced (⟨LLLState.ofBasis basis, 1, by omega, hn⟩ : NativePosition n n)
+      ⟨HexLLLTheory.LLLState.ofBasis_valid basis, independent⟩ start fuel
+  exact h.threeQuarters small
 
 open MainExecution
 
@@ -114,7 +76,7 @@ def EarlierRowsScaled {n m : Nat} (s : LLLState n m) (k : Fin n) : Prop :=
     2 * ((s.ν.getRow i).get j).natAbs ≤ reductionDivisor s j
 
 private theorem earlierRowsScaled_of_prefix {n m : Nat} (s : LLLState n m) (k : Fin n)
-    (valid : s.Valid) (reduced : prefixLLLReduced s.b k.val (77/96)) :
+    (valid : s.Valid) (reduced : prefixLLLReduced s.b k.val (3/4)) :
     EarlierRowsScaled s k := by
   intro i hi j hj
   have coeff := HexLLLTheory.lllState_ν_eq_coeffs s valid i.val j.val i.isLt j.isLt hj
@@ -281,14 +243,14 @@ private theorem reductionDivisor_foldl {n m : Nat} (k : Fin n)
       (sizeReduceColumn_d_eq s ⟨pivot.val, Nat.lt_trans pivot.isLt k.isLt⟩ k pivot.isLt)
 
 private theorem prefix_gsoStep {n m : Nat} (b : Hex.Matrix Int n m) (k i : Nat)
-    (reduced : prefixLLLReduced b k (77/96))
+    (reduced : prefixLLLReduced b k (3/4))
     (inside : i+1 < k) (nextInside : i+1 < n) :
     gsoNorm b ⟨i, by omega⟩ ≤ 2 * gsoNorm b ⟨i+1, nextInside⟩ := by
   let current : Fin n := ⟨i, by omega⟩
   let next : Fin n := ⟨i+1, nextInside⟩
   let μ := gsoCoeff b next current
   have lovasz := reduced.2 i inside nextInside
-  change (77 / 96 : Rat) * gsoNorm b current ≤
+  change (3 / 4 : Rat) * gsoNorm b current ≤
     gsoNorm b next + μ * μ * gsoNorm b current at lovasz
   have size := reduced.1 (i+1) i inside nextInside (by omega)
   change 4 * μ * μ ≤ (1 : Rat) at size
@@ -300,7 +262,7 @@ private theorem prefix_gsoStep {n m : Nat} (b : Hex.Matrix Int n m) (k i : Nat)
 
 private theorem reducedPrefix_gso_lower {n m : Nat} (s : LLLState n m) (k : Fin n)
     (valid : s.Valid) (independent : s.b.independent)
-    (reduced : prefixLLLReduced s.b k.val (77/96))
+    (reduced : prefixLLLReduced s.b k.val (3/4))
     (j : Fin n) (inside : j.val < k.val) :
     (1 : Rat) / (2 ^ (k.val - 1) : Nat) ≤ gsoNorm s.b j := by
   have weighted (i : Nat) (hi : i < k.val) :
@@ -397,6 +359,7 @@ theorem native_reduction_scaled_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
   have determinants := nativeOuter_gramDet_bound basis hn nle fits independent fuel
   have norms := nativeOuter_smallNorms basis hn nle fits independent fuel
   have pre := nativeOuter_prefixReduced basis hn independent fuel
+        (by rw [← index]; have := k.isLt; omega)
   rw [← index] at pre
   have earlier := earlierRowsScaled_of_prefix outer.state k good.1 pre
   have active := initial_scaled_bound outer.state k good.1 good.2
@@ -506,6 +469,7 @@ theorem native_reduction_tight_rows {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     intro equal
     exact (Nat.ne_of_lt j.isLt) (congrArg Fin.val equal)
   have reduced := nativeOuter_prefixReduced basis hn independent fuel
+        (by rw [← index]; have := k.isLt; omega)
   rw [← index] at reduced
   have earlier := earlierRowsScaled_of_prefix initial k
     (nativeOuter_good basis hn independent fuel).1 reduced
@@ -579,8 +543,9 @@ theorem native_swap_row_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
         have h := sizeReduce_ν_bound s k.val k.isLt good.1 good.2 c.val (by omega)
         simpa using h
       · have prefixR := nativeOuter_prefixReduced basis hn independent fuel
+          (by rw [← index]; have := k.isLt; omega)
         rw [← index] at prefixR
-        have red := sizeReduce_prefixLLLReduced s k.val (77/96) prefixR
+        have red := sizeReduce_prefixLLLReduced s k.val (3/4) prefixR
         have v := LLLState.sizeReduce_valid s k.val good.1
         have e := earlierRowsScaled_of_prefix (s.sizeReduce k.val) k v red r (by omega) c hcr
         unfold reductionDivisor at e

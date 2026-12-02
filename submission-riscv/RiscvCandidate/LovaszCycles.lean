@@ -14,7 +14,7 @@ def lovaszArithmeticBudget (k : Nat) : Nat :=
   (MainExecution.addSubCallBudget (lovaszProductBits k) + 4) +
   lovaszMulBudget (lovaszProductBits k + 1) 7 +
   lovaszMulBudget (35 * k) (35 * k) +
-  lovaszMulBudget (lovaszProductBits k) 7
+  (ProgramMul.multiplicationCallBudget (lovaszProductBits k / 32 + 1) (7 / 32 + 1) + 40)
 
 def lovaszCompareBudget (k : Nat) : Nat := 10 * (lovaszCompareBits k / 32 + 1) + 11
 

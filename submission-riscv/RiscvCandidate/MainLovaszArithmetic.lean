@@ -1,4 +1,4 @@
-import RiscvCandidate.MainLovaszCalls
+import RiscvCandidate.MainLovaszNumerator
 
 namespace HermiteSVP.RiscvCandidate.MainLovasz
 
@@ -7,7 +7,7 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
 /-- Five concrete multiplication calls and one addition compute both integer
-sides of the δ=77/96 Lovász condition. The unscaled numerator is retained for
+sides of the per-index Lovász condition at δ_k = p_k/96. The unscaled numerator is retained for
 the following pivot update if the comparison selects a swap. -/
 theorem run_arithmetic (state : State) (k : Nat) (next previous coefficient pivot : Int)
     (positive : 0 < k) (bound : k < 8) (control : Control state k)
@@ -16,7 +16,6 @@ theorem run_arithmetic (state : State) (k : Nat) (next previous coefficient pivo
     (previousStored : StoresInt state (workSlot (192+(k-1))) previous)
     (coefficientStored : StoresInt state (workSlot (64+8*k+(k-1))) coefficient)
     (pivotStored : StoresInt state (workSlot (192+k)) pivot)
-    (deltaNumeratorStored : StoresInt state (workSlot 284) 77)
     (deltaDenominatorStored : StoresInt state (workSlot 285) 96)
     (nextBound : next.natAbs ≤ 2^(35*(k+1))) (previousBound : previous.natAbs ≤ 2^(35*(k-1)))
     (coefficientBound : coefficient.natAbs ≤ 2^(35*k-1)) (pivotBound : pivot.natAbs ≤ 2^(35*k)) :
@@ -24,10 +23,10 @@ theorem run_arithmetic (state : State) (k : Nat) (next previous coefficient pivo
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 333) ∧ Control finish k ∧
       StoresInt finish (workSlot 278) (next*previous + coefficient*coefficient) ∧
       StoresInt finish (workSlot 258) ((next*previous + coefficient*coefficient)*96) ∧
-      StoresInt finish (workSlot 259) ((pivot*pivot)*77) ∧
+      StoresInt finish (workSlot 259) ((pivot*pivot)*lovaszNumerator k) ∧
       WorkEffect state finish [256,257,278,258,256,259] ∧
       ((next*previous + coefficient*coefficient)*96).natAbs ≤ 2 ^ lovaszCompareBits k ∧
-      ((pivot*pivot)*77).natAbs ≤ 2 ^ lovaszCompareBits k := by
+      ((pivot*pivot)*lovaszNumerator k).natAbs ≤ 2 ^ lovaszCompareBits k := by
   have coefficientIndex : 64+8*k+(k-1) < 288 := by omega
   have pivotIndex : 192+k < 288 := by omega
   obtain ⟨s1,t1,c1,run1,budget1,result1⟩ :=
@@ -70,34 +69,35 @@ theorem run_arithmetic (state : State) (k : Nat) (next previous coefficient pivo
     run_mulCall .pivotSquare s4 k pivot pivot (35*k) (35*k) (by simp [IsMul]) bound
       result4.pc (control.after effect1234.main) pivot4 pivot4 pivotBound pivotBound (by omega)
   have effect12345 := effect1234.trans result5.effect
-  have deltaNumerator5 : StoresInt s5 (workSlot 284) 77 :=
-    effect12345.frame 284 (by decide) (by simp [destination]) deltaNumeratorStored
   have pivotWidth : 35*k+35*k = lovaszProductBits k := by unfold lovaszProductBits; omega
   have pivotSquareBound := mul_abs_pow_bound pivot pivot (35*k) (35*k) pivotBound pivotBound
   rw [pivotWidth] at pivotSquareBound
-  obtain ⟨s6,t6,c6,run6,budget6,result6⟩ :=
-    run_mulCall .timesDeltaNumerator s5 k (pivot*pivot) 77 (lovaszProductBits k) 7 (by simp [IsMul]) bound
-      result5.pc (control.after effect12345.main) result5.stored deltaNumerator5
-      pivotSquareBound (by decide) (by unfold lovaszProductBits; omega)
+  obtain ⟨s6,t6,c6,run6,budget6,pc6,stored6,effect6⟩ :=
+    run_timesNumerator s5 k (pivot*pivot) (lovaszProductBits k) positive bound
+      (by rw [result5.pc]; rfl) (control.after effect12345.main) result5.stored
+      pivotSquareBound (by unfold lovaszProductBits; omega)
   change c1 ≤ lovaszMulBudget (35*(k+1)) (35*(k-1)) at budget1
   change c2 ≤ lovaszMulBudget (35*k-1) (35*k-1) at budget2
   change c4 ≤ lovaszMulBudget (lovaszProductBits k+1) 7 at budget4
   change c5 ≤ lovaszMulBudget (35*k) (35*k) at budget5
-  change c6 ≤ lovaszMulBudget (lovaszProductBits k) 7 at budget6
-  have effect := effect12345.trans result6.effect
+  have effect := effect12345.trans effect6
   have sumFinal : StoresInt s6 (workSlot 278) (next*previous+coefficient*coefficient) :=
-    ((result4.effect.trans result5.effect).trans result6.effect).frame 278 (by decide)
+    ((result4.effect.trans result5.effect).trans effect6).frame 278 (by decide)
       (by simp [destination]) result3.stored
   have leftFinal : StoresInt s6 (workSlot 258) ((next*previous+coefficient*coefficient)*96) :=
-    (result5.effect.trans result6.effect).frame 258 (by decide)
+    (result5.effect.trans effect6).frame 258 (by decide)
       (by simp [destination]) result4.stored
   refine ⟨s6,t1+t2+t3+t4+t5+t6,c1+c2+t3+c4+c5+c6,
     ((((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5).thenDo run6,
-    by unfold lovaszArithmeticBudget; omega,result6.pc,control.after effect.main,
-    sumFinal,leftFinal,result6.stored,?_,?_,?_⟩
-  · simpa [destination] using effect
+    by unfold lovaszArithmeticBudget; omega,pc6,control.after effect.main,
+    sumFinal,leftFinal,stored6,?_,?_,?_⟩
+  · apply (WorkEffect.mono effect)
+    intro x member
+    simp [destination] at member ⊢
+    omega
   · exact mul_abs_pow_bound _ 96 _ 7 sumBound (by decide)
-  · exact (mul_abs_pow_bound _ 77 _ 7 pivotSquareBound (by decide)).trans
+  · exact (mul_abs_pow_bound _ (lovaszNumerator k) _ 7 pivotSquareBound
+      (by have := lovaszNumerator_le k; simp; omega)).trans
       (Nat.pow_le_pow_right (by decide) (by unfold lovaszCompareBits; omega))
 
 end HermiteSVP.RiscvCandidate.MainLovasz
