@@ -13,7 +13,7 @@ set_option maxHeartbeats 2000000
 structure ReduceRowsResult (start finish : State) (n k j : Nat) (q d pivot : Int)
     (bs bt cs ct : Nat → Int) : Prop where
   pc : finish.pc = BitVec.ofNat 64 (4096+4*288)
-  basis : ∀ col, col < n → StoresInt finish (basisSlot k col) (bt col-q*bs col)
+  basis : ∀ col, col < n → finish.getMem (basisSlot k col) = BitVec.ofInt 64 (bt col-q*bs col)
   coefficients : ∀ col, col < j → StoresInt finish (coefficientSlot k col) (ct col-q*cs col)
   pivot : StoresInt finish (coefficientSlot k j) (pivot-q*d)
   registers : RowRegisters start finish
@@ -30,8 +30,8 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     (qStored : StoresInt state (workSlot 272) q)
     (dStored : StoresInt state (determinantSlot (j+1)) d)
     (pivotStored : StoresInt state (coefficientSlot k j) pivot)
-    (bsStored : ∀ col, col < n → StoresInt state (basisSlot j col) (bs col))
-    (btStored : ∀ col, col < n → StoresInt state (basisSlot k col) (bt col))
+    (bsStored : ∀ col, col < n → state.getMem (basisSlot j col) = BitVec.ofInt 64 (bs col))
+    (btStored : ∀ col, col < n → state.getMem (basisSlot k col) = BitVec.ofInt 64 (bt col))
     (csStored : ∀ col, col < j → StoresInt state (coefficientSlot j col) (cs col))
     (ctStored : ∀ col, col < j → StoresInt state (coefficientSlot k col) (ct col))
     (qBound : q.natAbs ≤ 2^29) (dBound : d.natAbs ≤ 2^(35*(j+1)))
@@ -57,13 +57,11 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
       ((resetRegs .x20 (by simp [MainRegister]) (by decide)).trans rj)
       ((resetRegs .x18 (by simp [MainRegister]) (by decide)).trans rn)
       (by simpa only [temporarySlot_work] using qStored.frame (resetFrame _))
-      (fun col hc => by simpa only [reduceRowSlot,reduceRowBase,Bool.false_eq_true,ite_false,basisSlot,matrixSlot] using
-        (bsStored col hc).frame (resetFrame _))
-      (fun col hc => by simpa only [reduceRowSlot,reduceRowBase,Bool.false_eq_true,ite_false,basisSlot,matrixSlot] using
-        (btStored col hc).frame (resetFrame _))
-      qBound bsBound btBound qbsBound
+      (fun col hc => (shadow_of_frame (resetFrame _)).trans (bsStored col hc))
+      (fun col hc => (shadow_of_frame (resetFrame _)).trans (btStored col hc))
+      qBound
   have basisPc : basisEnd.pc = BitVec.ofNat 64 (4096+4*240) := by
-    simpa only [lt_self_iff_false,ite_false,reduceRowTailIndex,Bool.false_eq_true,↓reduceIte] using basisResult.pc
+    exact basisResult.pc
   have basisRegs : RowRegisters state basisEnd := fun reg h ne =>
     (basisResult.registers reg h ne).trans (resetRegs reg h ne)
   have basisMemory : ColumnMemory state basisEnd k j :=
@@ -164,22 +162,22 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     ((((run_reductionReset state pc).thenDo basisRun).thenDo
       (run_coefficientHead basisEnd basisPc)).thenDo coeffRun).thenDo pivotRun,
     by
-      have nb : 22 + 44 * n ≤ 374 := by omega
+      have nb : 22 + 11 * n ≤ 110 := by omega
       unfold reductionRowBudget
       omega,?_,?_,?_,pivotResult.stored,?_,coeffMemory.trans pivotResult.effect.pivotMemory⟩
   · exact pivotResult.pc
   · intro col hc
-    have first : StoresInt basisEnd (basisSlot k col) (bt col-q*bs col) := by
-      simpa only [hc,ite_true,reduceRowSlot,reduceRowBase,Bool.false_eq_true,ite_false,basisSlot,matrixSlot] using
-        basisResult.targetStored col hc
-    have second := first.frame (headFrame _)
-    have third : StoresInt coeffEnd (workSlot (8*k+col)) (bt col-q*bs col) := by
+    have first := basisResult.targetStored col hc
+    have second : coeffStart.getMem (basisSlot k col) = BitVec.ofInt 64 (bt col-q*bs col) :=
+      (shadow_of_frame (headFrame _)).trans first
+    have third : coeffEnd.getMem (workSlot (8*k+col)) = BitVec.ofInt 64 (bt col-q*bs col) := by
       rw [basisSlot_work] at second
-      apply second.frame
+      refine (shadow_of_frame ?_).trans second
       apply coeffResult.memory _ (by omega) (by omega) (by omega)
       intro c h; simp only [reduceRowWork,ite_true]; omega
     rw [basisSlot_work]
-    apply pivotResult.effect.frame _ (by omega) _ third
+    refine (shadow_of_frame ?_).trans third
+    apply pivotResult.effect.memory _ (by omega)
     simp only [List.mem_cons,List.not_mem_nil,or_false,not_or,reduceRowWork,ite_true]
     omega
   · intro col hc

@@ -49,12 +49,12 @@ def pivotCycleBudget (divisorBits updateBits : Nat) : Nat :=
   78 + 25 * (max divisorBits updateBits / 32 + 1)
 
 def reductionRowBudget (column : Nat) : Nat :=
-  374 + rowPrefixCost true column + 3 +
+  110 + rowPrefixCost true column + 3 +
     pivotCycleBudget (35 * (column + 1)) (35 * (column + 1) + 27)
 
+/-- The probe block (word 177 → 2194): store `2a` by a shift loop, then compare with `d`. -/
 def reductionProbeBudget (rank index : Nat) : Nat :=
-  MainExecution.addSubCallBudget (reductionCoefficientBits rank index) +
-    10 * ((reductionCoefficientBits rank index + 1) / 32 + 1) + 26
+  39 + 15 * (reductionCoefficientBits rank index / 32 + 1)
 
 /-- No separate preparation: the block reads `2a` and `d` directly. -/
 def reductionQuotientPrepBudget (_rank _index : Nat) : Nat := 0

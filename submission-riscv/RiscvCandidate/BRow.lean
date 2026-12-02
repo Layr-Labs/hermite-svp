@@ -7,10 +7,10 @@ import RiscvCandidate.ProgramSetWordStored
 Size reduction of one basis row in a single block.
 
 Instruction 215 jumps to a block at image index 1983. The block decodes the
-one-limb quotient once, then runs one loop over the `n` coordinates of the row:
-it decodes the one-limb source coordinate and the (at most) two-limb target
-coordinate into signed 64-bit registers, computes `target - q·source`, and writes
-the result back canonically (sign, length and both limb cells) without a call.
+one-limb quotient once, then runs one loop over the `n` coordinates of the row.
+During the LLL loop every basis coordinate is one signed 64-bit word at offset 0
+of its slot (`ShadowStored`), so each coordinate costs one load of the source,
+one `MUL`, one load, one `SUB` and one store of the target (11 cycles).
 It ends with `x21 = n` and jumps to instruction 240, after the row loop.
 -/
 namespace HermiteSVP.RiscvCandidate.MainExecution
@@ -119,68 +119,8 @@ theorem run_browPre (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 *
 
 /-! ### Loop body, part A: decode, multiply, subtract -/
 
-def browAInstructions : List Instr :=
-  [.LD .x8 .x5 8, .LD .x6 .x5 16, .SUB .x8 .x0 .x8, .AND .x6 .x6 .x8, .LD .x8 .x5 0, .SUB .x8 .x0 .x8,
-   .XOR .x6 .x6 .x8, .SUB .x6 .x6 .x8, .MUL .x6 .x6 .x9, .LD .x11 .x10 8, .LD .x12 .x10 16,
-   .LD .x13 .x10 24, .SLTU .x14 .x0 .x11, .SUB .x14 .x0 .x14, .AND .x12 .x12 .x14, .SLTIU .x14 .x11 2,
-   .ADDI .x14 .x14 (BitVec.ofInt 12 (-1)), .AND .x13 .x13 .x14, .SLLI .x13 .x13 32, .ADD .x12 .x12 .x13,
-   .LD .x11 .x10 0, .SUB .x11 .x0 .x11, .XOR .x12 .x12 .x11, .SUB .x12 .x12 .x11, .SUB .x12 .x12 .x6]
-def browA (state : State) : State := browAInstructions.foldl execInstrBr state
 
-set_option maxRecDepth 100000 in
-theorem browA_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2002)) :
-    (browA state).pc = BitVec.ofNat 64 (4096 + 4 * 2027) ∧
-    (browA state).getReg .x12 =
-      longWord state (state.getReg .x10) - shortWord state (state.getReg .x5) * state.getReg .x9 ∧
-    (∀ address, (browA state).getMem address = state.getMem address) ∧
-    (∀ reg, reg ≠ .x6 → reg ≠ .x8 → reg ≠ .x11 → reg ≠ .x12 → reg ≠ .x13 → reg ≠ .x14 →
-      (browA state).getReg reg = state.getReg reg) := by
-  simp only [browA, browAInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
-    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, ExactDiv.reg_zero]
-  refine ⟨?_, ?_, fun _ => ?_, ?_⟩
-  · decide
-  · rfl
-  · first | rfl | trivial
-  · intro reg h6 h8 h11 h12 h13 h14; cases reg <;> simp_all [ExactDiv.reg_zero]
-
-theorem run_browA (state : State) (S T : Nat) (hS : S < 288) (hT : T < 288)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2002))
-    (r5 : state.getReg .x5 = workSlot S) (r10 : state.getReg .x10 = workSlot T) :
-    Runs Program.image state (browA state) 25 28 := by
-  have h := run_pathPriced browAInstructions
-    [2002,2003,2004,2005,2006,2007,2008,2009,2010,2011,2012,2013,2014,2015,2016,2017,2018,2019,2020,2021,
-     2022,2023,2024,2025,2026] state rfl
-    (by intro i; fin_cases i <;> rfl)
-    (by intro i; fin_cases i <;>
-      simp [browAInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega)
-    (by intro i; fin_cases i <;> decide)
-    (by
-      intro k; fin_cases k
-      · exact slot_load _ _ _ _ S hS (by simpa [browAInstructions] using r5) (by decide)
-      · exact slot_load _ _ _ _ S hS (by simp [browAInstructions, execInstrBr, reg_pc, reg_set, r5]) (by decide)
-      · rfl
-      · rfl
-      · exact slot_load _ _ _ _ S hS (by simp [browAInstructions, execInstrBr, reg_pc, reg_set, r5]) (by decide)
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · exact slot_load _ _ _ _ T hT (by simp [browAInstructions, execInstrBr, reg_pc, reg_set, r10]) (by decide)
-      · exact slot_load _ _ _ _ T hT (by simp [browAInstructions, execInstrBr, reg_pc, reg_set, r10]) (by decide)
-      · exact slot_load _ _ _ _ T hT (by simp [browAInstructions, execInstrBr, reg_pc, reg_set, r10]) (by decide)
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · exact slot_load _ _ _ _ T hT (by simp [browAInstructions, execInstrBr, reg_pc, reg_set, r10]) (by decide)
-      all_goals rfl)
-  exact h
-
-/-! ### Loop body, part B: canonical store of a signed word -/
+/-! ### Canonical store of a signed word (used by the exit conversion) -/
 
 theorem brow_negmag (w : BitVec 64) :
     (w ^^^ (0#64 - if w.slt 0#64 = true then (1 : BitVec 64) else 0)) -
@@ -227,46 +167,6 @@ theorem brow_offs (T : BitVec 64) :
     T + 8#64 ≠ T + 16#64 ∧ T + 8#64 ≠ T + 24#64 ∧ T + 16#64 ≠ T + 24#64 := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> bv_omega
 
-def browBInstructions : List Instr :=
-  [.SLT .x11 .x12 .x0, .SUB .x13 .x0 .x11, .XOR .x12 .x12 .x13, .SUB .x12 .x12 .x13, .SRLI .x13 .x12 32,
-   .SLTU .x14 .x0 .x13, .SLTU .x8 .x0 .x12, .ADD .x14 .x14 .x8, .AND .x8 .x12 .x1, .SD .x10 .x11 0,
-   .SD .x10 .x14 8, .SD .x10 .x8 16, .SD .x10 .x13 24, .ADD .x5 .x5 .x4, .ADD .x10 .x10 .x4]
-def browB (state : State) : State := browBInstructions.foldl execInstrBr state
-
-set_option maxRecDepth 100000 in
-theorem browB_fields (state : State) (w T : BitVec 64) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2027))
-    (r1 : state.getReg .x1 = BitVec.ofNat 64 (2 ^ 32 - 1)) (r12 : state.getReg .x12 = w)
-    (r10 : state.getReg .x10 = T) :
-    (browB state).pc = BitVec.ofNat 64 (4096 + 4 * 2042) ∧
-    (browB state).getReg .x5 = state.getReg .x5 + state.getReg .x4 ∧
-    (browB state).getReg .x10 = T + state.getReg .x4 ∧
-    (browB state).getMem (T + 0#64) = (if wordNegative w then (1 : BitVec 64) else 0) ∧
-    (browB state).getMem (T + 8#64) = BitVec.ofNat 64 (wordDigits (wordMagnitude w)).length ∧
-    (browB state).getMem (T + 16#64) = BitVec.ofNat 64 ((wordMagnitude w).toNat % 2 ^ 32) ∧
-    (browB state).getMem (T + 24#64) = BitVec.ofNat 64 ((wordMagnitude w).toNat / 2 ^ 32) ∧
-    (∀ address, address ≠ T + 0#64 → address ≠ T + 8#64 → address ≠ T + 16#64 → address ≠ T + 24#64 →
-      (browB state).getMem address = state.getMem address) ∧
-    (∀ reg, reg ≠ .x5 → reg ≠ .x8 → reg ≠ .x10 → reg ≠ .x11 → reg ≠ .x12 → reg ≠ .x13 → reg ≠ .x14 →
-      (browB state).getReg reg = state.getReg reg) := by
-  have o := brow_offs T
-  simp only [browB, browBInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
-    reg_set, mem_pc, MachineState.getMem_setReg, ExactDiv.reg_setMem, ExactDiv.mem_set, reduceCtorEq, ↓reduceIte, pc,
-    ExactDiv.reg_zero, ext0, ext8, ext16, ext24, r1, r12, r10]
-  rw [brow_negmag]
-  try simp only [brow_hi, brow_lo]
-  try simp only [brow_len]
-  obtain ⟨o1, o2, o3, o4, o5, o6⟩ := o
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · decide
-  · first | rfl | trivial
-  · first | rfl | trivial
-  · simp only [o1, o2, o3, if_false]; rfl
-  · simp only [o4, o5, if_false]
-  · simp only [o6, if_false]
-  · simp only [if_true]
-  · intro address a0 a8 a16 a24; simp only [a0, a8, a16, a24, if_false]
-  · intro reg h5 h8 h10 h11 h12 h13 h14; cases reg <;> simp_all [ExactDiv.reg_zero]
-
 theorem slot_store (state : State) (rs1 rs2 : Reg) (off : BitVec 12) (index : Nat) (inside : index < 288)
     (reg : state.getReg rs1 = workSlot index) (offs : off = 0 ∨ off = 8 ∨ off = 16 ∨ off = 24) :
     ordinaryStep state (.base (.SD rs1 rs2 off)) = some (execInstrBr state (.SD rs1 rs2 off)) := by
@@ -281,22 +181,6 @@ theorem slot_store (state : State) (rs1 rs2 : Reg) (off : BitVec 12) (index : Na
     · simpa [wordAddress, signExtend12] using slotWord_access safe 3 (by decide)
   rw [valid]; rfl
 
-theorem run_browB (state : State) (T : Nat) (hT : T < 288)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2027))
-    (r10 : state.getReg .x10 = workSlot T) :
-    Runs Program.image state (browB state) 15 15 := by
-  have h := run_pathPriced browBInstructions
-    [2027,2028,2029,2030,2031,2032,2033,2034,2035,2036,2037,2038,2039,2040,2041] state rfl
-    (by intro i; fin_cases i <;> rfl)
-    (by intro i; fin_cases i <;>
-      simp [browBInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega)
-    (by intro i; fin_cases i <;> decide)
-    (by
-      intro k; fin_cases k
-      all_goals first
-        | rfl
-        | exact slot_store _ _ _ _ T hT (by simp [browBInstructions, execInstrBr, reg_pc, reg_set, ExactDiv.reg_setMem, mem_pc, r10]) (by decide))
-  exact h
 
 theorem brow_stores (state : State) (w base : BitVec 64)
     (m0 : state.getMem (base + 0#64) = (if wordNegative w then (1 : BitVec 64) else 0))
@@ -332,102 +216,126 @@ theorem brow_val (a b c : Int) (ha : a.natAbs ≤ 2^52) (hb : (c*b).natAbs ≤ 2
 theorem main_ne {reg : Reg} (h : MainRegister reg) (r : Reg) (hr : ¬ MainRegister r) : reg ≠ r :=
   fun e => hr (e ▸ h)
 
+/-! ### Shadow loop body -/
+
+def bsInstructions : List Instr :=
+  [.LD .x6 .x5 0, .MUL .x6 .x6 .x9, .LD .x12 .x10 0, .SUB .x12 .x12 .x6, .SD .x10 .x12 0,
+   .ADD .x5 .x5 .x4, .ADD .x10 .x10 .x4]
+def bsBody (state : State) : State := bsInstructions.foldl execInstrBr state
+
+set_option maxRecDepth 100000 in
+theorem bsBody_fields (state : State) (S T : BitVec 64) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2002))
+    (r5 : state.getReg .x5 = S) (r10 : state.getReg .x10 = T) :
+    (bsBody state).pc = BitVec.ofNat 64 (4096 + 4 * 2009) ∧
+    (bsBody state).getReg .x5 = S + state.getReg .x4 ∧
+    (bsBody state).getReg .x10 = T + state.getReg .x4 ∧
+    (∀ address, (bsBody state).getMem address =
+      if address = T then state.getMem T - state.getMem S * state.getReg .x9 else state.getMem address) ∧
+    (∀ reg, reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x10 → reg ≠ .x12 → (bsBody state).getReg reg = state.getReg reg) := by
+  simp only [bsBody, bsInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
+    reg_set, mem_pc, MachineState.getMem_setReg, ExactDiv.reg_setMem, ExactDiv.mem_set, reduceCtorEq, ↓reduceIte, pc,
+    ExactDiv.reg_zero, ext0, BitVec.add_zero, r5, r10]
+  refine ⟨?_, ?_, ?_, fun _ => ?_, ?_⟩
+  · decide
+  · first | rfl | trivial
+  · first | rfl | trivial
+  · first | rfl | trivial
+  · intro reg h5 h6 h10 h12; cases reg <;> simp_all [ExactDiv.reg_zero]
+
+theorem run_bsBody (state : State) (S T : Nat) (hS : S < 288) (hT : T < 288)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2002))
+    (r5 : state.getReg .x5 = workSlot S) (r10 : state.getReg .x10 = workSlot T) :
+    Runs Program.image state (bsBody state) 7 10 := by
+  have h := run_pathPriced bsInstructions [2002,2003,2004,2005,2006,2007,2008] state rfl
+    (by intro i; fin_cases i <;> rfl)
+    (by intro i; fin_cases i <;>
+      simp [bsInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega)
+    (by intro i; fin_cases i <;> decide)
+    (by
+      intro k; fin_cases k
+      · exact slot_load _ _ _ _ S hS (by simpa [bsInstructions] using r5) (by decide)
+      · rfl
+      · exact slot_load _ _ _ _ T hT (by simp [bsInstructions, execInstrBr, reg_pc, reg_set, r10]) (by decide)
+      · rfl
+      · exact slot_store _ _ _ _ T hT (by simp [bsInstructions, execInstrBr, reg_pc, reg_set, r10]) (by decide)
+      · rfl
+      · rfl)
+  exact h
+
+theorem shadow_mulsub (a b c : Int) :
+    BitVec.ofInt 64 a - BitVec.ofInt 64 b * BitVec.ofInt 64 c = BitVec.ofInt 64 (a - c*b) := by
+  rw [← BitVec.ofInt_mul, Int.sub_eq_add_neg, BitVec.ofInt_add, BitVec.ofInt_neg, BitVec.sub_eq_add_neg,
+    Int.mul_comm]
+
+theorem workSlot_inj (a b : Nat) (ha : a < 288) (hb : b < 288) (h : workSlot a = workSlot b) : a = b := by
+  have := congrArg BitVec.toNat h
+  rw [workSlot_toNat _ ha, workSlot_toNat _ hb] at this; omega
+
 structure BRowInv (start cur : State) (k j n i : Nat) (q : Int) (bs bt : Nat → Int) : Prop where
-  pc : cur.pc = BitVec.ofNat 64 (4096 + 4 * (if i < n then 2002 else 2043))
+  pc : cur.pc = BitVec.ofNat 64 (4096 + 4 * (if i < n then 2002 else 2010))
   r9 : cur.getReg .x9 = BitVec.ofInt 64 q
   r5 : cur.getReg .x5 = workSlot (8 * j + i)
   r10 : cur.getReg .x10 = workSlot (8 * k + i)
   r3 : cur.getReg .x3 = workSlot (8 * j + n)
   r4 : cur.getReg .x4 = 4096#64
-  r1 : cur.getReg .x1 = BitVec.ofNat 64 (2 ^ 32 - 1)
   registers : RowRegisters start cur
   memory : RowMemory start cur false k n
-  sourceStored : ∀ col, col < n → StoresInt cur (workSlot (8 * j + col)) (bs col)
-  targetStored : ∀ col, col < n → StoresInt cur (workSlot (8 * k + col))
-    (if col < i then bt col - q * bs col else bt col)
+  source : ∀ col, col < n → cur.getMem (workSlot (8 * j + col)) = BitVec.ofInt 64 (bs col)
+  target : ∀ col, col < n → cur.getMem (workSlot (8 * k + col)) =
+    BitVec.ofInt 64 (if col < i then bt col - q * bs col else bt col)
 
 theorem browStep (start cur : State) (k j n i : Nat) (q : Int) (bs bt : Nat → Int)
     (hk : k < 8) (hj : j < 8) (hjk : j ≠ k) (hn : n ≤ 8) (hi : i < n)
-    (inv : BRowInv start cur k j n i q bs bt)
-    (bsBound : ∀ col, col < n → (bs col).natAbs ≤ 2^19)
-    (btBound : ∀ col, col < n → (bt col).natAbs ≤ 2^52)
-    (qbsBound : ∀ col, col < n → (q * bs col).natAbs ≤ 2^52) :
-    ∃ next, Runs Program.image cur next 41 44 ∧ BRowInv start next k j n (i+1) q bs bt := by
+    (inv : BRowInv start cur k j n i q bs bt) :
+    ∃ next, Runs Program.image cur next 8 11 ∧ BRowInv start next k j n (i+1) q bs bt := by
   have pcA : cur.pc = BitVec.ofNat 64 (4096 + 4 * 2002) := by simpa [hi] using inv.pc
-  have runA := run_browA cur (8*j+i) (8*k+i) (by omega) (by omega) pcA inv.r5 inv.r10
-  obtain ⟨aPc, aX12, aMem, aRegs⟩ := browA_fields cur pcA
-  have srcVal : shortWord cur (workSlot (8*j+i)) = BitVec.ofInt 64 (bs i) := by
-    obtain ⟨neg, dig, st, val⟩ := inv.sourceStored i hi
-    have bound := bsBound i hi
-    rw [shortWord_value st (stores_length_le st 1 (by rw [val]; simp [limbBase]; omega)), val]
-  have tgtVal : longWord cur (workSlot (8*k+i)) = BitVec.ofInt 64 (bt i) := by
-    obtain ⟨neg, dig, st, val⟩ := inv.targetStored i hi
-    simp only [Nat.lt_irrefl, ite_false] at val
-    have bound := btBound i hi
-    rw [longWord_value st (stores_length_le st 2 (by rw [val]; simp [limbBase]; omega)), val]
-  have wInt : ((browA cur).getReg .x12).toInt = bt i - q * bs i := by
-    rw [aX12, inv.r10, inv.r5, srcVal, tgtVal, inv.r9]
-    exact brow_val _ _ _ (btBound i hi) (qbsBound i hi)
-  have aR1 : (browA cur).getReg .x1 = BitVec.ofNat 64 (2 ^ 32 - 1) :=
-    (aRegs .x1 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).trans inv.r1
-  have aR10 : (browA cur).getReg .x10 = workSlot (8*k+i) :=
-    (aRegs .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).trans inv.r10
-  have aR4 : (browA cur).getReg .x4 = 4096#64 :=
-    (aRegs .x4 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).trans inv.r4
-  have aR5 : (browA cur).getReg .x5 = workSlot (8*j+i) :=
-    (aRegs .x5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).trans inv.r5
-  obtain ⟨bPc, bX5, bX10, m0, m8, m16, m24, bMem, bRegs⟩ :=
-    browB_fields (browA cur) ((browA cur).getReg .x12) (workSlot (8*k+i)) aPc aR1 rfl aR10
-  have runB := run_browB (browA cur) (8*k+i) (by omega) aPc aR10
-  have keep (reg : Reg) (h6 : reg ≠ .x6) (h8 : reg ≠ .x8) (h11 : reg ≠ .x11) (h12 : reg ≠ .x12)
-      (h13 : reg ≠ .x13) (h14 : reg ≠ .x14) (h5 : reg ≠ .x5) (h10 : reg ≠ .x10) :
-      (browB (browA cur)).getReg reg = cur.getReg reg :=
-    (bRegs reg h5 h8 h10 h11 h12 h13 h14).trans (aRegs reg h6 h8 h11 h12 h13 h14)
-  have x5B : (browB (browA cur)).getReg .x5 = workSlot (8*j+(i+1)) := by
-    rw [bX5, aR5, aR4, brow_next _ (by omega)]; rfl
-  have x10B : (browB (browA cur)).getReg .x10 = workSlot (8*k+(i+1)) := by
-    rw [bX10, aR4, brow_next _ (by omega)]; rfl
-  have x3B : (browB (browA cur)).getReg .x3 = workSlot (8*j+n) := by
-    rw [keep .x3 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
-      inv.r3]
-  let target : BitVec 64 := BitVec.ofNat 64 (4096 + 4 * (if i + 1 < n then 2002 else 2043))
-  have runC : Runs Program.image (browB (browA cur)) ((browB (browA cur)).setPC target) 1 1 := by
+  have runA := run_bsBody cur (8*j+i) (8*k+i) (by omega) (by omega) pcA inv.r5 inv.r10
+  obtain ⟨aPc, aX5, aX10, aMem, aRegs⟩ := bsBody_fields cur _ _ pcA inv.r5 inv.r10
+  have x5B : (bsBody cur).getReg .x5 = workSlot (8*j+(i+1)) := by
+    rw [aX5, inv.r4, brow_next _ (by omega)]; rfl
+  have x10B : (bsBody cur).getReg .x10 = workSlot (8*k+(i+1)) := by
+    rw [aX10, inv.r4, brow_next _ (by omega)]; rfl
+  have keep (reg : Reg) (h5 : reg ≠ .x5) (h6 : reg ≠ .x6) (h10 : reg ≠ .x10) (h12 : reg ≠ .x12) :
+      (bsBody cur).getReg reg = cur.getReg reg := aRegs reg h5 h6 h10 h12
+  have x3B : (bsBody cur).getReg .x3 = workSlot (8*j+n) := by
+    rw [keep .x3 (by decide) (by decide) (by decide) (by decide), inv.r3]
+  let target : BitVec 64 := BitVec.ofNat 64 (4096 + 4 * (if i + 1 < n then 2002 else 2010))
+  have runC : Runs Program.image (bsBody cur) ((bsBody cur).setPC target) 1 1 := by
     by_cases more : i + 1 < n
-    · have ne : (browB (browA cur)).getReg .x5 ≠ (browB (browA cur)).getReg .x3 := by
+    · have ne : (bsBody cur).getReg .x5 ≠ (bsBody cur).getReg .x3 := by
         rw [x5B, x3B]; intro e
-        have := congrArg BitVec.toNat e
-        rw [workSlot_toNat _ (by omega), workSlot_toNat _ (by omega)] at this; omega
-      have h := run_bne_taken (browB (browA cur)) 2042 .x5 .x3 (BitVec.ofInt 13 (-160)) bPc (by decide) rfl ne
-      have e : (browB (browA cur)).pc + signExtend13 (BitVec.ofInt 13 (-160)) = target := by
-        simp only [target, more, ite_true, bPc]; decide
+        have := workSlot_inj _ _ (by omega) (by omega) e; omega
+      have h := run_bne_taken (bsBody cur) 2009 .x5 .x3 (BitVec.ofInt 13 (-28)) aPc (by decide) rfl ne
+      have e : (bsBody cur).pc + signExtend13 (BitVec.ofInt 13 (-28)) = target := by
+        simp only [target, more, ite_true, aPc]; decide
       rwa [e] at h
-    · have same : (browB (browA cur)).getReg .x5 = (browB (browA cur)).getReg .x3 := by
+    · have same : (bsBody cur).getReg .x5 = (bsBody cur).getReg .x3 := by
         rw [x5B, x3B, show i + 1 = n by omega]
-      have h := run_bne_fall (browB (browA cur)) 2042 .x5 .x3 (BitVec.ofInt 13 (-160)) bPc (by decide) rfl same
+      have h := run_bne_fall (bsBody cur) 2009 .x5 .x3 (BitVec.ofInt 13 (-28)) aPc (by decide) rfl same
       simpa only [target, more, ite_false] using h
   have frame (index : Nat) (hidx : index < 288) (ne : index ≠ 8*k+i) :
-      SlotMemoryEq cur ((browB (browA cur)).setPC target) (workSlot index) := by
+      SlotMemoryEq cur ((bsBody cur).setPC target) (workSlot index) := by
     intro offset ho
-    rw [mem_pc, bMem _ (slots_ne index (8*k+i) offset 0 hidx (by omega) ho (by decide) ne)
-      (slots_ne index (8*k+i) offset 8 hidx (by omega) ho (by decide) ne)
-      (slots_ne index (8*k+i) offset 16 hidx (by omega) ho (by decide) ne)
-      (slots_ne index (8*k+i) offset 24 hidx (by omega) ho (by decide) ne), aMem]
-  refine ⟨(browB (browA cur)).setPC target, (runA.thenDo runB).thenDo runC, ?_⟩
-  refine ⟨by simp only [pc_set, target], ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [reg_pc, keep .x9 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide), inv.r9]
+    rw [mem_pc, aMem, if_neg]
+    have := slots_ne index (8*k+i) offset 0 hidx (by omega) ho (by decide) ne
+    simpa [wordAddress] using this
+  have cell : ((bsBody cur).setPC target).getMem (workSlot (8*k+i)) =
+      BitVec.ofInt 64 (bt i - q * bs i) := by
+    rw [mem_pc, aMem, if_pos rfl, inv.r9]
+    have t := inv.target i hi
+    simp only [Nat.lt_irrefl, ite_false] at t
+    rw [t, inv.source i hi, shadow_mulsub]
+  refine ⟨(bsBody cur).setPC target, runA.thenDo runC, ?_⟩
+  refine ⟨by simp only [pc_set, target], ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [reg_pc, keep .x9 (by decide) (by decide) (by decide) (by decide), inv.r9]
   · rw [reg_pc, x5B]
   · rw [reg_pc, x10B]
   · rw [reg_pc, x3B]
-  · rw [reg_pc, keep .x4 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide), inv.r4]
-  · rw [reg_pc, keep .x1 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide), inv.r1]
+  · rw [reg_pc, keep .x4 (by decide) (by decide) (by decide) (by decide), inv.r4]
   · intro reg main ne
     have nm (r : Reg) (hr : ¬ MainRegister r) : reg ≠ r := main_ne main r hr
     rw [reg_pc, keep reg (nm _ (by simp [MainRegister])) (nm _ (by simp [MainRegister]))
-      (nm _ (by simp [MainRegister])) (nm _ (by simp [MainRegister])) (nm _ (by simp [MainRegister]))
-      (nm _ (by simp [MainRegister])) (nm _ (by simp [MainRegister])) (nm _ (by simp [MainRegister]))]
+      (nm _ (by simp [MainRegister])) (nm _ (by simp [MainRegister]))]
     exact inv.registers reg main ne
   · intro index hidx h259 h260 outside
     apply (inv.memory index hidx h259 h260 outside).trans
@@ -435,29 +343,24 @@ theorem browStep (start cur : State) (k j n i : Nat) (q : Int) (bs bt : Nat → 
     have := outside i hi
     simpa [reduceRowWork] using this
   · intro col hc
-    exact (inv.sourceStored col hc).frame (frame _ (by omega) (by omega))
+    have f := frame (8*j+col) (by omega) (by omega) 0 (by decide)
+    simp only [wordAddress, BitVec.add_zero] at f
+    rw [f]; exact inv.source col hc
   · intro col hc
     by_cases same : col = i
     · subst same
       simp only [Nat.lt_succ_self, ite_true]
-      rw [← wInt]
-      apply brow_stores
-      · rw [mem_pc]; exact m0
-      · rw [mem_pc]; exact m8
-      · rw [mem_pc]; exact m16
-      · rw [mem_pc]; exact m24
-    · have stored := (inv.targetStored col hc).frame (frame _ (by omega) (by omega))
-      have iff : (col < i + 1) = (col < i) := by apply propext; omega
+      exact cell
+    · have f := frame (8*k+col) (by omega) (by omega) 0 (by decide)
+      rw [show wordAddress (workSlot (8 * k + col)) 0 = workSlot (8*k+col) by simp [wordAddress]] at f
+      have iff : (col < i + 1) ↔ (col < i) := by omega
+      rw [f, inv.target col hc]
       simp only [iff]
-      exact stored
 
 theorem browLoop (start cur : State) (k j n : Nat) (q : Int) (bs bt : Nat → Int)
     (hk : k < 8) (hj : j < 8) (hjk : j ≠ k) (hn : n ≤ 8)
-    (inv0 : BRowInv start cur k j n 0 q bs bt)
-    (bsBound : ∀ col, col < n → (bs col).natAbs ≤ 2^19)
-    (btBound : ∀ col, col < n → (bt col).natAbs ≤ 2^52)
-    (qbsBound : ∀ col, col < n → (q * bs col).natAbs ≤ 2^52) :
-    ∀ m, m ≤ n → ∃ fin, Runs Program.image cur fin (41 * m) (44 * m) ∧ BRowInv start fin k j n m q bs bt := by
+    (inv0 : BRowInv start cur k j n 0 q bs bt) :
+    ∀ m, m ≤ n → ∃ fin, Runs Program.image cur fin (8 * m) (11 * m) ∧ BRowInv start fin k j n m q bs bt := by
   intro m
   induction m with
   | zero => intro _; exact ⟨cur, Runs.zero _ _, inv0⟩
@@ -465,10 +368,7 @@ theorem browLoop (start cur : State) (k j n : Nat) (q : Int) (bs bt : Nat → In
     intro hm
     obtain ⟨mid, run, inv⟩ := ih (by omega)
     obtain ⟨next, run2, inv2⟩ := browStep start mid k j n m q bs bt hk hj hjk hn (by omega) inv
-      bsBound btBound qbsBound
     exact ⟨next, run.thenDo run2, inv2⟩
-
-/-! ### Entry jump and exit -/
 
 theorem brow_jal_fields (state : State) (off : BitVec 21) :
     (execInstrBr state (.JAL .x0 off)).pc = state.pc + signExtend21 off ∧
@@ -496,6 +396,18 @@ theorem shortWord_frame (a b : State) (address : BitVec 64)
     (same : ∀ x, b.getMem x = a.getMem x) : shortWord b address = shortWord a address := by
   unfold shortWord; simp only [same]
 
+
+/-- Result of the basis-row update: the target row's shadow words hold `bt - q·bs`. -/
+structure BasisRowProgress (start finish : State) (k n : Nat) (quotient : Int) (source target : Nat → Int) :
+    Prop where
+  pc : finish.pc = BitVec.ofNat 64 (4096 + 4 * 240)
+  counter : finish.getReg .x21 = BitVec.ofNat 64 n
+  quotientStored : StoresInt finish (temporarySlot 16) quotient
+  targetStored : ∀ col, col < n → finish.getMem (basisSlot k col) =
+    BitVec.ofInt 64 (target col - quotient * source col)
+  registers : RowRegisters start finish
+  memory : RowMemory start finish false k n
+
 /-- The whole basis-row update `b_k -= q·b_j` (all `n` coordinates), entered at 215. -/
 theorem run_reduceBasisRow (state : State) (k j n : Nat) (quotient : Int) (source target : Nat → Int)
     (positive : 0 < n) (limitBound : n ≤ 8) (hk : k < 8) (hj : j < 8) (different : j ≠ k)
@@ -504,16 +416,11 @@ theorem run_reduceBasisRow (state : State) (k j n : Nat) (quotient : Int) (sourc
     (rj : state.getReg .x20 = BitVec.ofNat 64 j)
     (rn : state.getReg .x18 = BitVec.ofNat 64 n)
     (qStored : StoresInt state (temporarySlot 16) quotient)
-    (sourceStored : ∀ col, col < n → StoresInt state (reduceRowSlot false j col) (source col))
-    (targetStored : ∀ col, col < n → StoresInt state (reduceRowSlot false k col) (target col))
-    (qBound : quotient.natAbs ≤ 2^29)
-    (sourceBound : ∀ col, col < n → (source col).natAbs ≤ 2^19)
-    (targetBound : ∀ col, col < n → (target col).natAbs ≤ 2^52)
-    (productBound : ∀ col, col < n → (quotient*source col).natAbs ≤ 2^52) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 22 + 44 * n ∧
-      ReduceRowProgress state finish false k j n n quotient source target := by
-  have slotEq (r c : Nat) : reduceRowSlot false r c = workSlot (8 * r + c) := by
-    rw [reduceRowSlot_work]; simp [reduceRowWork]
+    (sourceStored : ∀ col, col < n → state.getMem (basisSlot j col) = BitVec.ofInt 64 (source col))
+    (targetStored : ∀ col, col < n → state.getMem (basisSlot k col) = BitVec.ofInt 64 (target col))
+    (qBound : quotient.natAbs ≤ 2^29) :
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 22 + 11 * n ∧
+      BasisRowProgress state finish k n quotient source target := by
   -- entry jump
   let s1 := execInstrBr state (.JAL .x0 7072)
   have run1 : Runs Program.image state s1 1 1 :=
@@ -524,7 +431,7 @@ theorem run_reduceBasisRow (state : State) (k j n : Nat) (quotient : Int) (sourc
     rw [p1, pc]; decide
   -- setup
   have run2 := run_browPre s1 pc1
-  obtain ⟨p2, x9, x5, x10, x3, x4, x1, m2, g2⟩ :=
+  obtain ⟨p2, x9, x5, x10, x3, x4, _x1, m2, g2⟩ :=
     browPre_fields s1 k j n hk hj limitBound pc1 ((g1 _).trans rk) ((g1 _).trans rj) ((g1 _).trans rn)
   have qVal : shortWord s1 (workSlot 272) = BitVec.ofInt 64 quotient := by
     rw [shortWord_frame state s1 _ m1]
@@ -534,49 +441,49 @@ theorem run_reduceBasisRow (state : State) (k j n : Nat) (quotient : Int) (sourc
   have frame2 (address : BitVec 64) : SlotMemoryEq state (browPre s1) address := by
     intro offset _; rw [m2, m1]
   have inv0 : BRowInv state (browPre s1) k j n 0 quotient source target := by
-    refine ⟨by simpa [positive] using p2, x9.trans qVal, x5, x10, x3, x4, x1, ?_, ?_, ?_, ?_⟩
+    refine ⟨by simpa [positive] using p2, x9.trans qVal, x5, x10, x3, x4, ?_, ?_, ?_, ?_⟩
     · intro reg main _
       have nm (r : Reg) (hr : ¬ MainRegister r) : reg ≠ r := main_ne main r hr
       rw [g2 reg (nm _ (by simp [MainRegister])) (nm _ (by simp [MainRegister])) (nm _ (by simp [MainRegister]))
         (nm _ (by simp [MainRegister])) (nm _ (by simp [MainRegister])) (nm _ (by simp [MainRegister]))
         (nm _ (by simp [MainRegister])) (nm _ (by simp [MainRegister])) (nm _ (by simp [MainRegister])), g1]
     · intro index _ _ _ _; exact frame2 _
-    · intro col hc; rw [← slotEq]; exact (sourceStored col hc).frame (frame2 _)
-    · intro col hc; simp only [Nat.not_lt_zero, ite_false]; rw [← slotEq]
-      exact (targetStored col hc).frame (frame2 _)
+    · intro col hc; rw [m2, m1]; exact sourceStored col hc
+    · intro col hc; simp only [Nat.not_lt_zero, ite_false]; rw [m2, m1]; exact targetStored col hc
   -- loop
   obtain ⟨fin, run3, inv⟩ := browLoop state (browPre s1) k j n quotient source target hk hj different limitBound
-    inv0 sourceBound targetBound productBound n le_rfl
-  have pc3 : fin.pc = BitVec.ofNat 64 (4096 + 4 * 2043) := by simpa using inv.pc
+    inv0 n le_rfl
+  have pc3 : fin.pc = BitVec.ofNat 64 (4096 + 4 * 2010) := by simpa using inv.pc
   -- tail
   let s4 := execInstrBr fin (.ADDI .x21 .x18 0)
   have run4 : Runs Program.image fin s4 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image fin 2043 _ (by decide) pc3 rfl) (by rfl)
+    Runs.ordinary (fetch_of_code Program.image fin 2010 _ (by decide) pc3 rfl) (by rfl)
   obtain ⟨p4, c4, m4, g4⟩ := brow_tail_fields fin
-  let s5 := execInstrBr s4 (.JAL .x0 (BitVec.ofInt 21 (-7216)))
-  have pc4 : s4.pc = BitVec.ofNat 64 (4096 + 4 * 2044) := by
+  let s5 := execInstrBr s4 (.JAL .x0 (BitVec.ofInt 21 (-7084)))
+  have pc4 : s4.pc = BitVec.ofNat 64 (4096 + 4 * 2011) := by
     show (execInstrBr fin (.ADDI .x21 .x18 0)).pc = _
     rw [p4, pc3]; decide
   have run5 : Runs Program.image s4 s5 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image s4 2044 _ (by decide) pc4 rfl) (by rfl)
-  obtain ⟨p5, m5, g5⟩ := brow_jal_fields s4 (BitVec.ofInt 21 (-7216))
+    Runs.ordinary (fetch_of_code Program.image s4 2011 _ (by decide) pc4 rfl) (by rfl)
+  obtain ⟨p5, m5, g5⟩ := brow_jal_fields s4 (BitVec.ofInt 21 (-7084))
   have frame45 (address : BitVec 64) : SlotMemoryEq fin s5 address := by
     intro offset _; rw [m5, m4]
-  refine ⟨s5, 1 + 19 + 41 * n + 1 + 1, 1 + 19 + 44 * n + 1 + 1,
-    (((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5, by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · show (execInstrBr s4 (.JAL .x0 (BitVec.ofInt 21 (-7216)))).pc = _
-    rw [p5, pc4]; simp only [Nat.lt_irrefl, ite_false, reduceRowTailIndex, Bool.false_eq_true]; decide
-  · show (execInstrBr s4 (.JAL .x0 (BitVec.ofInt 21 (-7216)))).getReg .x21 = _
+  refine ⟨s5, 1 + 19 + 8 * n + 1 + 1, 1 + 19 + 11 * n + 1 + 1,
+    (((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5, by omega, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · show (execInstrBr s4 (.JAL .x0 (BitVec.ofInt 21 (-7084)))).pc = _
+    rw [p5, pc4]; decide
+  · show (execInstrBr s4 (.JAL .x0 (BitVec.ofInt 21 (-7084)))).getReg .x21 = _
     rw [g5, c4, inv.registers .x18 (by simp [MainRegister]) (by decide), rn]
   · rw [temporarySlot_work]
     have stored := qStored
     rw [temporarySlot_work] at stored
     exact (stored.frame (inv.memory 272 (by decide) (by decide) (by decide)
       (by intro col hc; simp [reduceRowWork]; omega))).frame (frame45 _)
-  · intro col hc; rw [slotEq]; exact (inv.sourceStored col hc).frame (frame45 _)
-  · intro col hc; rw [slotEq]; exact (inv.targetStored col hc).frame (frame45 _)
+  · intro col hc
+    rw [basisSlot_work, shadow_of_frame (frame45 _), inv.target col hc]
+    simp [hc]
   · intro reg main ne
-    show (execInstrBr s4 (.JAL .x0 (BitVec.ofInt 21 (-7216)))).getReg reg = _
+    show (execInstrBr s4 (.JAL .x0 (BitVec.ofInt 21 (-7084)))).getReg reg = _
     rw [g5, g4 reg ne]; exact inv.registers reg main ne
   · intro index hidx h259 h260 outside
     exact (inv.memory index hidx h259 h260 outside).trans (frame45 _)

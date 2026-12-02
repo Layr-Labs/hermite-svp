@@ -135,7 +135,7 @@ theorem native_of_output (start finish : State) (s : LLLState n n) (k : Fin n)
       · rw [if_neg prev]
         have entry := before.basis row col
         rw [basisSlot_work] at entry ⊢
-        apply entry.frame (output.memory _ (by have := row.isLt; have := col.isLt; omega) _)
+        refine (shadow_of_frame (output.memory _ (by have := row.isLt; have := col.isLt; omega) ?_)).trans entry
         exact unaffected_basis n k.val row.val col.val nle k.isLt row.isLt col.isLt
           (by intro eq; exact same (Fin.ext eq))
           (by intro eq; exact prev (Fin.ext eq))

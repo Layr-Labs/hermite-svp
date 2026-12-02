@@ -215,16 +215,16 @@ def code : List (BitVec 32) := [
   -- gso_done:
   0x00100993, -- addi x19,x0,1
   0x00007bb7, -- lui x23,7
-  0xd68b8b93, -- addi x23,x23,-664
+  0x2ac0206f, -- jal x0,shadow_in_2390
   -- lll_outer:
-  0x4f29fa63, -- bgeu x19,x18,output
+  0x0129fc63, -- bgeu x19,x18,shadow_exit_178
   0x540b8a63, -- beq x23,x0,failure
   0xfffb8b93, -- addi x23,x23,-1
   0xfff98a13, -- addi x20,x19,-1
   -- reduce_column:
   0x001a0c13, -- addi x24,x20,1
-  0x00200537, -- lui x10,512
-  0x00399593, -- slli x11,x19,3
+  0x7850106f, -- jal x0,pb_2194
+  0x2ec0206f, -- jal x0,shadow_out_2413
   0x014585b3, -- add x11,x11,x20
   0x00c59593, -- slli x11,x11,12
   0x001407b7, -- lui x15,320
@@ -412,7 +412,7 @@ def code : List (BitVec 32) := [
   0x00f50533, -- add x10,x10,x15
   0x002005b7, -- lui x11,512
   0x284000ef, -- jal x1,copy
-  0x00000a93, -- addi x21,x0,0
+  0x5e50106f, -- jal x0,swp_2273
   -- swap_basis:
   0x00209537, -- lui x10,521
   0x00399593, -- slli x11,x19,3
@@ -475,70 +475,70 @@ def code : List (BitVec 32) := [
   0x00198a93, -- addi x21,x19,1
   0x112af663, -- bgeu x21,x18,swap_done
   -- swap_later:
-  0x00213537, -- lui x10,531
-  0x003a9593, -- slli x11,x21,3
-  0x013585b3, -- add x11,x11,x19
-  0x00c59593, -- slli x11,x11,12
-  0x001407b7, -- lui x15,320
-  0x00f585b3, -- add x11,x11,x15
-  0x17c000ef, -- jal x1,copy
-  0x00214537, -- lui x10,532
-  0x003a9593, -- slli x11,x21,3
-  0x014585b3, -- add x11,x11,x20
-  0x00c59593, -- slli x11,x11,12
-  0x001407b7, -- lui x15,320
-  0x00f585b3, -- add x11,x11,x15
-  0x160000ef, -- jal x1,copy
-  0x00200537, -- lui x10,512
-  0x00ca1593, -- slli x11,x20,12
-  0x001c07b7, -- lui x15,448
-  0x00f585b3, -- add x11,x11,x15
-  0x00213637, -- lui x12,531
-  0x434000ef, -- jal x1,mul
-  0x00201537, -- lui x10,513
-  0x002125b7, -- lui x11,530
-  0x00214637, -- lui x12,532
-  0x424000ef, -- jal x1,mul
-  0x00202537, -- lui x10,514
-  0x002005b7, -- lui x11,512
-  0x00201637, -- lui x12,513
-  0x230000ef, -- jal x1,add
-  0x00215537, -- lui x10,533
-  0x002025b7, -- lui x11,514
-  0x00211637, -- lui x12,529
-  0x67d000ef, -- jal x1,exact_div
-  0x00200537, -- lui x10,512
-  0x00cc1593, -- slli x11,x24,12
-  0x001c07b7, -- lui x15,448
-  0x00f585b3, -- add x11,x11,x15
-  0x00214637, -- lui x12,532
-  0x3ec000ef, -- jal x1,mul
-  0x00201537, -- lui x10,513
-  0x002125b7, -- lui x11,530
-  0x00213637, -- lui x12,531
-  0x3dc000ef, -- jal x1,mul
-  0x00202537, -- lui x10,514
-  0x002005b7, -- lui x11,512
-  0x00201637, -- lui x12,513
-  0x1f0000ef, -- jal x1,sub
-  0x00203537, -- lui x10,515
-  0x002025b7, -- lui x11,514
-  0x00211637, -- lui x12,529
-  0x635000ef, -- jal x1,exact_div
-  0x003a9513, -- slli x10,x21,3
-  0x01450533, -- add x10,x10,x20
-  0x00c51513, -- slli x10,x10,12
-  0x001407b7, -- lui x15,320
-  0x00f50533, -- add x10,x10,x15
-  0x002155b7, -- lui x11,533
-  0x0b4000ef, -- jal x1,copy
-  0x003a9513, -- slli x10,x21,3
-  0x01350533, -- add x10,x10,x19
-  0x00c51513, -- slli x10,x10,12
-  0x001407b7, -- lui x15,320
-  0x00f50533, -- add x10,x10,x15
-  0x002035b7, -- lui x11,515
-  0x098000ef, -- jal x1,copy
+  0x00000013, -- lrow: addi 0 0 0
+  0x00200537, -- lrow: lui 10 512
+  0x00ca1593, -- lrow: slli 11 20 12
+  0x001c07b7, -- lrow: lui 15 448
+  0x00f585b3, -- lrow: add 11 11 15
+  0x003a9613, -- lrow: slli 12 21 3
+  0x01360633, -- lrow: add 12 12 19
+  0x00c61613, -- lrow: slli 12 12 12
+  0x001407b7, -- lrow: lui 15 320
+  0x00f60633, -- lrow: add 12 12 15
+  0x458000ef, -- lrow: jal 1 ('abs', 707)
+  0x00201537, -- lrow: lui 10 513
+  0x002125b7, -- lrow: lui 11 530
+  0x003a9613, -- lrow: slli 12 21 3
+  0x01460633, -- lrow: add 12 12 20
+  0x00c61613, -- lrow: slli 12 12 12
+  0x001407b7, -- lrow: lui 15 320
+  0x00f60633, -- lrow: add 12 12 15
+  0x438000ef, -- lrow: jal 1 ('abs', 707)
+  0x00202537, -- lrow: lui 10 514
+  0x002005b7, -- lrow: lui 11 512
+  0x00201637, -- lrow: lui 12 513
+  0x244000ef, -- lrow: jal 1 ('abs', 586)
+  0x00215537, -- lrow: lui 10 533
+  0x002025b7, -- lrow: lui 11 514
+  0x00211637, -- lrow: lui 12 529
+  0x5f9010ef, -- jal 1 pre_2363
+  0x00200537, -- lrow: lui 10 512
+  0x00cc1593, -- lrow: slli 11 24 12
+  0x001c07b7, -- lrow: lui 15 448
+  0x00f585b3, -- lrow: add 11 11 15
+  0x003a9613, -- lrow: slli 12 21 3
+  0x01460633, -- lrow: add 12 12 20
+  0x00c61613, -- lrow: slli 12 12 12
+  0x001407b7, -- lrow: lui 15 320
+  0x00f60633, -- lrow: add 12 12 15
+  0x3f0000ef, -- lrow: jal 1 ('abs', 707)
+  0x00201537, -- lrow: lui 10 513
+  0x002125b7, -- lrow: lui 11 530
+  0x003a9613, -- lrow: slli 12 21 3
+  0x01360633, -- lrow: add 12 12 19
+  0x00c61613, -- lrow: slli 12 12 12
+  0x001407b7, -- lrow: lui 15 320
+  0x00f60633, -- lrow: add 12 12 15
+  0x3d0000ef, -- lrow: jal 1 ('abs', 707)
+  0x00202537, -- lrow: lui 10 514
+  0x002005b7, -- lrow: lui 11 512
+  0x00201637, -- lrow: lui 12 513
+  0x1e4000ef, -- lrow: jal 1 ('abs', 588)
+  0x003a9513, -- lrow: slli 10 21 3
+  0x01350533, -- lrow: add 10 10 19
+  0x00c51513, -- lrow: slli 10 10 12
+  0x001407b7, -- lrow: lui 15 320
+  0x00f50533, -- lrow: add 10 10 15
+  0x002025b7, -- lrow: lui 11 514
+  0x00211637, -- lrow: lui 12 529
+  0x581010ef, -- jal 1 pre_2363
+  0x003a9513, -- lrow: slli 10 21 3
+  0x01450533, -- lrow: add 10 10 20
+  0x00c51513, -- lrow: slli 10 10 12
+  0x001407b7, -- lrow: lui 15 320
+  0x00f50533, -- lrow: add 10 10 15
+  0x002155b7, -- lrow: lui 11 533
+  0x098000ef, -- lrow: jal 1 ('abs', 520)
   0x001a8a93, -- addi x21,x21,1
   0xef2aeee3, -- bltu x21,x18,swap_later
   -- swap_done:
@@ -1558,7 +1558,7 @@ def code : List (BitVec 32) := [
   0x002184b7, -- .LUI .x9 536
   0x01048493, -- .ADDI .x9 .x9 16
   0x00f485b3, -- .ADD .x11 .x9 .x15
-  0x114002ef, -- .JAL .x5 276
+  0x649002ef, -- .JAL .x5 3656
   0x6440006f, -- jal x0,hcol_1832
   0x00070393, -- .ADDI .x7 .x14 0
   0x002194b7, -- .LUI .x9 537
@@ -1585,7 +1585,7 @@ def code : List (BitVec 32) := [
   0x40800433, -- .SUB .x8 .x0 .x8
   0x00240413, -- .ADDI .x8 .x8 2
   0x028383b3, -- .MUL .x7 .x7 .x8
-  0x6000006f, -- jal x0,hcol_1841
+  0x6110006f, -- jal 0 cache_2357
   0x40d585b3, -- .SUB .x11 .x11 .x13
   0x00218637, -- .LUI .x12 536
   0x01060613, -- .ADDI .x12 .x12 16
@@ -1789,7 +1789,7 @@ def code : List (BitVec 32) := [
   0x01038393, -- addi 7 7 16
   0xfc836ce3, -- bltu 6 8 pb
   0x00038413, -- addi 8 7 0
-  0x01050393, -- addi 7 10 16
+  0x1390006f, -- jal x0,fr_2241
   -- cl:
   0x0003b023, -- sd 7 0 0
   0x01038393, -- addi 7 7 16
@@ -2000,7 +2000,7 @@ def code : List (BitVec 32) := [
   0x002194b7, -- lui 9 537
   0x01048493, -- addi 9 9 16
   0x00d485b3, -- add 11 9 13
-  0xab1ff2ef, -- jal 5 ('abs', 1499)
+  0x7e4002ef, -- jal 5 ext_2344
   0x9b9ff06f, -- jal 0 ('abs', 1438)
   -- hs:
   0x00218337, -- lui 6 536
@@ -2174,16 +2174,16 @@ def code : List (BitVec 32) := [
   0xfff00093, -- .addi .x1 .x0 (bitvec.ofint 12 (-1))
   0x0200d093, -- .srli .x1 .x1 32
   -- loop:
-  0x0082b403, -- .ld .x8 .x5 8
-  0x0102b303, -- .ld .x6 .x5 16
-  0x40800433, -- .sub .x8 .x0 .x8
-  0x00837333, -- .and .x6 .x6 .x8
-  0x0002b403, -- .ld .x8 .x5 0
-  0x40800433, -- .sub .x8 .x0 .x8
-  0x00834333, -- .xor .x6 .x6 .x8
-  0x40830333, -- .sub .x6 .x6 .x8
-  0x02930333, -- .mul .x6 .x6 .x9
-  0x00853583, -- .ld .x11 .x10 8
+  0x0002b303, -- ld 6 5 0  (shadow brow loop)
+  0x02930333, -- mul 6 6 9
+  0x00053603, -- ld 12 10 0
+  0x40660633, -- sub 12 12 6
+  0x00c53023, -- sd 10 12 0
+  0x004282b3, -- add 5 5 4
+  0x00450533, -- add 10 10 4
+  0xfe3292e3, -- bne 5 3 brow_loop
+  0x00090a93, -- addi 21 18 0
+  0xc54fe06f, -- jal 0 ('abs', 240)
   0x01053603, -- .ld .x12 .x10 16
   0x01853683, -- .ld .x13 .x10 24
   0x00b03733, -- .sltu .x14 .x0 .x11
@@ -2384,7 +2384,271 @@ def code : List (BitVec 32) := [
   0x00024463, -- blt 4 0 lc_swap
   0xb04fe06f, -- jal 0 ('abs', 337)
   -- lc_swap:
-  0xb08fe06f -- jal 0 ('abs', 339)
+  0xb08fe06f, -- jal 0 ('abs', 339)
+  -- pb (inline size-reduction probe: store 2a, then compare 2|a| with d by length and top-down limbs):
+  0x00399513, -- slli 10 19 3
+  0x01450533, -- add 10 10 20
+  0x00c51513, -- slli 10 10 12
+  0x001407b7, -- lui 15 320
+  0x00f50533, -- add 10 10 15
+  0x00cc1593, -- slli 11 24 12
+  0x001c07b7, -- lui 15 448
+  0x00f585b3, -- add 11 11 15
+  0x00200637, -- lui 12 512
+  0x00053283, -- ld 5 10 0
+  0x00563023, -- sd 12 5 0
+  0x00853683, -- ld 13 10 8
+  0x01050313, -- addi 6 10 16
+  0x01060393, -- addi 7 12 16
+  0x00369713, -- slli 14 13 3
+  0x00670733, -- add 14 14 6
+  0x00000213, -- addi 4 0 0
+  0xfff00193, -- addi 3 0 -1
+  0x0201d193, -- srli 3 3 32
+  0x02e30463, -- beq 6 14 pb_ddone
+  -- pb_d:
+  0x00033283, -- ld 5 6 0
+  0x00129413, -- slli 8 5 1
+  0x00347433, -- and 8 8 3
+  0x00446433, -- or 8 8 4
+  0x0083b023, -- sd 7 8 0
+  0x01f2d213, -- srli 4 5 31
+  0x00830313, -- addi 6 6 8
+  0x00838393, -- addi 7 7 8
+  0xfee310e3, -- bne 6 14 pb_d
+  -- pb_ddone:
+  0x0043b023, -- sd 7 4 0
+  0x004686b3, -- add 13 13 4
+  0x00d63423, -- sd 12 13 8
+  0x0085b483, -- ld 9 11 8
+  0x02d4ea63, -- bltu 9 13 pb_reduce
+  0x0296e663, -- bltu 13 9 pb_skip
+  0x00369713, -- slli 14 13 3
+  0x00e60333, -- add 6 12 14
+  0x00e583b3, -- add 7 11 14
+  -- pb_c:
+  0x00c30e63, -- beq 6 12 pb_skip
+  0xff830313, -- addi 6 6 -8
+  0xff838393, -- addi 7 7 -8
+  0x01033283, -- ld 5 6 16
+  0x0103b403, -- ld 8 7 16
+  0xfe8286e3, -- beq 5 8 pb_c
+  0x00546463, -- bltu 8 5 pb_reduce
+  -- pb_skip:
+  0x984fe06f, -- jal 0 ('abs', 288)
+  -- pb_reduce:
+  0x810fe06f, -- jal 0 ('abs', 196)
+  -- fr (mul64 first row: store-only products, no clearing pass):
+  0x00e68733, -- add 14 13 14
+  0x00e53423, -- sd 10 14 8
+  0x00369613, -- slli 12 13 3
+  0x00b60633, -- add 12 12 11
+  0x01060613, -- addi 12 12 16
+  0x01058593, -- addi 11 11 16
+  0x01050393, -- addi 7 10 16
+  0x0005b283, -- ld 5 11 0
+  0x0085b783, -- ld 15 11 8
+  0x01058593, -- addi 11 11 16
+  0x00b631b3, -- sltu 3 12 11
+  0xfff18193, -- addi 3 3 -1
+  0x0037f7b3, -- and 15 15 3
+  0x02079793, -- slli 15 15 32
+  0x00f2e2b3, -- or 5 5 15
+  0x01850313, -- addi 6 10 24
+  0x00000493, -- addi 9 0 0
+  0x00038693, -- addi 13 7 0
+  -- fr_in:
+  0x00033703, -- ld 14 6 0
+  0x02e2b7b3, -- mulhu 15 5 14
+  0x02e28733, -- mul 14 5 14
+  0x00970733, -- add 14 14 9
+  0x009731b3, -- sltu 3 14 9
+  0x003784b3, -- add 9 15 3
+  0x00e6b023, -- sd 13 14 0
+  0x01030313, -- addi 6 6 16
+  0x01068693, -- addi 13 13 16
+  0xfc831ee3, -- bne 6 8 fr_in
+  0x0096b023, -- sd 13 9 0
+  0x01038393, -- addi 7 7 16
+  0xe6c5ee63, -- bltu 11 12 ('abs', 1662)
+  0xee8ff06f, -- jal 0 ('abs', 1690)
+  -- swp (row exchange: word swaps of basis cells and coefficient prefixes):
+  0x00fa1293, -- slli 5 20 15
+  0x00100337, -- lui 6 256
+  0x006282b3, -- add 5 5 6
+  0x000083b7, -- lui 7 8
+  0x00728333, -- add 6 5 7
+  0x00c91413, -- slli 8 18 12
+  0x00540433, -- add 8 8 5
+  0x000014b7, -- lui 9 1
+  -- swp_b:
+  0x0002b503, -- ld 10 5 0
+  0x00033583, -- ld 11 6 0
+  0x00b2b023, -- sd 5 11 0
+  0x00a33023, -- sd 6 10 0
+  0x0082b503, -- ld 10 5 8
+  0x00833583, -- ld 11 6 8
+  0x00b2b423, -- sd 5 11 8
+  0x00a33423, -- sd 6 10 8
+  0x0102b503, -- ld 10 5 16
+  0x01033583, -- ld 11 6 16
+  0x00b2b823, -- sd 5 11 16
+  0x00a33823, -- sd 6 10 16
+  0x009282b3, -- add 5 5 9
+  0x00930333, -- add 6 6 9
+  0xfc8294e3, -- bne 5 8 swp_b
+  0x0a0a0c63, -- beq 20 0 swp_done
+  0x00fa1293, -- slli 5 20 15
+  0x00140337, -- lui 6 320
+  0x006282b3, -- add 5 5 6
+  0x00728333, -- add 6 5 7
+  0x00ca1413, -- slli 8 20 12
+  0x00540433, -- add 8 8 5
+  -- swp_c:
+  0x0002b503, -- ld 10 5 0
+  0x00033583, -- ld 11 6 0
+  0x00b2b023, -- sd 5 11 0
+  0x00a33023, -- sd 6 10 0
+  0x0082b503, -- ld 10 5 8
+  0x00833583, -- ld 11 6 8
+  0x00b2b423, -- sd 5 11 8
+  0x00a33423, -- sd 6 10 8
+  0x0102b503, -- ld 10 5 16
+  0x01033583, -- ld 11 6 16
+  0x00b2b823, -- sd 5 11 16
+  0x00a33823, -- sd 6 10 16
+  0x0182b503, -- ld 10 5 24
+  0x01833583, -- ld 11 6 24
+  0x00b2bc23, -- sd 5 11 24
+  0x00a33c23, -- sd 6 10 24
+  0x0202b503, -- ld 10 5 32
+  0x02033583, -- ld 11 6 32
+  0x02b2b023, -- sd 5 11 32
+  0x02a33023, -- sd 6 10 32
+  0x0282b503, -- ld 10 5 40
+  0x02833583, -- ld 11 6 40
+  0x02b2b423, -- sd 5 11 40
+  0x02a33423, -- sd 6 10 40
+  0x0302b503, -- ld 10 5 48
+  0x03033583, -- ld 11 6 48
+  0x02b2b823, -- sd 5 11 48
+  0x02a33823, -- sd 6 10 48
+  0x0382b503, -- ld 10 5 56
+  0x03833583, -- ld 11 6 56
+  0x02b2bc23, -- sd 5 11 56
+  0x02a33c23, -- sd 6 10 56
+  0x0402b503, -- ld 10 5 64
+  0x04033583, -- ld 11 6 64
+  0x04b2b023, -- sd 5 11 64
+  0x04a33023, -- sd 6 10 64
+  0x009282b3, -- add 5 5 9
+  0x00930333, -- add 6 6 9
+  0xf68294e3, -- bne 5 8 swp_c
+  -- swp_done:
+  0x000a0a93, -- addi 21 20 0
+  0x9e8fe06f, -- jal 0 ('abs', 417)
+  -- ext (unmasked extraction loop for all but the last limb):
+  0xff858793, -- addi 15 11 -8
+  0x02f48663, -- beq 9 15 ext_last
+  -- ext_loop:
+  0x00033403, -- ld 8 6 0
+  0x00833683, -- ld 13 6 8
+  0x02069693, -- slli 13 13 32
+  0x00d40433, -- add 8 8 13
+  0x00445433, -- srl 8 8 4
+  0x00347433, -- and 8 8 3
+  0x0084b023, -- sd 9 8 0
+  0x00830313, -- addi 6 6 8
+  0x00848493, -- addi 9 9 8
+  0xfcf49ee3, -- bne 9 15 ext_loop
+  -- ext_last:
+  0xa9cff06f, -- jal 0 ('abs', 1499)
+  -- cache (store the prepared divisor data of a full exact division in slot 281):
+  0x0021a6b7, -- lui 13 538
+  0xfe46bc23, -- sd 13 4 -8
+  0xfec6b823, -- sd 13 12 -16
+  0xfe76b423, -- sd 13 7 -24
+  0xfeb6b023, -- sd 13 11 -32
+  0xfdcff06f, -- jal 0 ('abs', 1841)
+  -- pre:
+  0x0085b683, -- ld 13 11 8
+  0xa6068863, -- beq 13 0 ('abs', 1496)
+  0x0005b283, -- ld 5 11 0
+  0x00553023, -- sd 10 5 0
+  0xfff00193, -- addi 3 0 -1
+  0x0201d193, -- srli 3 3 32
+  0x00863703, -- ld 14 12 8
+  0x40e687b3, -- sub 15 13 14
+  0x00178793, -- addi 15 15 1
+  0x0021a437, -- lui 8 538
+  0xff843203, -- ld 4 8 -8
+  0xff043303, -- ld 6 8 -16
+  0x40c30333, -- sub 6 6 12
+  0x00b30333, -- add 6 6 11
+  0x00369693, -- slli 13 13 3
+  0x00b686b3, -- add 13 13 11
+  0x01068393, -- addi 7 13 16
+  0x00379793, -- slli 15 15 3
+  0x002184b7, -- lui 9 536
+  0x01048493, -- addi 9 9 16
+  0x00f485b3, -- add 11 9 15
+  0xf61ff2ef, -- jal 5 ('abs', 2344)
+  0x00058713, -- addi 14 11 0
+  0x0021a437, -- lui 8 538
+  0xfe843383, -- ld 7 8 -24
+  0xfe043583, -- ld 11 8 -32
+  0xf70ff06f, -- jal 0 ('abs', 1841)
+  -- shadow_in:
+  0x001002b7, -- lui 5 256
+  0x00f91193, -- slli 3 18 15
+  0x005181b3, -- add 3 3 5
+  0x00c91213, -- slli 4 18 12
+  0x000013b7, -- lui 7 1
+  -- in_row:
+  0x00428333, -- add 6 5 4
+  0x00028513, -- addi 10 5 0
+  -- in_cell:
+  0x00853403, -- ld 8 10 8
+  0x01053483, -- ld 9 10 16
+  0x40800433, -- sub 8 0 8
+  0x0084f4b3, -- and 9 9 8
+  0x00053403, -- ld 8 10 0
+  0x40800433, -- sub 8 0 8
+  0x0084c4b3, -- xor 9 9 8
+  0x408484b3, -- sub 9 9 8
+  0x00953023, -- sd 10 9 0
+  0x00750533, -- add 10 10 7
+  0xfc651ce3, -- bne 10 6 in_cell
+  0x00008437, -- lui 8 8
+  0x008282b3, -- add 5 5 8
+  0xfc3292e3, -- bne 5 3 in_row
+  0xd68b8b93, -- addi 23 23 -664
+  0xd01fd06f, -- jal 0 ('abs', 172)
+  -- shadow_out:
+  0x001002b7, -- lui 5 256
+  0x00c91193, -- slli 3 18 12
+  0x005181b3, -- add 3 3 5
+  0x000013b7, -- lui 7 1
+  0xfff00093, -- addi 1 0 -1
+  0x0200d093, -- srli 1 1 32
+  -- out_cell:
+  0x0002b603, -- ld 12 5 0
+  0x000625b3, -- slt 11 12 0
+  0x40b006b3, -- sub 13 0 11
+  0x00d64633, -- xor 12 12 13
+  0x40d60633, -- sub 12 12 13
+  0x02065693, -- srli 13 12 32
+  0x00d03733, -- sltu 14 0 13
+  0x00c03433, -- sltu 8 0 12
+  0x00870733, -- add 14 14 8
+  0x00167433, -- and 8 12 1
+  0x00b2b023, -- sd 5 11 0
+  0x00e2b423, -- sd 5 14 8
+  0x0082b823, -- sd 5 8 16
+  0x00d2bc23, -- sd 5 13 24
+  0x007282b3, -- add 5 5 7
+  0xfc3292e3, -- bne 5 3 out_cell
+  0x998fe06f -- jal 0 ('abs', 489)
 ]
 
 def image : Image := ⟨code, []⟩

@@ -82,6 +82,23 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
             NativeSwap.values_coefficient reduced ⟨k.val-1,by omega⟩ ⟨c,cn⟩]
         exact rowBounds.2 ⟨k.val-1,by omega⟩ (by change k.val-1 ≤ k.val; omega) ⟨c,cn⟩
           (by change c < k.val-1; omega) (by change c+1 < k.val; omega)
+    have numeratorNonzero : MainSwap.numerator (NativeSwap.valuesOf reduced) k.val ≠ 0 := by
+      rw [NativeSwap.numerator_values]
+      have p1 := stored_gram_positive position.state goodNow.1 goodNow.2 ⟨k.val+1, Nat.succ_lt_succ k.isLt⟩
+      have p2 := stored_gram_positive position.state goodNow.1 goodNow.2
+        ⟨k.val-1, Nat.lt_succ_of_lt (previousRow k).isLt⟩
+      have e1 : nextDeterminant reduced k = position.state.d.get ⟨k.val+1, Nat.succ_lt_succ k.isLt⟩ := by
+        simp only [nextDeterminant, reduced, LLLState.sizeReduce_d]
+      have e2 : previousDeterminant reduced k =
+          position.state.d.get ⟨k.val-1, Nat.lt_succ_of_lt (previousRow k).isLt⟩ := by
+        simp only [previousDeterminant, reduced, LLLState.sizeReduce_d]
+      unfold MainLovasz.numerator
+      rw [e1, e2]
+      have sq := mul_self_nonneg (pivotCoefficient reduced k)
+      have pos : (0:Int) < (position.state.d.get ⟨k.val+1, Nat.succ_lt_succ k.isLt⟩ : Int) *
+          (position.state.d.get ⟨k.val-1, Nat.lt_succ_of_lt (previousRow k).isLt⟩ : Int) := by
+        exact mul_pos (by exact_mod_cast p1) (by exact_mod_cast p2)
+      omega
     obtain ⟨finish,swapSteps,swapCycles,swapRun,swapCost,swapPc,swapIndex,swapRegs,swapOutput⟩ :=
       MainSwap.run_swap tested n k.val (NativeSwap.valuesOf reduced) denBits denRoom kpos k.isLt nle pc
         testResult.control testResult.dimension (NativeSwap.input_of_native tested reduced testResult.native)
@@ -89,7 +106,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
           rw [NativeSwap.numerator_values]
           exact testResult.numerator)
         (constants_one testResult.constants) determinantBound quotientBounds.1 denCap pivotPositive coefficientBound pivotCoefficientBound
-        quotientBounds.2.1 quotientBounds.2.2 divisible.1 divisible.2 basisSmall prefixSmall
+        quotientBounds.2.1 quotientBounds.2.2 divisible.1 numeratorNonzero divisible.2 basisSmall prefixSmall
     have next := nativeNext_swap position running fails
     have successor := nativeOuter_succ basis hn processed _ next
     have good := nativeOuter_good basis hn independent processed

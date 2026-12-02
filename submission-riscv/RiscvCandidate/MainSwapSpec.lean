@@ -12,7 +12,7 @@ structure Values where
 
 structure InputStored (state : State) (n : Nat) (values : Values) : Prop where
   basis : ∀ r,r<n → ∀ c,c<n →
-    StoresInt state (workSlot (8*r+c)) (values.basis r c)
+    state.getMem (workSlot (8*r+c)) = BitVec.ofInt 64 (values.basis r c)
   coefficient : ∀ r,r<n → ∀ c,c≤r →
     StoresInt state (workSlot (64+8*r+c)) (values.coefficient r c)
   determinant : ∀ j,j≤n →
@@ -41,8 +41,8 @@ changed valid cell explicitly and frames all other valid workspace cells. -/
 structure OutputStored (start finish : State) (n k : Nat) (values : Values) : Prop where
   pivot : StoresInt finish (workSlot (192+k)) (numerator values k/values.determinant k)
   basis : ∀ c,c<n →
-    StoresInt finish (workSlot (8*k+c)) (values.basis (k-1) c) ∧
-    StoresInt finish (workSlot (8*(k-1)+c)) (values.basis k c)
+    finish.getMem (workSlot (8*k+c)) = BitVec.ofInt 64 (values.basis (k-1) c) ∧
+    finish.getMem (workSlot (8*(k-1)+c)) = BitVec.ofInt 64 (values.basis k c)
   prefixRows : ∀ c,c<k-1 →
     StoresInt finish (workSlot (64+8*k+c)) (values.coefficient (k-1) c) ∧
     StoresInt finish (workSlot (64+8*(k-1)+c)) (values.coefficient k c)
@@ -59,8 +59,7 @@ theorem OutputStored.frame {start middle finish : State} {n k : Nat} {values : V
   constructor
   · exact output.pivot.frame (fun _ _ => memory _)
   · intro c hc
-    exact ⟨(output.basis c hc).1.frame (fun _ _ => memory _),
-      (output.basis c hc).2.frame (fun _ _ => memory _)⟩
+    exact ⟨(memory _).trans (output.basis c hc).1, (memory _).trans (output.basis c hc).2⟩
   · intro c hc
     exact ⟨(output.prefixRows c hc).1.frame (fun _ _ => memory _),
       (output.prefixRows c hc).2.frame (fun _ _ => memory _)⟩

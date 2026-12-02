@@ -46,7 +46,7 @@ theorem nativeStored_of_rows {n : Nat} (start finish : State) (s : LLLState n n)
     · rw [if_neg same]
       have stored := before.basis row col
       rw [basisSlot_work] at stored ⊢
-      apply result.memory.frame (by have := row.isLt; have := col.isLt; omega) _ stored
+      refine (shadow_of_frame (result.memory _ (by have := row.isLt; have := col.isLt; omega) ?_)).trans stored
       exact columnOutside_basis k.val j.val row.val col.val
         (by have := row.isLt; omega) (by have := col.isLt; omega)
         (by intro equality; exact same (Fin.ext equality))
@@ -97,7 +97,7 @@ theorem NativeStored.workFrame {n : Nat} {start finish : State} {s : LLLState n 
   · intro i j
     have stored := before.basis i j
     rw [basisSlot_work] at stored ⊢
-    exact stored.frame (frame _ (by have := i.isLt; have := j.isLt; omega))
+    exact (shadow_of_frame (frame _ (by have := i.isLt; have := j.isLt; omega))).trans stored
   · intro i j h
     have stored := before.coefficients i j h
     rw [coefficientSlot_work] at stored ⊢

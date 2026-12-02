@@ -8,10 +8,10 @@ open MainOutput (reg_set reg_pc pc_set mem_pc reg_zero)
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
-def outerTest (state : State) : State := execInstrBr state (.BGEU .x19 .x18 1268)
+def outerTest (state : State) : State := execInstrBr state (.BGEU .x19 .x18 24)
 theorem run_outerTest (state : State) (pc : state.pc = BitVec.ofNat 64 (4096+4*172)) :
     Runs Program.image state (outerTest state) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 172 (.base (.BGEU .x19 .x18 1268))
+  Runs.ordinary (fetch_of_code Program.image state 172 (.base (.BGEU .x19 .x18 24))
     (by decide) pc (by rfl)) (by rfl)
 
 theorem outerTest_fields (state : State) (n k : Nat)
@@ -19,7 +19,7 @@ theorem outerTest_fields (state : State) (n k : Nat)
     (rn : state.getReg .x18 = BitVec.ofNat 64 n)
     (rk : state.getReg .x19 = BitVec.ofNat 64 k)
     (hn : n ≤ 8) (hk : k ≤ 8) :
-    (outerTest state).pc = BitVec.ofNat 64 (4096+4*(if k<n then 173 else 489)) ∧
+    (outerTest state).pc = BitVec.ofNat 64 (4096+4*(if k<n then 173 else 178)) ∧
       WorkEffect state (outerTest state) [] := by
   have compare : (BitVec.ofNat 64 k).ult (BitVec.ofNat 64 n) = decide (k<n) := by
     simp only [BitVec.ult,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : k<2^64),
@@ -123,7 +123,7 @@ theorem run_outerDone (state : State) (n : Nat)
     (rn : state.getReg .x18 = BitVec.ofNat 64 n)
     (rk : state.getReg .x19 = BitVec.ofNat 64 n) (nle : n≤8) :
     Runs Program.image state (outerTest state) 1 1 ∧
-      (outerTest state).pc = BitVec.ofNat 64 (4096+4*489) ∧ WorkEffect state (outerTest state) [] := by
+      (outerTest state).pc = BitVec.ofNat 64 (4096+4*178) ∧ WorkEffect state (outerTest state) [] := by
   have fields := outerTest_fields state n n pc rn rk nle nle
   exact ⟨run_outerTest state pc,by simpa using fields.1,fields.2⟩
 
