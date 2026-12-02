@@ -7,12 +7,12 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
 theorem run_current (state : State) (n k i : Nat) (d a B b den : Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
-    (hk : k<8) (hi : i<8) (pc : state.pc=BitVec.ofNat 64 (4096+4*451))
+    (hk : k<8) (hi : i<8) (pc : state.pc=BitVec.ofNat 64 (4096+4*446))
     (control : MainSwapRows.Control state n k i)
     (dStored : StoresInt state (workSlot (192+(k+1))) d)
-    (aStored : StoresInt state (workSlot 276) a)
+    (aStored : StoresInt state (workSlot (64+8*i+(k-1))) a)
     (BStored : StoresInt state (workSlot 274) B)
-    (bStored : StoresInt state (workSlot 275) b)
+    (bStored : StoresInt state (workSlot (64+8*i+k)) b)
     (denStored : StoresInt state (workSlot 273) den)
     (oneStored : StoresInt state (workSlot 282) 1)
     (dBound : d.natAbs ≤ 2 ^ (gramDetBits (k + 1))) (aBound : a.natAbs ≤ 2 ^ (swapCoefficientBits k denBits (k- 1)))
@@ -20,9 +20,9 @@ theorem run_current (state : State) (n k i : Nat) (d a B b den : Int) (denBits :
     (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
     (quotientBound : ((d*a-B*b)/den).natAbs ≤ 2^swapCoefficientBits k denBits k) (divisible : den ∣ d*a-B*b) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapLaterCurrentBudget k denBits ∧
-      finish.pc=BitVec.ofNat 64 (4096+4*469) ∧ MainSwapRows.Control finish n k i ∧
-      StoresInt finish (workSlot 259) ((d*a-B*b)/den) ∧
-      WorkEffect state finish [256,257,258,259,280,281] := by
+      finish.pc=BitVec.ofNat 64 (4096+4*476) ∧ MainSwapRows.Control finish n k i ∧
+      StoresInt finish (workSlot (64+8*i+k)) ((d*a-B*b)/den) ∧
+      WorkEffect state finish [256,257,258,64+8*i+k,280,281] := by
   have product1 := mul_abs_pow_bound d a (gramDetBits (k + 1)) (swapCoefficientBits k denBits (k- 1)) dBound aBound
   have product2 := mul_abs_pow_bound B b (denBits-1) (swapCoefficientBits k denBits k) BBound bBound
   have numerator := (later_numerator_bound d a B b (gramDetBits (k + 1)) (swapCoefficientBits k denBits (k- 1)) (denBits-1) (swapCoefficientBits k denBits k) dBound aBound BBound bBound).2
@@ -41,8 +41,8 @@ theorem run_current (state : State) (n k i : Nat) (d a B b den : Int) (denBits :
       control dStored aStored dBound aBound (by interval_cases k <;> simp [swapPreviousNumeratorBits,swapCurrentNumeratorBits,swapNumeratorBits,swapCoefficientBits,swapDetBits,gramDetBits] at denBitsCap ⊢ <;> omega)
   have B1 : StoresInt s1 (workSlot 274) B :=
     result1.effect.frame _ (by decide) (by simp [destination]) BStored
-  have b1 : StoresInt s1 (workSlot 275) b :=
-    result1.effect.frame _ (by decide) (by simp [destination]) bStored
+  have b1 : StoresInt s1 (workSlot (64+8*i+k)) b :=
+    result1.effect.frame _ (by omega) (by simp [destination]; omega) bStored
   obtain ⟨s2,t2,c2,run2,budget2,result2⟩ :=
     run_mulCall .mulCoefficientCurrent s1 n k i B b (denBits-1) (swapCoefficientBits k denBits k) (by simp [IsMul]) hk hi
       result1.pc (control.after result1.effect.main) B1 b1 BBound bBound (by interval_cases k <;> simp [swapPreviousNumeratorBits,swapCurrentNumeratorBits,swapNumeratorBits,swapCoefficientBits,swapDetBits,gramDetBits] at denBitsCap ⊢ <;> omega)
