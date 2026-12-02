@@ -1,4 +1,5 @@
 import RiscvCandidate.ExactDivTheory
+import RiscvCandidate.ExactColCode
 
 /-!
 The complete exact division call: correctness of the stored quotient, the
@@ -11,7 +12,7 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 4000000
 
 /-- Cycle bound of one exact division with divisor length `D` and quotient window `Q`. -/
-def exactDivCycles (D Q : Nat) : Nat := 116 + 4 * D + 38 * Q + outerCycles Q
+def exactDivCycles (D Q : Nat) : Nat := 125 + 21 * D + 21 * Q + colCycles D 0 Q
 
 /-- Registers kept by every segment of the routine. -/
 def Keep (a b : State) : Prop :=
@@ -259,47 +260,83 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
   have pc7' : s7.pc = BitVec.ofNat 64 (4096 + 4 * 1431) := by rw [pc7, x5_6]; decide
   have regs67 : ∀ reg, reg ≠ .x6 → reg ≠ .x8 → reg ≠ .x9 → reg ≠ .x13 → reg ≠ .x15 →
       s7.getReg reg = s6.getReg reg := regs7
-  -- step 7: between the extractions
-  have f8 := betweenEnd_fields s7 Q pc7' (by rw [regs67 .x11 (by decide) (by decide) (by decide) (by decide)
-    (by decide), x11_6])
-  have run8 := run_between s7 pc7'
-  let s8 := betweenEnd s7
-  obtain ⟨pc8, x5_8, x6_8, x7_8, x9_8, x11_8, mem8, regs8⟩ := f8
-  -- step 8: extract the divisor window into slot 281
+  -- step 7: jump to `hb`
+  have runJ1 := run_jal0 s7 1431 1604 pc7' (by decide) rfl
+  let s7b := execInstrBr s7 (.JAL .x0 1604)
+  have pc7b : s7b.pc = BitVec.ofNat 64 (4096 + 4 * 1832) := by rw [jal0_pc, pc7']; decide
+  set E := D - a with hEdef
+  have f8 := hbEnd_fields s7b den a D (by omega) hDcap pc7b
+    (by rw [jal0_regs, regs67 .x12 (by decide) (by decide) (by decide) (by decide) (by decide), x12_6])
+    (by rw [jal0_regs, regs67 .x14 (by decide) (by decide) (by decide) (by decide) (by decide), x14_6])
+  have run8 := run_hb s7b pc7b
+  let s8 := hbEnd s7b
+  obtain ⟨pc8, x5_8, x6_8, x7_8, x9_8, x11_8, x14_8, mem8', regs8'⟩ := f8
+  have mem8 : ∀ address, s8.getMem address = s7.getMem address := by
+    intro address; rw [mem8', jal0_mem]
+  have regs8 : ∀ reg, reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x7 → reg ≠ .x9 → reg ≠ .x11 → reg ≠ .x13 →
+      reg ≠ .x14 → s8.getReg reg = s7.getReg reg := by
+    intro reg h5 h6 h7 h9 h11 h13 h14; rw [regs8' reg h5 h6 h7 h9 h11 h13 h14, jal0_regs]
+  -- step 8: extract the `E` effective divisor limbs into slot 281
   obtain ⟨s9, run9, pc9, written9, frame9, regs9⟩ :=
-    run_extract den 281 D a t Q (fun k => dd.getD k 0) (by omega) (by decide) (by omega) (by omega)
+    run_extract den 281 D a t E (fun k => dd.getD k 0) (by omega) (by decide) (by omega) (by omega)
       (by omega) (by omega) ht
       (fun k hk => by rw [← limbValue_digit dd dvalid k]; exact Nat.mod_lt _ B_pos)
-      Q 0 s8 (by omega) hQpos pc8
+      E 0 s8 (by omega) (by omega) pc8
       (by
         intro k hk
         rw [mem8, frame7 _ (fun i _ _ => ws_ne den 280 _ _ (by omega) (by decide) (by omega) (by omega) (by omega)),
           mem6, mem45, dmem3 k hk])
-      (by rw [regs8 .x3 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+      (by rw [regs8 .x3 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
         regs67 .x3 (by decide) (by decide) (by decide) (by decide) (by decide), x3_6])
-      (by rw [regs8 .x4 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+      (by rw [regs8 .x4 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
         regs67 .x4 (by decide) (by decide) (by decide) (by decide) (by decide), x4_6])
-      (by rw [x6_8, regs67 .x12 (by decide) (by decide) (by decide) (by decide) (by decide), x12_6, Nat.add_zero])
-      (by rw [x7_8, regs67 .x14 (by decide) (by decide) (by decide) (by decide) (by decide), x14_6])
+      (by rw [x6_8, jal0_regs, regs67 .x12 (by decide) (by decide) (by decide) (by decide) (by decide), x12_6,
+        Nat.add_zero])
+      (by rw [x7_8, jal0_regs, regs67 .x14 (by decide) (by decide) (by decide) (by decide) (by decide), x14_6])
       (by rw [x9_8]) x11_8
-  have pc9' : s9.pc = BitVec.ofNat 64 (4096 + 4 * 1438) := by rw [pc9, x5_8]; decide
+  have pc9' : s9.pc = BitVec.ofNat 64 (4096 + 4 * 1840) := by rw [pc9, x5_8]; decide
+  have runJ2 := run_jal0 s9 1840 (BitVec.ofInt 21 (-1608)) pc9' (by decide) rfl
+  let s9b := execInstrBr s9 (.JAL .x0 (BitVec.ofInt 21 (-1608)))
+  have pc9b : s9b.pc = BitVec.ofNat 64 (4096 + 4 * 1438) := by rw [jal0_pc, pc9']; decide
   -- step 9: the inverse
-  have f10 := inverseEnd_fields s9 pc9'
-  have run10 := run_inverse s9 pc9'
-  let s10 := inverseEnd s9
+  have f10 := inverseEnd_fields s9b pc9b
+  have run10 := run_inverse s9b pc9b
+  let s10 := inverseEnd s9b
   obtain ⟨pc10, x7_10, mem10, regs10⟩ := f10
-  -- step 10: Hensel setup
-  have f11 := setupEnd_fields s10 Q pc10 (by
-    rw [regs10 .x11 (by decide) (by decide) (by decide) (by decide),
-      regs9 .x11 (by decide) (by decide) (by decide) (by decide) (by decide), x11_8])
-  have run11 := run_setup s10 pc10
-  let s11 := setupEnd s10
-  obtain ⟨pc11, x11_11, x12_11, x14_11, mem11, regs11⟩ := f11
+  have runJ3 := run_jal0 s10 1457 1536 pc10 (by decide) rfl
+  let s10b := execInstrBr s10 (.JAL .x0 1536)
+  have pc10b : s10b.pc = BitVec.ofNat 64 (4096 + 4 * 1841) := by rw [jal0_pc, pc10]; decide
+  have regs9b : ∀ reg, reg ≠ .x6 → reg ≠ .x7 → reg ≠ .x8 → reg ≠ .x9 → reg ≠ .x13 → reg ≠ .x15 →
+      s10b.getReg reg = s8.getReg reg := by
+    intro reg h6 h7 h8 h9 h13 h15
+    rw [jal0_regs, regs10 reg h6 h7 h8 h9, jal0_regs, regs9 reg h6 h8 h9 h13 h15]
+  have mem9b : ∀ address, s10b.getMem address = s9.getMem address := by
+    intro address; rw [jal0_mem, mem10, jal0_mem]
+  have x10_8 : s8.getReg .x10 = workSlot dest := by
+    rw [regs8 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+      regs67 .x10 (by decide) (by decide) (by decide) (by decide) (by decide),
+      regs6 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide), regs45 .x10 (by decide) (by decide) (by decide) (by decide),
+      regs3 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r10]
+  -- step 10: column setup
+  have f11 := hsEnd_fields s10b dest Q E (by omega) pc10b
+    (by rw [regs9b .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), x10_8])
+    (by rw [regs9b .x11 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), x11_8]; rfl)
+    (by rw [regs9b .x14 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), x14_8,
+      jal0_regs, regs67 .x11 (by decide) (by decide) (by decide) (by decide) (by decide), x11_6])
+  have run11 := run_hs s10b pc10b
+  let s11 := hsEnd s10b
+  obtain ⟨pc11, x4_11, x9_11, x11_11, x12_11, x14_11, mem11, regs11⟩ := f11
   -- arithmetic of the two windows
   set Df := shiftedDigit (fun k => dd.getD k 0) D a t with hDfdef
   set Rf := shiftedDigit (fun k => nd.getD k 0) N a t with hRfdef
   have hDf : ∀ j, Df j < B := fun j => Nat.mod_lt _ (by decide)
   have hRf : ∀ j, Rf j < B := fun j => Nat.mod_lt _ (by decide)
+  have hDE : ∀ i, E ≤ i → Df i = 0 := by
+    intro i hi
+    simp only [hDfdef, shiftedDigit, fz]
+    rw [if_neg (by omega), if_neg (by omega)]
+    simp
   obtain ⟨sdvd, sodd⟩ := divisor_odd_part dd dvalid a hlow w hwdef.symm hw0
   set d' := Dv / 2 ^ (32 * a + t) with hd'
   set q := V / Dv with hqdef
@@ -308,63 +345,59 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
   have Df0odd : Df 0 % 2 = 1 := by
     rw [Df0, Nat.mod_mod_of_dvd _ (by decide : 2 ∣ B)]; exact sodd
   have Df0lt : Df 0 < 2 ^ 32 := hDf 0
+  have hE1 : 1 ≤ E := by omega
+  have memD9 : ∀ x < E, s11.getMem (dAddr x) = BitVec.ofNat 64 (Df x) := by
+    intro x hx
+    rw [mem11, if_neg (ws_ne 281 280 (16 + 8 * x) 0 (by decide) (by decide) (by omega) (by decide) (by decide) |>
+      fun h => by rwa [wordAddress_zero] at h), mem9b]
+    exact written9 x (Nat.zero_le _) hx
   set inv := s11.getReg .x7 with hinvdef
   have invEq : inv = newton (BitVec.ofNat 64 (Df 0)) := by
-    rw [hinvdef, regs11 .x7 (by decide) (by decide) (by decide) (by decide), x7_10,
+    rw [hinvdef, regs11 .x7 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+      jal0_regs, x7_10, jal0_mem,
       show wordAddress (workSlot 281) 16 = wordAddress (workSlot 281) (16 + 8 * 0) from rfl,
-      written9 0 (le_refl _) hQpos]
+      written9 0 (le_refl _) (by omega)]
   have hinv : Df 0 * inv.toNat % B = 1 := by
     rw [invEq]; exact newton_inverse (Df 0) Df0lt Df0odd
   have hVq : V / 2 ^ (32 * a + t) = q * d' :=
     shift_quotient V Dv (32 * a + t) dvd sdvd (lt_of_lt_of_le (pow_pos B_pos _) hDge)
-  obtain ⟨outDigits, outValue⟩ := hensel_quotient Df Rf hDf hRf inv.toNat Q d' q sodd hinv
-    (shifted_arrVal dd dvalid a t Q ht)
+  obtain ⟨outDigits, outValue⟩ := column_quotient Df Rf hDf hRf E inv.toNat Q d' q hE1 hDE sodd hinv
+    (fun k => shifted_arrVal dd dvalid a t k ht)
     (by rw [hRfdef, shifted_arrVal nd nvalid a t Q ht, hVq]) hqQ
-  set out := outer Df inv.toNat Q 0 Q Rf (fun _ => 0) with houtdef
-  -- step 11: the Hensel loops
+  set out := colRun Df E inv.toNat Rf Q with houtdef
+  -- step 11: the column loop
   have x3_11 : s11.getReg .x3 = mask32 := by
-    rw [regs11 .x3 (by decide) (by decide) (by decide) (by decide), regs10 .x3 (by decide) (by decide)
-      (by decide) (by decide), regs9 .x3 (by decide) (by decide) (by decide) (by decide) (by decide),
-      regs8 .x3 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+    rw [regs11 .x3 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+      regs9b .x3 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+      regs8 .x3 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
       regs67 .x3 (by decide) (by decide) (by decide) (by decide) (by decide), x3_6]
   have x10_11 : s11.getReg .x10 = workSlot dest := by
-    rw [regs11 .x10 (by decide) (by decide) (by decide) (by decide), regs10 .x10 (by decide) (by decide)
-      (by decide) (by decide), regs9 .x10 (by decide) (by decide) (by decide) (by decide) (by decide),
-      regs8 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
-      regs67 .x10 (by decide) (by decide) (by decide) (by decide) (by decide),
-      regs6 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide), regs45 .x10 (by decide) (by decide) (by decide) (by decide),
-      regs3 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r10]
+    rw [regs11 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+      regs9b .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), x10_8]
   have memR11 : ∀ x < Q, s11.getMem (rAddr x) = BitVec.ofNat 64 (Rf x) := by
     intro x hx
-    rw [mem11, mem10, frame9 (rAddr x) (fun i _ hi => ws_ne 280 281 _ _ (by decide) (by decide) (by omega)
+    rw [mem11, if_neg (wordAddress_ne 280 (16 + 8 * x) 0 (by decide) (by omega) (by decide) (by omega) |>
+      fun h => by rwa [wordAddress_zero] at h), mem9b,
+      frame9 (rAddr x) (fun i _ hi => ws_ne 280 281 _ _ (by decide) (by decide) (by omega)
       (by omega) (by decide)), mem8]
     exact written7 x (Nat.zero_le _) hx
-  have memD11 : ∀ x < Q, s11.getMem (dAddr x) = BitVec.ofNat 64 (Df x) := by
-    intro x hx
-    rw [mem11, mem10]
-    exact written9 x (Nat.zero_le _) hx
-  have x14_11' : s11.getReg .x14 = wordAddress (workSlot dest) (16 + 8 * 0) := by
-    rw [x14_11, regs10 .x10 (by decide) (by decide) (by decide) (by decide),
-      regs9 .x10 (by decide) (by decide) (by decide) (by decide) (by decide),
-      regs8 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
-      regs67 .x10 (by decide) (by decide) (by decide) (by decide) (by decide),
-      regs6 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide), regs45 .x10 (by decide) (by decide) (by decide) (by decide),
-      regs3 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r10]
-    rfl
-  obtain ⟨s12, steps12, run12, pc12, x14_12, qdig12, frame12, regs12⟩ :=
-    run_outer Df inv Q dest hd hDf (by omega) Q 0 Rf (fun _ => 0) s11 (by omega) hQpos hRf pc11 x3_11 rfl
-      x11_11 x12_11 x14_11' memR11 memD11
+  obtain ⟨s12, steps12, cycles12, run12, cost12, pc12, x14_12, qd12, frame12, regs12⟩ :=
+    run_columns Df Rf E Q dest inv hd (by omega) hE1 (by omega) hDf hRf hDE hinv Q 0 s11 (by omega) hQpos
+      pc11 x3_11 rfl x10_11 (by rw [x11_11, mem9b]; exact written9 0 (le_refl _) (by omega))
+      x12_11 (by rw [x9_11]; congr 2) x14_11 x4_11
+      (by rw [mem11, if_pos rfl]) memR11 memD9 (by intro x hx; omega)
+  have qdig12 : ∀ x, 0 ≤ x → x < Q →
+      s12.getMem (wordAddress (workSlot dest) (16 + 8 * x)) = BitVec.ofNat 64 (out.1 x) :=
+    fun x _ hx => qd12 x hx
   -- digits of the quotient
-  have outDigit : ∀ x < Q, out.2 x = q / B ^ x % B := by
+  have outDigit : ∀ x < Q, out.1 x = q / B ^ x % B := by
     intro x hx
-    rw [← arrVal_digit out.2 outDigits Q x hx, outValue]
+    rw [← arrVal_digit out.1 outDigits Q x hx, outValue]
   obtain ⟨len, lenPos, lenQ, qlt, qge⟩ := digit_count q Q hqpos hqQ
-  have highZero : ∀ x, len ≤ x → x < Q → out.2 x = 0 := by
+  have highZero : ∀ x, len ≤ x → x < Q → out.1 x = 0 := by
     intro x h1 h2
     rw [outDigit x h2, Nat.div_eq_of_lt (lt_of_lt_of_le qlt (Nat.pow_le_pow_right B_pos h1))]; rfl
-  have topNonzero : out.2 (len - 1) ≠ 0 := by
+  have topNonzero : out.1 (len - 1) ≠ 0 := by
     rw [outDigit _ (by omega)]
     have lo : 1 ≤ q / B ^ (len - 1) := (Nat.one_le_div_iff (pow_pos B_pos _)).mpr qge
     have hi : q / B ^ (len - 1) < B := by
@@ -385,7 +418,7 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
   -- step 13: store the length and return
   have x10_12 : s12.getReg .x10 = workSlot dest := by
     rw [regs12 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide), x10_11]
+      (by decide), x10_11]
   have x10_13 : s13.getReg .x10 = workSlot dest := by
     rw [regs13 .x10 (by decide) (by decide), x10_12]
   have f14 := lengthEnd_fields s13 dest len (by omega) (by omega) pc13 x10_13 x14_13
@@ -410,19 +443,19 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
     exact regs7 reg h6 h8 h9 h13 h15)
   have k8 : Keep s7 s8 := keep_scratch (fun reg h => by
     obtain ⟨h3, h4, h5, h6, h7, h8, h9, h11, h12, h13, h14, h15⟩ := notScratch h
-    exact regs8 reg h5 h6 h7 h9 h11 h13)
+    exact regs8 reg h5 h6 h7 h9 h11 h13 h14)
   have k9 : Keep s8 s9 := keep_scratch (fun reg h => by
     obtain ⟨h3, h4, h5, h6, h7, h8, h9, h11, h12, h13, h14, h15⟩ := notScratch h
     exact regs9 reg h6 h8 h9 h13 h15)
-  have k10 : Keep s9 s10 := keep_scratch (fun reg h => by
+  have k10 : Keep s9 s10b := keep_scratch (fun reg h => by
     obtain ⟨h3, h4, h5, h6, h7, h8, h9, h11, h12, h13, h14, h15⟩ := notScratch h
-    exact regs10 reg h6 h7 h8 h9)
-  have k11 : Keep s10 s11 := keep_scratch (fun reg h => by
+    exact (jal0_regs _ _ _).trans ((regs10 reg h6 h7 h8 h9).trans (jal0_regs _ _ _)))
+  have k11 : Keep s10b s11 := keep_scratch (fun reg h => by
     obtain ⟨h3, h4, h5, h6, h7, h8, h9, h11, h12, h13, h14, h15⟩ := notScratch h
-    exact regs11 reg h11 h12 h13 h14)
+    exact regs11 reg h4 h6 h9 h11 h12 h13 h14)
   have k12 : Keep s11 s12 := keep_scratch (fun reg h => by
     obtain ⟨h3, h4, h5, h6, h7, h8, h9, h11, h12, h13, h14, h15⟩ := notScratch h
-    exact regs12 reg h4 h5 h6 h8 h9 h12 h13 h14 h15)
+    exact regs12 reg h4 h5 h6 h8 h9 h13 h14 h15)
   have k13 : Keep s12 s13 := keep_scratch (fun reg h => by
     obtain ⟨h3, h4, h5, h6, h7, h8, h9, h11, h12, h13, h14, h15⟩ := notScratch h
     exact regs13 reg h13 h14)
@@ -442,8 +475,13 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
     frame7 address (fun i _ _ => outside 280 (by simp) _ (by omega))
   have m9 : MemFrame s8 s9 [dest, 280, 281] := fun address outside =>
     frame9 address (fun i _ _ => outside 281 (by simp) _ (by omega))
+  have m11 : MemFrame s10b s11 [dest, 280, 281] := by
+    intro address outside
+    have h0 := outside 280 (by simp) 0 (by decide)
+    rw [wordAddress_zero] at h0
+    rw [mem11, if_neg h0]
   have m12 : MemFrame s11 s12 [dest, 280, 281] := fun address outside =>
-    frame12 address (fun x _ => outside 280 (by simp) _ (by omega)) (fun x _ _ => outside dest (by simp) _ (by omega))
+    frame12 address (fun x _ _ => outside dest (by simp) _ (by omega))
   have m14 : MemFrame s13 s14 [dest, 280, 281] := by
     intro address outside
     have h8 := outside dest (by simp) 8 (by decide)
@@ -452,7 +490,7 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
   have memFrame : MemFrame state s14 [dest, 280, 281] :=
     (MemFrame.of_eq mem2).trans <| m3.trans <| (MemFrame.of_eq mem4).trans <| (MemFrame.of_eq mem5).trans <|
       (MemFrame.of_eq mem6).trans <| m7.trans <| (MemFrame.of_eq mem8).trans <| m9.trans <|
-      (MemFrame.of_eq mem10).trans <| (MemFrame.of_eq mem11).trans <| m12.trans <|
+      (MemFrame.of_eq mem9b).trans <| m11.trans <| m12.trans <|
       (MemFrame.of_eq mem13).trans m14
   -- the stored quotient
   have destNe8 : ∀ off, off < 4096 → off ≠ 8 → wordAddress (workSlot dest) off ≠ workSlot dest + 8#64 := by
@@ -474,16 +512,16 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
     have ne8 := destNe8 0 (by decide) (by decide)
     rw [wordAddress_zero] at ne8
     rw [mem14, if_neg ne8, mem13,
-      frame12 (workSlot dest) (fun x _ => destNe0 280 _ (by decide) (by omega) (Or.inl (by omega)))
-        (fun x _ _ => destNe0 dest _ (by omega) (by omega) (Or.inr (by omega))),
-      mem11, mem10,
+      frame12 (workSlot dest) (fun x _ _ => destNe0 dest _ (by omega) (by omega) (Or.inr (by omega))),
+      mem11, if_neg (by have := destNe0 280 0 (by decide) (by decide) (Or.inl (by omega))
+                        rwa [wordAddress_zero] at this), mem9b,
       frame9 (workSlot dest) (fun i _ _ => destNe0 281 _ (by decide) (by omega) (Or.inl (by omega))), mem8,
       frame7 (workSlot dest) (fun i _ _ => destNe0 280 _ (by decide) (by omega) (Or.inl (by omega))), mem6, mem45]
     exact sign3
   have len14 : s14.getMem (workSlot dest + 8#64) = BitVec.ofNat 64 len := by rw [mem14, if_pos rfl]
-  have dlenEq : (digitList out.2 0 len).length = len := digitList_length _ _ _
-  have stored : Stores s14 (workSlot dest) negative (digitList out.2 0 len) := by
-    refine ⟨sign14, ?_, ?_, digitList_valid out.2 outDigits 0 len, ?_, ?_, ?_⟩
+  have dlenEq : (digitList out.1 0 len).length = len := digitList_length _ _ _
+  have stored : Stores s14 (workSlot dest) negative (digitList out.1 0 len) := by
+    refine ⟨sign14, ?_, ?_, digitList_valid out.1 outDigits 0 len, ?_, ?_, ?_⟩
     · rw [dlenEq]; exact len14
     · rw [dlenEq]; show len ≤ 256; omega
     · intro h; have := dlenEq; rw [h] at this; simp at this; omega
@@ -493,19 +531,21 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
       exact topNonzero
     · intro i
       have hi : i.val < len := lt_of_lt_of_eq i.isLt dlenEq
-      show s14.getMem (wordAddress (workSlot dest) (16 + 8 * i.val)) = BitVec.ofNat 64 (digitList out.2 0 len)[i.val]
+      show s14.getMem (wordAddress (workSlot dest) (16 + 8 * i.val)) = BitVec.ofNat 64 (digitList out.1 0 len)[i.val]
       rw [digitList_getElem, zero_add]
       rw [mem14, if_neg (destNe8 _ (by omega) (by omega)), mem13, qdig12 _ (Nat.zero_le _) (by omega)]
-  have value : limbValue (digitList out.2 0 len) = V / Dv := by
+  have value : limbValue (digitList out.1 0 len) = V / Dv := by
     rw [digitList_value, winVal_zero_start,
-      arrVal_congr out.2 (fun i => q / B ^ i % B) len (fun j hj => outDigit j (by omega)), arrVal_digits,
+      arrVal_congr out.1 (fun i => q / B ^ i % B) len (fun j hj => outDigit j (by omega)), arrVal_digits,
       Nat.mod_eq_of_lt qlt]
   have run := run1.thenDo <| run2.thenDo <| run3.thenDo <| run4.thenDo <| run5.thenDo <| run6.thenDo <|
-    run7.thenDo <| run8.thenDo <| run9.thenDo <| run10.thenDo <| run11.thenDo <| run12.thenDo <|
+    run7.thenDo <| runJ1.thenDo <| run8.thenDo <| run9.thenDo <| runJ2.thenDo <| run10.thenDo <|
+    runJ3.thenDo <| run11.thenDo <| run12.thenDo <|
     run13.thenDo run14
-  refine ⟨s14, _, _, run, ?_, digitList out.2 0 len, stored, value, ?_, keep, memFrame⟩
+  refine ⟨s14, _, _, run, ?_, digitList out.1 0 len, stored, value, ?_, keep, memFrame⟩
   · unfold exactDivCycles
     have : a < D := haD
+    have := colCycles_monoE (show E ≤ D by omega) Q 0
     omega
   · rw [pc14, ← regs14 .x1 (by decide), keep .x1 (Or.inr (Or.inl rfl))]
 

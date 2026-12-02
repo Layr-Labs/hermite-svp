@@ -1019,16 +1019,6 @@ theorem betweenEnd_fields (state : State) (Q : Nat) (pc : state.pc = BitVec.ofNa
   all_goals try bv_omega
   intro reg h5 h6 h7 h9 h11 h13; cases reg <;> simp_all [reg_zero]
 
-theorem run_between (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1431)) :
-    Runs Program.image state (betweenEnd state) 7 7 := by
-  apply run_path betweenInstructions [1431,1432,1433,1434,1435,1436,1437] state rfl
-  · intro i; fin_cases i <;> rfl
-  · intro i; fin_cases i <;>
-      simp [betweenInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
-  · intro i; fin_cases i <;> decide
-  · intro i; fin_cases i <;> rfl
-  · intro i; fin_cases i <;> rfl
-
 def inverseInstructions : List Instr :=
   [.LUI .x9 537, .LD .x6 .x9 16, .ADDI .x7 .x6 0,
    .MUL .x8 .x6 .x7, .SUB .x8 .x0 .x8, .ADDI .x8 .x8 2, .MUL .x7 .x7 .x8,
@@ -1089,16 +1079,6 @@ theorem setupEnd_fields (state : State) (Q : Nat) (pc : state.pc = BitVec.ofNat 
   all_goals try (first | rfl | trivial)
   all_goals try bv_omega
   intro reg h11 h12 h13 h14; cases reg <;> simp_all [reg_zero]
-
-theorem run_setup (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1457)) :
-    Runs Program.image state (setupEnd state) 5 5 := by
-  apply run_path setupInstructions [1457,1458,1459,1460,1461] state rfl
-  · intro i; fin_cases i <;> rfl
-  · intro i; fin_cases i <;>
-      simp [setupInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
-  · intro i; fin_cases i <;> decide
-  · intro i; fin_cases i <;> rfl
-  · intro i; fin_cases i <;> rfl
 
 /-! ### The inner Hensel loop -/
 
