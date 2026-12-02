@@ -4,7 +4,7 @@ import RiscvCandidate.ProgramSetWordStored
 /-!
 The right side of the Lovász test multiplies `d_k²` by the index-dependent
 numerator `p_k`. Instruction 329 jumps to a short block at the end of the image.
-It extracts byte `k` of the packed constant `0x2C4848484C525900`, stores it as an
+It extracts byte `k` of the packed constant `0x2E3F434A4F545900`, stores it as an
 integer in work slot 257 through `set_word`, prepares the multiplication
 arguments, and returns to the original multiplication call at instruction 332.
 -/
@@ -30,8 +30,8 @@ theorem WorkEffect.mono {a b : State} {small large : List Nat} (effect : WorkEff
   ⟨effect.main, fun index bound outside => effect.memory index bound (fun h => outside (inside _ h))⟩
 
 def numeratorInstructions : List Instr :=
-  [.JAL .x0 3948, .SLLI .x5 .x19 3, .LUI .x11 181381, .ADDI .x11 .x11 (BitVec.ofInt 12 (-1976)),
-   .SLLI .x11 .x11 32, .LUI .x6 312614, .ADDI .x6 .x6 (BitVec.ofInt 12 (-1792)),
+  [.JAL .x0 3948, .SLLI .x5 .x19 3, .LUI .x11 189428, .ADDI .x11 .x11 (BitVec.ofInt 12 842),
+   .SLLI .x11 .x11 32, .LUI .x6 324934, .ADDI .x6 .x6 (BitVec.ofInt 12 (-1792)),
    .ADD .x11 .x11 .x6, .SRL .x11 .x11 .x5, .ANDI .x11 .x11 255, .LUI .x10 513,
    .JAL .x1 (BitVec.ofInt 21 (-3168))]
 def numeratorSetup (state : State) : State := numeratorInstructions.foldl execInstrBr state
@@ -49,8 +49,8 @@ theorem run_numeratorSetup (state : State) (pc : state.pc = BitVec.ofNat 64 (409
   · intro i; fin_cases i <;> rfl
 
 private theorem packed_byte (k : Nat) (positive : 0 < k) (bound : k < 8) :
-    (((BitVec.ofNat 64 0x2C485000 + signExtend12 (BitVec.ofInt 12 (-1976))) <<< 32 +
-        (BitVec.ofNat 64 0x4C526000 + signExtend12 (BitVec.ofInt 12 (-1792)))) >>>
+    (((BitVec.ofNat 64 0x2E3F4000 + signExtend12 (BitVec.ofInt 12 842)) <<< 32 +
+        (BitVec.ofNat 64 0x4F546000 + signExtend12 (BitVec.ofInt 12 (-1792)))) >>>
         ((BitVec.ofNat 64 k <<< 3).toNat % 64)) &&& signExtend12 255 =
       BitVec.ofNat 64 (lovaszNumerator k) := by
   interval_cases k <;> decide

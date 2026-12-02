@@ -39,8 +39,8 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     (btBound : ∀ col, col < n → (bt col).natAbs ≤ 2^52)
     (qbsBound : ∀ col, col < n → (q*bs col).natAbs ≤ 2^52)
     (csBound : ∀ col, col < j → (cs col).natAbs ≤ 2^(35*col+34))
-    (ctBound : ∀ col, col < j → (ct col).natAbs ≤ 2^(35*col+61))
-    (qcsBound : ∀ col, col < j → (q*cs col).natAbs ≤ 2^(35*col+61))
+    (ctBound : ∀ col, col < j → (ct col).natAbs ≤ 2^(35*col+62))
+    (qcsBound : ∀ col, col < j → (q*cs col).natAbs ≤ 2^(35*col+62))
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionRowBudget j ∧
       ReduceRowsResult state finish n k j q d pivot bs bt cs ct := by

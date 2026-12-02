@@ -16,12 +16,12 @@ open Hex Hex.Internal Hex.Internal.LLLState
 theorem nativeOuter_prefixReduced {n : Nat} (basis : Hex.Matrix Int n n)
     (hn : 0 < n) (independent : basis.independent) (fuel : Nat)
     (small : (nativeOuter basis hn fuel).index ≤ 7) :
-    prefixLLLReduced (nativeOuter basis hn fuel).state.b (nativeOuter basis hn fuel).index (3 / 4) := by
+    prefixLLLReduced (nativeOuter basis hn fuel).state.b (nativeOuter basis hn fuel).index (63 / 96) := by
   have h : IndexReduced (nativeOuter basis hn fuel).state.b (nativeOuter basis hn fuel).index := by
     have start : IndexReduced (LLLState.ofBasis basis).b 1 := indexReduced_one _
     exact nativeLoop_indexReduced (⟨LLLState.ofBasis basis, 1, by omega, hn⟩ : NativePosition n n)
       ⟨HexLLLTheory.LLLState.ofBasis_valid basis, independent⟩ start fuel
-  exact h.threeQuarters small
+  exact h.running small
 
 open MainExecution
 
@@ -76,7 +76,7 @@ def EarlierRowsScaled {n m : Nat} (s : LLLState n m) (k : Fin n) : Prop :=
     2 * ((s.ν.getRow i).get j).natAbs ≤ reductionDivisor s j
 
 private theorem earlierRowsScaled_of_prefix {n m : Nat} (s : LLLState n m) (k : Fin n)
-    (valid : s.Valid) (reduced : prefixLLLReduced s.b k.val (3/4)) :
+    (valid : s.Valid) (reduced : prefixLLLReduced s.b k.val (63/96)) :
     EarlierRowsScaled s k := by
   intro i hi j hj
   have coeff := HexLLLTheory.lllState_ν_eq_coeffs s valid i.val j.val i.isLt j.isLt hj
@@ -243,30 +243,43 @@ private theorem reductionDivisor_foldl {n m : Nat} (k : Fin n)
       (sizeReduceColumn_d_eq s ⟨pivot.val, Nat.lt_trans pivot.isLt k.isLt⟩ k pivot.isLt)
 
 private theorem prefix_gsoStep {n m : Nat} (b : Hex.Matrix Int n m) (k i : Nat)
-    (reduced : prefixLLLReduced b k (3/4))
+    (reduced : prefixLLLReduced b k (63/96))
     (inside : i+1 < k) (nextInside : i+1 < n) :
-    gsoNorm b ⟨i, by omega⟩ ≤ 2 * gsoNorm b ⟨i+1, nextInside⟩ := by
+    gsoNorm b ⟨i, by omega⟩ ≤ 32 / 13 * gsoNorm b ⟨i+1, nextInside⟩ := by
   let current : Fin n := ⟨i, by omega⟩
   let next : Fin n := ⟨i+1, nextInside⟩
   let μ := gsoCoeff b next current
   have lovasz := reduced.2 i inside nextInside
-  change (3 / 4 : Rat) * gsoNorm b current ≤
+  change (63 / 96 : Rat) * gsoNorm b current ≤
     gsoNorm b next + μ * μ * gsoNorm b current at lovasz
   have size := reduced.1 (i+1) i inside nextInside (by omega)
   change 4 * μ * μ ≤ (1 : Rat) at size
   have square : μ * μ ≤ (1 / 4 : Rat) := by nlinarith
   have nonnegative := gsoNorm_nonneg b current
   have estimate := mul_le_mul_of_nonneg_right square nonnegative
-  change gsoNorm b current ≤ 2 * gsoNorm b next
+  change gsoNorm b current ≤ 32 / 13 * gsoNorm b next
   linarith
+
+/-- `(32/13)^m ≤ 2^⌊(4m+2)/3⌋`, since `(32/13)^3 < 16`. -/
+private theorem ratio_power_bound (m : Nat) : (32 / 13 : Rat) ^ m ≤ 2 ^ ((4 * m + 2) / 3) := by
+  induction m using Nat.strong_induction_on with
+  | _ m ih =>
+    by_cases small : m < 3
+    · interval_cases m <;> norm_num
+    · obtain ⟨r, rfl⟩ : ∃ r, m = r + 3 := ⟨m - 3, by omega⟩
+      have earlier := ih r (by omega)
+      have exponent : (4 * (r + 3) + 2) / 3 = (4 * r + 2) / 3 + 4 := by omega
+      rw [exponent, pow_add, pow_add]
+      have cube : (32 / 13 : Rat) ^ 3 ≤ 2 ^ 4 := by norm_num
+      exact mul_le_mul earlier cube (by positivity) (by positivity)
 
 private theorem reducedPrefix_gso_lower {n m : Nat} (s : LLLState n m) (k : Fin n)
     (valid : s.Valid) (independent : s.b.independent)
-    (reduced : prefixLLLReduced s.b k.val (3/4))
+    (reduced : prefixLLLReduced s.b k.val (63/96))
     (j : Fin n) (inside : j.val < k.val) :
-    (1 : Rat) / (2 ^ (k.val - 1) : Nat) ≤ gsoNorm s.b j := by
+    (1 : Rat) / (2 ^ ((4 * (k.val - 1) + 2) / 3) : Nat) ≤ gsoNorm s.b j := by
   have weighted (i : Nat) (hi : i < k.val) :
-      (1 : Rat) ≤ (2 : Rat)^i * gsoNorm s.b ⟨i, Nat.lt_trans hi k.isLt⟩ := by
+      (1 : Rat) ≤ (32 / 13 : Rat)^i * gsoNorm s.b ⟨i, Nat.lt_trans hi k.isLt⟩ := by
     induction i with
     | zero =>
       rw [pow_zero, one_mul, gsoNorm_stored_ratio s valid independent]
@@ -283,19 +296,20 @@ private theorem reducedPrefix_gso_lower {n m : Nat} (s : LLLState n m) (k : Fin 
       have earlier := ih (by omega)
       have step := prefix_gsoStep s.b k.val i reduced hi nextInside
       calc
-        _ ≤ (2 : Rat)^i * gsoNorm s.b ⟨i, by omega⟩ := earlier
-        _ ≤ (2 : Rat)^i * (2 * gsoNorm s.b ⟨i+1, nextInside⟩) :=
+        _ ≤ (32 / 13 : Rat)^i * gsoNorm s.b ⟨i, by omega⟩ := earlier
+        _ ≤ (32 / 13 : Rat)^i * (32 / 13 * gsoNorm s.b ⟨i+1, nextInside⟩) :=
           mul_le_mul_of_nonneg_left step (by positivity)
         _ = _ := by rw [pow_succ]; ring
   have h := weighted j.val inside
-  have powBound : (2 : Rat)^j.val ≤ 2 ^ (k.val-1) :=
-    pow_le_pow_right₀ (by norm_num) (by omega)
+  have powBound : (32 / 13 : Rat)^j.val ≤ 2 ^ ((4 * (k.val - 1) + 2) / 3) :=
+    (pow_le_pow_right₀ (by norm_num) (by omega : j.val ≤ k.val - 1)).trans
+      (ratio_power_bound (k.val - 1))
   push_cast
-  apply (div_le_iff₀ (by positivity : (0 : Rat) < 2 ^ (k.val-1))).mpr
+  apply (div_le_iff₀ (by positivity : (0 : Rat) < 2 ^ ((4 * (k.val - 1) + 2) / 3))).mpr
   have cap := mul_le_mul_of_nonneg_right powBound (gsoNorm_nonneg s.b j)
   exact h.trans (by simpa only [mul_comm] using cap)
 
-def reductionInitialBits (k : Nat) : Nat := (37 + (k - 1) + 1) / 2
+def reductionInitialBits (k : Nat) : Nat := (37 + (4 * (k - 1) + 2) / 3 + 1) / 2
 def reductionPrefixBits (rank index : Nat) : Nat :=
   reductionInitialBits rank + reductionGrowthBits (rank - index)
 def reductionCoefficientBits (rank index : Nat) : Nat :=
@@ -304,11 +318,11 @@ def reductionCoefficientBits (rank index : Nat) : Nat :=
 private theorem initial_scaled_bound {n m : Nat} (s : LLLState n m) (k : Fin n)
     (valid : s.Valid) (independent : s.b.independent)
     (lower : ∀ j : Fin n, j.val < k.val →
-      (1 : Rat) / (2 ^ (k.val - 1) : Nat) ≤ gsoNorm s.b j)
+      (1 : Rat) / (2 ^ ((4 * (k.val - 1) + 2) / 3) : Nat) ≤ gsoNorm s.b j)
     (normBound : (s.b.row k).normSq ≤ 2 ^ 37) :
     RowScaledBound s k (2 ^ reductionInitialBits k.val) := by
   intro j hj
-  let d : Nat := 2 ^ (k.val - 1)
+  let d : Nat := 2 ^ ((4 * (k.val - 1) + 2) / 3)
   have Dpositive : (0 : Rat) < (d : Rat) := by dsimp [d]; positivity
   have unit : (1 : Rat) ≤ (d : Rat) * gsoNorm s.b j := by
     have h := (div_le_iff₀ Dpositive).mp (lower j hj)
@@ -420,7 +434,7 @@ theorem native_reduction_tight_rows {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (∀ c, ((s.b.getRow row).get c).natAbs ≤ 2^19) ∧
     (∀ c, ((s.b.getRow k).get c).natAbs ≤ 2^52) ∧
     (∀ c : Fin n, c.val < j.val → ((s.ν.getRow row).get c).natAbs ≤ 2^(35*c.val+34)) ∧
-    (∀ c : Fin n, c.val < j.val → ((s.ν.getRow k).get c).natAbs ≤ 2^(35*c.val+61)) := by
+    (∀ c : Fin n, c.val < j.val → ((s.ν.getRow k).get c).natAbs ≤ 2^(35*c.val+62)) := by
   let initial := (nativeOuter basis hn fuel).state
   have initialCoordinate (r c : Fin n) : ((initial.b.getRow r).get c).natAbs ≤ 2^19 := by
     apply natAbs_le_pow_of_sq_le _ 37 19 (by decide)
@@ -502,7 +516,7 @@ theorem native_reduction_tight_rows {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     have := j.isLt
     have := k.isLt
     have growth := reductionGrowthBits_le (steps := k.val-1) (by omega)
-    change 35*cj.val + 35 + ((37 + (k.val - 1) + 1) / 2 + reductionGrowthBits (k.val-1)) ≤ 35*c.val+61
+    change 35*cj.val + 35 + ((37 + (4 * (k.val - 1) + 2) / 3 + 1) / 2 + reductionGrowthBits (k.val-1)) ≤ 35*c.val+62
     have close : cj.val = c.val := rfl
     have growth6 : reductionGrowthBits (k.val-1) ≤ 4 := by
       unfold reductionGrowthBits
@@ -545,7 +559,7 @@ theorem native_swap_row_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
       · have prefixR := nativeOuter_prefixReduced basis hn independent fuel
           (by rw [← index]; have := k.isLt; omega)
         rw [← index] at prefixR
-        have red := sizeReduce_prefixLLLReduced s k.val (3/4) prefixR
+        have red := sizeReduce_prefixLLLReduced s k.val (63/96) prefixR
         have v := LLLState.sizeReduce_valid s k.val good.1
         have e := earlierRowsScaled_of_prefix (s.sizeReduce k.val) k v red r (by omega) c hcr
         unfold reductionDivisor at e

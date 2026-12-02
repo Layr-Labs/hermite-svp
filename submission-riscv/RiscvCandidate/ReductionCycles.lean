@@ -18,7 +18,7 @@ def coordinateSourceBits (coefficients : Bool) (col : Nat) : Nat :=
 
 /-- Magnitude exponent of both the updated target and the quotient product. -/
 def coordinateUpdateBits (coefficients : Bool) (col : Nat) : Nat :=
-  if coefficients then 35 * col + 61 else 52
+  if coefficients then 35 * col + 62 else 52
 
 def coordinateCycleBudget (coefficients : Bool) (col : Nat) : Nat :=
   23 + ProgramMul.multiplicationCallBudget 1 (coordinateSourceBits coefficients col / 32 + 1) +

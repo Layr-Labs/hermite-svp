@@ -1444,10 +1444,10 @@ def code : List (BitVec 32) := [
   0x905ff06f, -- 1315: ('JAL', 0, 'exit')
   -- lovasz_numerator:
   0x00399293, -- slli x5,x19,3
-  0x2c4855b7, -- lui x11,181381
-  0x84858593, -- addi x11,x11,-1976
+  0x2e3f45b7, -- lui x11,189428
+  0x34a58593, -- addi x11,x11,842
   0x02059593, -- slli x11,x11,32
-  0x4c526337, -- lui x6,312614
+  0x4f546337, -- lui x6,324934
   0x90030313, -- addi x6,x6,-1792
   0x006585b3, -- add x11,x11,x6
   0x0055d5b3, -- srl x11,x11,x5

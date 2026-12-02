@@ -85,8 +85,8 @@ private theorem pivotFuel_decreases {k before after : Nat} (beforePositive : 0 <
 
 /-- Largest number of contractions at index `k` from a Hadamard-bounded determinant. -/
 def swapCountBound (k : Nat) : Nat :=
-  if k ≤ 1 then 292 else if k = 2 then 298 else if k = 3 then 306 else if k = 4 then 334
-  else if k = 5 then 419 else if k = 6 then 503 else 217
+  if k ≤ 1 then 292 else if k = 2 then 352 else if k = 3 then 367 else if k = 4 then 369
+  else if k = 5 then 335 else if k = 6 then 343 else 230
 
 private theorem pivotFuel_initial {k d : Nat} (positive : 0 < k) (small : k ≤ 7)
     (size : d ≤ 2 ^ (35 * k)) : pivotFuel k d ≤ swapCountBound k := by
@@ -207,7 +207,7 @@ theorem pivotPotential_swap {n m : Nat} (a b : LLLState n m) (k : Nat)
 set_option maxHeartbeats 1200000 in
 theorem pivotPotential_initial {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 110321854 := by
+    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 102812253 := by
   have stored (i : Fin 7) :
       pivotCharge (LLLState.ofBasis basis) i ≤ chargeSum (i.val + 1) (swapCountBound (i.val + 1)) := by
     unfold pivotCharge

@@ -15,10 +15,11 @@ separate proof obligations; this file does not assert a machine cycle score.
 namespace HermiteSVP.RiscvCandidate
 
 /-- Numerator of the Lovász parameter δ_k = p_k/96 tested at index k
-(the pair of rows k-1 and k). It is nonincreasing, at least 72 (δ ≥ 3/4)
+(the pair of rows k-1 and k). It is nonincreasing, at least 63 (δ ≥ 63/96)
 through index 6, and above 24 (δ > 1/4) everywhere. -/
 def lovaszNumerator (k : Nat) : Nat :=
-  if k ≤ 1 then 89 else if k = 2 then 82 else if k = 3 then 76 else if k ≤ 6 then 72 else 44
+  if k ≤ 1 then 89 else if k = 2 then 84 else if k = 3 then 79 else if k = 4 then 74
+  else if k = 5 then 67 else if k = 6 then 63 else 46
 
 theorem lovaszNumerator_le (k : Nat) : lovaszNumerator k ≤ 89 := by
   unfold lovaszNumerator; split_ifs <;> omega
@@ -30,7 +31,7 @@ theorem lovaszNumerator_anti {j k : Nat} (order : j ≤ k) :
     lovaszNumerator k ≤ lovaszNumerator j := by
   unfold lovaszNumerator; split_ifs <;> omega
 
-theorem lovaszNumerator_ge_72 {k : Nat} (small : k ≤ 6) : 72 ≤ lovaszNumerator k := by
+theorem lovaszNumerator_ge_63 {k : Nat} (small : k ≤ 6) : 63 ≤ lovaszNumerator k := by
   unfold lovaszNumerator; split_ifs <;> omega
 
 /-- The only two kinds of iteration in the Native LLL outer loop. -/

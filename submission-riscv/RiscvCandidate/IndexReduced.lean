@@ -31,7 +31,7 @@ theorem lovaszDelta_le_one (k : Nat) : lovaszDelta k ≤ 1 := by
   have h : (lovaszNumerator k : Rat) ≤ 89 := by exact_mod_cast lovaszNumerator_le k
   linarith
 
-theorem lovaszDelta_six : lovaszDelta 6 = 3 / 4 := by
+theorem lovaszDelta_six : lovaszDelta 6 = 63 / 96 := by
   norm_num [lovaszDelta, lovaszNumerator]
 
 /-- Size reduction of row `k` keeps every reduced prefix of length at most `k`. -/
@@ -257,9 +257,9 @@ theorem nativeLoop_indexReduced {n m : Nat} (position : NativePosition n m)
       exact ih next (nativeProgressRules.step position next good step).1
         (nativeNext_indexReduced position next good reduced step)
 
-/-- The running prefix is reduced at δ = 3/4 while the index is at most seven. -/
-theorem IndexReduced.threeQuarters {n m : Nat} {b : Matrix Int n m} {k : Nat}
-    (h : IndexReduced b k) (small : k ≤ 7) : prefixLLLReduced b k (3 / 4) := by
+/-- The running prefix is reduced at δ = 63/96 while the index is at most seven. -/
+theorem IndexReduced.running {n m : Nat} {b : Matrix Int n m} {k : Nat}
+    (h : IndexReduced b k) (small : k ≤ 7) : prefixLLLReduced b k (63 / 96) := by
   have component := h 6
   rw [show min k (6 + 1) = k by omega, lovaszDelta_six] at component
   exact component

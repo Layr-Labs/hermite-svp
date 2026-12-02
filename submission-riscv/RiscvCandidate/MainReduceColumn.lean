@@ -12,7 +12,7 @@ structure ColumnBounds {n : Nat} (s : LLLState n n) (j k : Fin n) : Prop where
   sourceBasis : ∀ c, ((s.b.getRow j).get c).natAbs ≤ 2^19
   targetBasis : ∀ c, ((s.b.getRow k).get c).natAbs ≤ 2^52
   sourceCoeff : ∀ c : Fin n, c.val < j.val → ((s.ν.getRow j).get c).natAbs ≤ 2^(35*c.val+34)
-  targetCoeff : ∀ c : Fin n, c.val < j.val → ((s.ν.getRow k).get c).natAbs ≤ 2^(35*c.val+61)
+  targetCoeff : ∀ c : Fin n, c.val < j.val → ((s.ν.getRow k).get c).natAbs ≤ 2^(35*c.val+62)
   pivot : ((s.ν.getRow k).get j).natAbs ≤ 2 ^ reductionCoefficientBits k.val (j.val+1)
   quotient : (columnQuotient s j k).natAbs ≤ 2 ^ reductionPrefixBits k.val (j.val+1)
   positive : 0 < s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
@@ -108,7 +108,7 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
   have sourceC (c : Nat) (hc : c < j.val) : (rowValue s.ν j c).natAbs ≤ 2^(35*c+34) := by
     have cn : c < n := Nat.lt_trans hc j.isLt
     simpa only [rowValue,cn,dif_pos] using bounds.sourceCoeff ⟨c,cn⟩ hc
-  have targetC (c : Nat) (hc : c < j.val) : (rowValue s.ν k c).natAbs ≤ 2^(35*c+61) := by
+  have targetC (c : Nat) (hc : c < j.val) : (rowValue s.ν k c).natAbs ≤ 2^(35*c+62) := by
     have cn : c < n := Nat.lt_trans hc j.isLt
     simpa only [rowValue,cn,dif_pos] using bounds.targetCoeff ⟨c,cn⟩ hc
   obtain ⟨finish,rowSteps,rowCycles,rowRun,rowCost,rowResult⟩ :=
