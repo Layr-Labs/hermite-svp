@@ -40,7 +40,7 @@ theorem run_swap (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
     (prefixSmall : ∀ c, c<k-1 →
       (values.coefficient k c).natAbs ≤ 2^210 ∧ (values.coefficient (k-1) c).natAbs ≤ 2^210) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapContinuationBudget n k denBits ∧
-      finish.pc=BitVec.ofNat 64 (4096+4*172) ∧
+      finish.pc=BitVec.ofNat 64 (4096+4*(if k=1 then 172 else 179)) ∧
       finish.getReg .x19=BitVec.ofNat 64 (max 1 (k-1)) ∧
       (∀ reg,MainRegister reg → reg≠.x19 → reg≠.x21 → finish.getReg reg=state.getReg reg) ∧
       OutputStored state finish n k values := by

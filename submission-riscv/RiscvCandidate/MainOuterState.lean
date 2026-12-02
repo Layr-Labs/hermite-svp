@@ -57,9 +57,16 @@ theorem movedRowNoops {n : Nat} (s : LLLState n n) (k : Fin n)
   change 2 * ((reduced.ν.getRow k).get j).natAbs ≤ s.d.get determinant at bounded
   exact (Nat.not_lt_of_ge bounded) reducing
 
+/-- The current row is running and only probes its columns: the machine may enter the
+iteration at the skip head (image word 179), which bypasses the descending sweep. -/
+def SkipReady {n : Nat} (basis : Hex.Matrix Int n n) (hn : 0<n) (processed : Nat) : Prop :=
+  ∃ running : (nativeOuter basis hn processed).index < n,
+    RowNoops (nativeOuter basis hn processed).state (currentRow (nativeOuter basis hn processed) running)
+
 structure OuterStored {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (hn : 0<n) (processed : Nat) : Prop where
-  pc : state.pc = BitVec.ofNat 64 (4096+4*172)
+  pc : state.pc = BitVec.ofNat 64 (4096+4*172) ∨
+    (state.pc = BitVec.ofNat 64 (4096+4*179) ∧ SkipReady basis hn processed)
   dimension : state.getReg .x18 = BitVec.ofNat 64 n
   index : state.getReg .x19 = BitVec.ofNat 64 (nativeOuter basis hn processed).index
   fuel : state.getReg .x23 = BitVec.ofNat 64 (28008-processed)
@@ -75,6 +82,62 @@ structure OuterFinished {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
   constants : ProgramConstants state
   stack : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop
 
+/-- Credit carried into an iteration. Entering at the skip head (after a swap at an index
+above one) saves the whole descending sweep of the current row. -/
+noncomputable def outerCredit {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
+    (hn : 0<n) (processed : Nat) : Nat := by
+  classical
+  exact if state.pc = BitVec.ofNat 64 (4096+4*179) then
+    reductionSweepBudget (nativeOuter basis hn processed).index (nativeOuter basis hn processed).index
+  else nativeReductionCredit (nativeOuter basis hn processed)
+
+theorem outerCredit_main {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
+    (hn : 0<n) (processed : Nat) (pc : state.pc = BitVec.ofNat 64 (4096+4*172)) :
+    outerCredit state basis hn processed = nativeReductionCredit (nativeOuter basis hn processed) := by
+  classical
+  have ne : state.pc ≠ BitVec.ofNat 64 (4096+4*179) := by rw [pc]; decide
+  simp [outerCredit, ne]
+
+theorem outerCredit_skip {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
+    (hn : 0<n) (processed : Nat) (pc : state.pc = BitVec.ofNat 64 (4096+4*179)) :
+    outerCredit state basis hn processed =
+      reductionSweepBudget (nativeOuter basis hn processed).index (nativeOuter basis hn processed).index := by
+  classical
+  simp [outerCredit, pc]
+
+theorem OuterStored.main_of_done {n : Nat} {state : State} {basis : Hex.Matrix Int n n}
+    {hn : 0<n} {processed : Nat} (stored : OuterStored state basis hn processed)
+    (done : (nativeOuter basis hn processed).index=n) :
+    state.pc = BitVec.ofNat 64 (4096+4*172) := by
+  rcases stored.pc with pc | ⟨_, running, _⟩
+  · exact pc
+  · omega
+
+theorem outerCredit_done {n : Nat} {state : State} {basis : Hex.Matrix Int n n}
+    {hn : 0<n} {processed : Nat} (stored : OuterStored state basis hn processed)
+    (done : (nativeOuter basis hn processed).index=n) :
+    outerCredit state basis hn processed = 0 := by
+  rw [outerCredit_main state basis hn processed (stored.main_of_done done), nativeReductionCredit_done _ done]
+
+theorem reductionFold_noops {n : Nat} (k : Fin n) (s : LLLState n n) (noops : RowNoops s k) :
+    ∀ count (inside : count ≤ k.val), reductionFold k count inside s = s := by
+  intro count
+  induction count with
+  | zero => intro _; rfl
+  | succ c ih =>
+    intro inside
+    rw [reductionFold_succ]
+    have column : reduceColumn k s ⟨c, by omega⟩ = s :=
+      column_noop s ⟨c, by have := k.isLt; omega⟩ k (by change c < k.val; omega)
+        (noops ⟨c, by have := k.isLt; omega⟩ (by change c < k.val; omega))
+    rw [column]
+    exact ih _
+
+theorem sizeReduce_of_noops {n : Nat} (k : Fin n) (s : LLLState n n) (noops : RowNoops s k) :
+    s.sizeReduce k.val = s := by
+  rw [← reductionFold_all]
+  exact reductionFold_noops k s noops _ _
+
 theorem outer_finish {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (hn : 0<n) (nle : n≤8) (processed : Nat) (within : processed≤28008)
     (stored : OuterStored state basis hn processed)
@@ -83,7 +146,7 @@ theorem outer_finish {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
       OuterFinished (outerTest state) basis hn := by
   have doneIndex : state.getReg .x19 = BitVec.ofNat 64 n := by
     simpa only [done] using stored.index
-  obtain ⟨run,pc,effect⟩ := run_outerDone state n stored.pc stored.dimension doneIndex nle
+  obtain ⟨run,pc,effect⟩ := run_outerDone state n (stored.main_of_done done) stored.dimension doneIndex nle
   refine ⟨run,pc,(effect.main .x18 (by simp [MainRegister])).trans stored.dimension,?_,?_,
     (effect.main .x2 (by simp [MainRegister])).trans stored.stack⟩
   · rw [←nativeOuter_terminal_eq basis hn processed within done]
@@ -100,17 +163,17 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
     (step : ∀ (state : State) (processed : Nat), processed<28008 →
       (nativeOuter basis hn processed).index<n → OuterStored state basis hn processed →
       ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-        cycles + nativeReductionCredit (nativeOuter basis hn processed) +
+        cycles + outerCredit state basis hn processed +
           advancePrefixCost (nativeOuter basis hn processed).index +
             pivotPotential (nativeOuter basis hn (processed + 1)).state ≤
           advancePrefixCost (nativeOuter basis hn (processed + 1)).index +
             pivotPotential (nativeOuter basis hn processed).state +
-            nativeReductionCredit (nativeOuter basis hn (processed + 1)) ∧
+            outerCredit finish basis hn (processed + 1) ∧
         OuterStored finish basis hn (processed+1))
     (remaining : Nat) (state : State) (processed : Nat) (total : processed+remaining=28008)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles + nativeReductionCredit (nativeOuter basis hn processed) +
+      cycles + outerCredit state basis hn processed +
         advancePrefixCost (nativeOuter basis hn processed).index ≤
         advancePrefixCost n + pivotPotential (nativeOuter basis hn processed).state + 1 ∧
       OuterFinished finish basis hn := by
@@ -121,11 +184,11 @@ theorem run_outerRemaining_of_step {n : Nat} (basis : Hex.Matrix Int n n)
       rw [same]
       exact nativeOuter_28008_done basis hn nle fits independent
     obtain ⟨run,finish⟩ := outer_finish state basis hn nle processed (by omega) stored done
-    exact ⟨outerTest state,1,1,run,by rw [nativeReductionCredit_done _ done,done]; omega,finish⟩
+    exact ⟨outerTest state,1,1,run,by rw [outerCredit_done stored done,done]; omega,finish⟩
   | succ remaining ih =>
     by_cases done : (nativeOuter basis hn processed).index=n
     · obtain ⟨run,finish⟩ := outer_finish state basis hn nle processed (by omega) stored done
-      exact ⟨outerTest state,1,1,run,by rw [nativeReductionCredit_done _ done,done]; omega,finish⟩
+      exact ⟨outerTest state,1,1,run,by rw [outerCredit_done stored done,done]; omega,finish⟩
     · have running : (nativeOuter basis hn processed).index<n :=
         Nat.lt_of_le_of_ne (nativeOuter basis hn processed).index_le done
       obtain ⟨next,t1,c1,run1,cost1,nextStored⟩ :=

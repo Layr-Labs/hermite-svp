@@ -162,7 +162,8 @@ theorem outer_swapStored {n : Nat} (start finish : State) (basis : Hex.Matrix In
       (nativeOuter basis hn processed).index) (currentRow _ running) <
       rightValue ((nativeOuter basis hn processed).state.sizeReduce
       (nativeOuter basis hn processed).index) (currentRow _ running))
-    (pc : finish.pc=BitVec.ofNat 64 (4096+4*172))
+    (pc : finish.pc=BitVec.ofNat 64 (4096+4*(if (nativeOuter basis hn processed).index=1 then 172 else 179)))
+    (ready : 1 < (nativeOuter basis hn processed).index → SkipReady basis hn (processed+1))
     (index : finish.getReg .x19=BitVec.ofNat 64 (max 1 ((nativeOuter basis hn processed).index-1)))
     (registers : ∀ reg,MainRegister reg → reg≠.x19 → reg≠.x21 →
       finish.getReg reg=start.getReg reg)
@@ -177,7 +178,17 @@ theorem outer_swapStored {n : Nat} (start finish : State) (basis : Hex.Matrix In
   have nextNative : NativeStored finish (nativeOuter basis hn (processed+1)).state := by
     rw [next]
     exact NativeSwap.native_of_output start finish reduced k position.index_pos nle tested.native output
-  refine ⟨pc,?_,?_,?_,nextNative,?_,?_⟩
+  have entry : finish.pc = BitVec.ofNat 64 (4096+4*172) ∨
+      (finish.pc = BitVec.ofNat 64 (4096+4*179) ∧ SkipReady basis hn (processed+1)) := by
+    have kpos : 0 < position.index := position.index_pos
+    by_cases one : position.index = 1
+    · left
+      have same : (nativeOuter basis hn processed).index = 1 := one
+      simpa only [same,ite_true] using pc
+    · right
+      have other : (nativeOuter basis hn processed).index ≠ 1 := one
+      exact ⟨by simpa only [other,ite_false] using pc,ready (by show 1 < position.index; omega)⟩
+  refine ⟨entry,?_,?_,?_,nextNative,?_,?_⟩
   · exact (registers .x18 (by simp [MainRegister]) (by decide) (by decide)).trans tested.dimension
   · rw [next]
     simpa only [max_comm] using index

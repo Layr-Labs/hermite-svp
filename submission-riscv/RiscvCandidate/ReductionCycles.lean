@@ -94,8 +94,10 @@ theorem pricedReductionSweep_succ (rank count : Nat) (skip : Bool) :
 def reductionCredit (rank : Nat) : Nat :=
   reductionSweepBudget rank rank - reductionNoopBudget rank rank
 
+/-- After a swap at `rank > 1` the machine enters the next iteration at the skip head
+(image word 179) and does not run the descending sweep of row `rank-1` at all. -/
 def guaranteedRetreatCredit (rank : Nat) : Nat :=
-  if 1 < rank then reductionCredit (rank-1) else 0
+  if 1 < rank then reductionSweepBudget (rank-1) (rank-1) else 0
 
 theorem reductionDividendBits_le {rank index : Nat} (hr : rank ≤ 7) (hi : index ≤ 8) :
     reductionDividendBits rank index ≤ 5506 := by

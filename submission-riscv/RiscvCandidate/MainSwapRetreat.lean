@@ -10,7 +10,7 @@ set_option maxHeartbeats 1000000
 def retreatStart (state : State) : State := execInstrBr state (.ADDI .x5 .x0 1)
 def retreatBranch (state : State) : State := execInstrBr state (.BEQ .x19 .x5 (-1256))
 def retreatBack (state : State) : State :=
-  execInstrBr (execInstrBr state (.ADDI .x19 .x19 (-1))) (.JAL .x0 (-1264))
+  execInstrBr (execInstrBr state (.ADDI .x19 .x19 (-1))) (.JAL .x0 (-1236))
 def retreatEnd (state : State) (one : Bool) : State :=
   if one then retreatBranch (retreatStart state) else retreatBack (retreatBranch (retreatStart state))
 
@@ -35,7 +35,7 @@ theorem retreatBranch_fields (state : State) (one : Bool)
 
 theorem retreatBack_fields (state : State)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*487)) :
-    (retreatBack state).pc=BitVec.ofNat 64 (4096+4*172) ∧
+    (retreatBack state).pc=BitVec.ofNat 64 (4096+4*179) ∧
     (retreatBack state).getReg .x19=state.getReg .x19+(-1#64) ∧
     (∀ reg,reg≠.x19 → (retreatBack state).getReg reg=state.getReg reg) ∧
     (∀ address,(retreatBack state).getMem address=state.getMem address) := by
@@ -50,7 +50,7 @@ theorem run_retreatBack (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*4
     Runs.ordinary (fetch_of_code Program.image state 487 (.base (.ADDI .x19 .x19 (-1)))
       (by decide) pc rfl) rfl
   have second : Runs Program.image (execInstrBr state (.ADDI .x19 .x19 (-1))) (retreatBack state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image _ 488 (.base (.JAL .x0 (-1264)))
+    Runs.ordinary (fetch_of_code Program.image _ 488 (.base (.JAL .x0 (-1236)))
       (by decide) (by simp [execInstrBr,pc_set,pc]) rfl) rfl
   exact first.thenDo second
 
@@ -126,7 +126,7 @@ theorem one_word (k : Nat) (hk : k<8) : (BitVec.ofNat 64 k=1#64) ↔ k=1 := by
 theorem retreatEnd_fields (state : State) (k : Nat) (positive : 0<k) (hk : k<8)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*485))
     (index : state.getReg .x19=BitVec.ofNat 64 k) :
-    (retreatEnd state (decide (k=1))).pc=BitVec.ofNat 64 (4096+4*172) ∧
+    (retreatEnd state (decide (k=1))).pc=BitVec.ofNat 64 (4096+4*(if k=1 then 172 else 179)) ∧
     (retreatEnd state (decide (k=1))).getReg .x19=BitVec.ofNat 64 (max 1 (k-1)) ∧
     (∀ address,(retreatEnd state (decide (k=1))).getMem address=state.getMem address) ∧
     (∀ reg,MainRegister reg → reg≠.x19 →

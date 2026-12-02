@@ -225,9 +225,9 @@ def code : List (BitVec 32) := [
   0x001a0c13, -- addi x24,x20,1
   0x7850106f, -- jal x0,pb_2194
   0x2ec0206f, -- jal x0,shadow_out_2413
-  0x014585b3, -- add x11,x11,x20
-  0x00c59593, -- slli x11,x11,12
-  0x001407b7, -- lui x15,320
+  0x520b8e63, -- beq x23,x0,lll_done (skip head after a swap)
+  0xfffb8b93, -- addi x23,x23,-1
+  0x1b80006f, -- jal x0,lovasz (skip the no-op sweep)
   0x00f585b3, -- add x11,x11,x15
   0x00399613, -- slli x12,x19,3
   0x01460633, -- add x12,x12,x20
@@ -545,7 +545,7 @@ def code : List (BitVec 32) := [
   0x00100293, -- addi x5,x0,1
   0xb0598ce3, -- beq x19,x5,lll_outer
   0xfff98993, -- addi x19,x19,-1
-  0xb11ff06f, -- jal x0,lll_outer
+  0xb2dff06f, -- jal x0,skip_head
   -- output:
   0x00000993, -- addi x19,x0,0
   0x00000a13, -- addi x20,x0,0

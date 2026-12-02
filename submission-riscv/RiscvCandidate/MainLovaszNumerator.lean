@@ -1,6 +1,7 @@
 import RiscvCandidate.MainLovaszCalls
 import RiscvCandidate.ProgramSetWordStored
 import RiscvCandidate.LcmpCode
+import RiscvCandidate.ExactDivWork
 
 /-!
 Small helpers shared by the Lovász-test proofs. (The former `d_k² · p_k` multiplication

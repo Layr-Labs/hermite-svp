@@ -686,17 +686,17 @@ theorem phaseEnd (state : State) (c : ℤ) (h1 : -2^63 ≤ c) (h2 : c < 2^63)
     intro a; simp only [s1, execInstrBr]; split <;> rfl
   by_cases neg : c < 0
   · rw [if_pos neg] at p1
-    have run2 := run_jal0 s1 2193 (BitVec.ofInt 21 (-7416)) p1 (by decide) rfl
+    have run2 := run_jalZ s1 2193 (BitVec.ofInt 21 (-7416)) p1 (by decide) rfl
     refine ⟨_, _, run1.thenDo run2, ?_, ?_, ?_⟩
     · rw [if_pos neg]; simp [execInstrBr, pc_set, p1, signExtend21]
-    · intro a; rw [jal0_mem, m1]
-    · intro reg; rw [jal0_regs, g1]
+    · intro a; rw [jalZ_mem, m1]
+    · intro reg; rw [jalZ_regs, g1]
   · rw [if_neg neg] at p1
-    have run2 := run_jal0 s1 2192 (BitVec.ofInt 21 (-7420)) p1 (by decide) rfl
+    have run2 := run_jalZ s1 2192 (BitVec.ofInt 21 (-7420)) p1 (by decide) rfl
     refine ⟨_, _, run1.thenDo run2, ?_, ?_, ?_⟩
     · rw [if_neg neg]; simp [execInstrBr, pc_set, p1, signExtend21]
-    · intro a; rw [jal0_mem, m1]
-    · intro reg; rw [jal0_regs, g1]
+    · intro a; rw [jalZ_mem, m1]
+    · intro reg; rw [jalZ_regs, g1]
 
 /-! ### Whole block -/
 
@@ -711,12 +711,12 @@ theorem run_lcmp (state : State) (k : Nat) (sX sY : Bool) (dX dY : List Nat) (h1
       (∀ address, finish.getMem address = state.getMem address) ∧
       (∀ reg, MainRegister reg → finish.getReg reg = state.getReg reg) := by
   -- jump into the block
-  have runJ := run_jal0 state 329 (7212 : BitVec 21) pc (by decide) rfl
+  have runJ := run_jalZ state 329 (7212 : BitVec 21) pc (by decide) rfl
   set sJ := execInstrBr state (.JAL .x0 (7212 : BitVec 21))
   have pJ : sJ.pc = BitVec.ofNat 64 (4096 + 4 * 2132) := by
     simp [sJ, execInstrBr, pc_set, pc, signExtend21]
-  have gJ : ∀ reg, sJ.getReg reg = state.getReg reg := jal0_regs state _
-  have mJ : ∀ a, sJ.getMem a = state.getMem a := jal0_mem state _
+  have gJ : ∀ reg, sJ.getReg reg = state.getReg reg := jalZ_regs state _
+  have mJ : ∀ a, sJ.getMem a = state.getMem a := jalZ_mem state _
   -- context
   have capX : dX.length ≤ 256 := xs.2.2.1
   have capY : dY.length ≤ 256 := ys.2.2.1
@@ -724,7 +724,7 @@ theorem run_lcmp (state : State) (k : Nat) (sX sY : Bool) (dX dY : List Nat) (h1
     getD_lt dX xs.2.2.2.1, getD_lt dY ys.2.2.2.1, capX, capY,
     by have := lovaszNumerator_le k; omega⟩
   have memS : c.Mem state :=
-    ⟨fun i hi => stores_digits xs i hi, fun i hi => stores_digits ys i hi⟩
+    ⟨fun i hi => storesZ_digits xs i hi, fun i hi => storesZ_digits ys i hi⟩
   -- setup
   have f0 := setup_fields sJ k dX.length dY.length h1 h2 capX capY pJ (by rw [gJ, r19])
     (by rw [mJ]; exact xs.2.1) (by rw [mJ]; exact ys.2.1)

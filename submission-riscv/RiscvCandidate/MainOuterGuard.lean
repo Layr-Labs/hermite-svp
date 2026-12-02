@@ -98,6 +98,94 @@ theorem outerFuelEnd_fields (state : State) (k fuel : Nat)
   · intro index _ _ offset _
     exact memory _
 
+def outerSkipInstructions : List Instr :=
+  [.BEQ .x23 .x0 1340,.ADDI .x23 .x23 (-1),.JAL .x0 440]
+def outerSkipEnd (state : State) : State := outerSkipInstructions.foldl execInstrBr state
+
+theorem run_outerSkip (state : State) (fuel : Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*179))
+    (counter : state.getReg .x23 = BitVec.ofNat 64 fuel)
+    (positive : 0 < fuel) (cap : fuel ≤ 28008) :
+    Runs Program.image state (outerSkipEnd state) 3 3 := by
+  have nonzero : BitVec.ofNat 64 fuel ≠ 0#64 := by
+    intro equality
+    have value := congrArg BitVec.toNat equality
+    change fuel % 2^64 = 0 at value
+    rw [Nat.mod_eq_of_lt (by omega)] at value
+    omega
+  have raw : state.regs .x23 = BitVec.ofNat 64 fuel := counter
+  apply run_path outerSkipInstructions [179,180,181] state rfl
+  · intro i; fin_cases i <;> rfl
+  · intro i; fin_cases i <;>
+      simp [outerSkipInstructions,execInstrBr,MachineState.getReg,MachineState.setPC,pc,raw,nonzero]
+  · intro i; fin_cases i <;> decide
+  · intro i; fin_cases i <;> rfl
+  · intro i; fin_cases i <;> rfl
+
+def outerSkipCount (state : State) : State :=
+  execInstrBr (execInstrBr state (.BEQ .x23 .x0 1340)) (.ADDI .x23 .x23 (-1))
+
+theorem outerSkipEnd_eq (state : State) :
+    outerSkipEnd state = execInstrBr (outerSkipCount state) (.JAL .x0 440) := rfl
+
+theorem outerSkipCount_fields (state : State) (fuel : Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*179))
+    (counter : state.getReg .x23 = BitVec.ofNat 64 fuel)
+    (positive : 0 < fuel) (cap : fuel ≤ 28008) :
+    (outerSkipCount state).pc = BitVec.ofNat 64 (4096+4*181) ∧
+    (outerSkipCount state).getReg .x23 = BitVec.ofNat 64 (fuel-1) ∧
+    (∀ reg, reg ≠ .x23 → (outerSkipCount state).getReg reg = state.getReg reg) ∧
+    (∀ address, (outerSkipCount state).getMem address = state.getMem address) := by
+  have nonzero : BitVec.ofNat 64 fuel ≠ 0#64 := by
+    intro equality
+    have value := congrArg BitVec.toNat equality
+    change fuel % 2^64 = 0 at value
+    rw [Nat.mod_eq_of_lt (by omega)] at value
+    omega
+  refine ⟨?_,?_,?_,?_⟩
+  · simp [outerSkipCount,execInstrBr,pc_set,reg_pc,reg_zero,pc,counter,nonzero]
+  · simp [outerSkipCount,execInstrBr,reg_pc,reg_set,reg_zero,
+      counter,nonzero,MainLovasz.decrement_word fuel positive]
+    exact MainLovasz.decrement_word fuel positive
+  · intro reg n23
+    simp only [outerSkipCount,execInstrBr,reg_pc,reg_set,reg_zero,counter,beq_iff_eq,nonzero,↓reduceIte]
+    cases reg <;> simp_all [reg_zero]
+  · intro address
+    simp [outerSkipCount,execInstrBr,reg_pc,reg_set,reg_zero,
+      mem_pc,MachineState.getMem_setReg,counter,nonzero]
+
+theorem outerSkipJump_fields (state : State)
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*181)) :
+    (execInstrBr state (.JAL .x0 440)).pc = BitVec.ofNat 64 (4096+4*291) ∧
+    (∀ reg, (execInstrBr state (.JAL .x0 440)).getReg reg = state.getReg reg) ∧
+    (∀ address, (execInstrBr state (.JAL .x0 440)).getMem address = state.getMem address) := by
+  refine ⟨?_,?_,?_⟩
+  · simp [execInstrBr,reg_pc,reg_set,pc_set,reg_zero,signExtend21,pc]
+  · intro reg
+    simp [execInstrBr,reg_pc,reg_set,pc_set,reg_zero]
+    by_cases h : reg = .x0
+    · subst h; simp [reg_zero]
+    · simp [h]
+  · intro address
+    simp [execInstrBr,reg_pc,reg_set,pc_set,reg_zero,mem_pc,MachineState.getMem_setReg]
+
+theorem outerSkipEnd_fields (state : State) (fuel : Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*179))
+    (counter : state.getReg .x23 = BitVec.ofNat 64 fuel)
+    (positive : 0 < fuel) (cap : fuel ≤ 28008) :
+    (outerSkipEnd state).pc = BitVec.ofNat 64 (4096+4*291) ∧
+    (outerSkipEnd state).getReg .x23 = BitVec.ofNat 64 (fuel-1) ∧
+    LoopEffect state (outerSkipEnd state) [.x23] [] := by
+  have count := outerSkipCount_fields state fuel pc counter positive cap
+  have jump := outerSkipJump_fields (outerSkipCount state) count.1
+  rw [outerSkipEnd_eq]
+  refine ⟨jump.1,(jump.2.1 .x23).trans count.2.1,?_,?_⟩
+  · intro reg main outside
+    have apart : reg ≠ .x23 := by simpa using outside
+    exact (jump.2.1 reg).trans (count.2.2.1 reg apart)
+  · intro index _ _ offset _
+    exact (jump.2.2 _).trans (count.2.2.2 _)
+
 theorem run_outerContinue (state : State) (n k fuel : Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*172))
     (rn : state.getReg .x18 = BitVec.ofNat 64 n)
@@ -127,5 +215,5 @@ theorem run_outerDone (state : State) (n : Nat)
   have fields := outerTest_fields state n n pc rn rk nle nle
   exact ⟨run_outerTest state pc,by simpa using fields.1,fields.2⟩
 
-attribute [irreducible] outerTest outerFuelEnd
+attribute [irreducible] outerTest outerFuelEnd outerSkipEnd
 end HermiteSVP.RiscvCandidate.MainExecution

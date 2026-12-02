@@ -59,18 +59,19 @@ theorem native_sizeReduced_pivot_bound {n : Nat} (basis : Hex.Matrix Int n n)
   change 2 * (pivotCoefficient (before.state.sizeReduce k.val) k).natAbs ≤ _ at raw
   exact Nat.le_of_mul_le_mul_left (raw.trans determinant) (by decide)
 
-theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
+theorem run_outerIterationTestMain {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (hn : 0<n) (nle : n≤8)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent) (processed : Nat) (within : processed<28008)
     (running : (nativeOuter basis hn processed).index<n)
-    (stored : OuterStored state basis hn processed) :
+    (stored : OuterStored state basis hn processed)
+    (mainPc : state.pc = BitVec.ofNat 64 (4096+4*172)) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
       cycles + nativeReductionCredit (nativeOuter basis hn processed) ≤ reductionSweepBudget (nativeOuter basis hn processed).index (nativeOuter basis hn processed).index + outerLovaszBudget (nativeOuter basis hn processed).index ∧ OuterTestResult finish basis hn processed running := by
   let position := nativeOuter basis hn processed
   let k : Fin n := currentRow position running
   have kpos : 0<k.val := position.index_pos
-  have guard := run_outerContinue state n k.val (28008-processed) stored.pc stored.dimension
+  have guard := run_outerContinue state n k.val (28008-processed) mainPc stored.dimension
     stored.index stored.fuel nle kpos running (by omega) (by omega)
   let guardEnd := outerFuelEnd (outerTest state)
   have guardNative : NativeStored guardEnd position.state :=
@@ -143,5 +144,76 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
     (guard.1.thenDo reduceRun).thenDo testRun,by omega,testPC,
     testDimension.trans reducedDimension,testControl,testFuel.trans reducedFuel,
     testNative,testConstants,testNumerator⟩
+
+theorem run_outerIterationTestSkip {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
+    (hn : 0<n) (nle : n≤8)
+    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
+    (independent : basis.independent) (processed : Nat) (within : processed<28008)
+    (running : (nativeOuter basis hn processed).index<n)
+    (stored : OuterStored state basis hn processed)
+    (skipPc : state.pc = BitVec.ofNat 64 (4096+4*179))
+    (noops : RowNoops (nativeOuter basis hn processed).state (currentRow (nativeOuter basis hn processed) running)) :
+    ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
+      cycles ≤ outerLovaszBudget (nativeOuter basis hn processed).index ∧ OuterTestResult finish basis hn processed running := by
+  let position := nativeOuter basis hn processed
+  let k : Fin n := currentRow position running
+  have kpos : 0<k.val := position.index_pos
+  have unchanged : position.state.sizeReduce k.val = position.state := sizeReduce_of_noops k _ noops
+  have skipRun := run_outerSkip state (28008-processed) skipPc stored.fuel (by omega) (by omega)
+  have skipFields := outerSkipEnd_fields state (28008-processed) skipPc stored.fuel (by omega) (by omega)
+  let skipEnd := outerSkipEnd state
+  have skipNative : NativeStored skipEnd (position.state.sizeReduce k.val) := by
+    rw [unchanged]
+    exact stored.native.workFrame nle (fun index hi => skipFields.2.2.memory index (by omega) (by simp))
+  have skipConstants : ProgramConstants skipEnd := by
+    intro index
+    have constant := stored.constants index
+    rw [temporarySlot_work] at constant ⊢
+    exact skipFields.2.2.frame _ (by have := index.isLt; omega) (by simp) constant
+  have skipDimension := (skipFields.2.2.main .x18 (by simp [MainRegister]) (by simp)).trans stored.dimension
+  have skipIndex := (skipFields.2.2.main .x19 (by simp [MainRegister]) (by simp)).trans stored.index
+  have skipStack := (skipFields.2.2.main .x2 (by simp [MainRegister]) (by simp)).trans stored.stack
+  have skipFuel : skipEnd.getReg .x23 = BitVec.ofNat 64 (28008-(processed+1)) := by
+    convert skipFields.2.1 using 1 <;> congr 1 <;> omega
+  obtain ⟨finish,testSteps,testCycles,testRun,testCost,testPC,testControl,testNative,testNumerator,testEffect⟩ :=
+    run_lovasz skipEnd (position.state.sizeReduce k.val) k kpos nle skipFields.1 skipIndex
+      skipStack skipNative (constants_deltaNumerator skipConstants) (constants_deltaDenominator skipConstants)
+      (native_sizeReduced_gramDet_bound basis hn nle fits independent processed k.val) (native_sizeReduced_pivot_bound basis hn nle fits independent processed k kpos)
+  have initial := initialEnd_fields skipEnd k.val kpos skipFields.1 skipIndex skipStack
+  have testDimension : finish.getReg .x18 = skipEnd.getReg .x18 :=
+    (testEffect.main .x18 (by simp [MainRegister])).trans
+      (initial.2.2.2 .x18 (by decide) (by decide))
+  have testFuel : finish.getReg .x23 = skipEnd.getReg .x23 :=
+    (testEffect.main .x23 (by simp [MainRegister])).trans
+      (initial.2.2.2 .x23 (by decide) (by decide))
+  have testConstants : ProgramConstants finish := by
+    intro index
+    have original := skipConstants index
+    have atInitial : StoresInt (initialEnd skipEnd) (temporarySlot (26+index.val)) (initialConstant index) :=
+      original.frame (fun _ _ => initial.2.2.1 _)
+    rw [temporarySlot_work] at atInitial ⊢
+    apply testEffect.frame _ (by have := index.isLt; omega) _ atInitial
+    simp; omega
+  change testCycles ≤ outerLovaszBudget (nativeOuter basis hn processed).index - 4 at testCost
+  have enough : 4 ≤ outerLovaszBudget (nativeOuter basis hn processed).index := by unfold outerLovaszBudget; omega
+  exact ⟨finish,3+testSteps,3+testCycles,skipRun.thenDo testRun,by omega,testPC,
+    testDimension.trans skipDimension,testControl,testFuel.trans skipFuel,
+    testNative,testConstants,testNumerator⟩
+
+theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
+    (hn : 0<n) (nle : n≤8)
+    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
+    (independent : basis.independent) (processed : Nat) (within : processed<28008)
+    (running : (nativeOuter basis hn processed).index<n)
+    (stored : OuterStored state basis hn processed) :
+    ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
+      cycles + outerCredit state basis hn processed ≤ reductionSweepBudget (nativeOuter basis hn processed).index (nativeOuter basis hn processed).index + outerLovaszBudget (nativeOuter basis hn processed).index ∧ OuterTestResult finish basis hn processed running := by
+  rcases stored.pc with mainPc | ⟨skipPc, _, noops⟩
+  · rw [outerCredit_main state basis hn processed mainPc]
+    exact run_outerIterationTestMain state basis hn nle fits independent processed within running stored mainPc
+  · rw [outerCredit_skip state basis hn processed skipPc]
+    obtain ⟨finish,instructions,cycles,run,cost,result⟩ :=
+      run_outerIterationTestSkip state basis hn nle fits independent processed within running stored skipPc noops
+    exact ⟨finish,instructions,cycles,run,by omega,result⟩
 
 end HermiteSVP.RiscvCandidate.MainExecution
