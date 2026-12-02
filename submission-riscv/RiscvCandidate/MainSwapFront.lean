@@ -1,4 +1,5 @@
 import RiscvCandidate.MainSwapFrames
+import RiscvCandidate.SwapFast
 
 namespace HermiteSVP.RiscvCandidate.MainSwap
 
@@ -62,30 +63,21 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
     intro c hc
     exact ⟨effect1.frame _ (by omega) (pivotClean_low k _ (by omega)) (input.basis k hk c hc),
       effect1.frame _ (by omega) (pivotClean_low k _ (by omega)) (input.basis (k-1) (by omega) c hc)⟩
-  obtain ⟨s2,t2,run2,budget2,pc2,control2,main2,basis2,memory2⟩ :=
-    MainSwapRows.run_rows .basis s1 n k (s1.getReg .x21).toNat (values.basis k) (values.basis (k-1))
-      (by omega) positiveIndex bound hn pc1 (rows_control s1 n k control1 dimension1)
-      (by simpa only [MainSwapRows.limit,MainSwapRows.rowSlot,MainSwapRows.offset,Nat.zero_add] using basis1)
-      (by simpa only [MainSwapRows.limit,MainSwapRows.cellBits] using basisSmall)
-  have prefix2 : ∀c,c<k-1 →
-      StoresInt s2 (workSlot (64+8*k+c)) (values.coefficient k c) ∧
-      StoresInt s2 (workSlot (64+8*(k-1)+c)) (values.coefficient (k-1) c) := by
+  have prefix1 : ∀c,c<k-1 →
+      StoresInt s1 (workSlot (64+8*k+c)) (values.coefficient k c) ∧
+      StoresInt s1 (workSlot (64+8*(k-1)+c)) (values.coefficient (k-1) c) := by
     intro c hc
-    have first := effect1.frame (64+8*k+c) (by omega) (pivotClean_low k _ (by omega))
-      (input.coefficient k hk c (by omega))
-    have second := effect1.frame (64+8*(k-1)+c) (by omega) (pivotClean_low k _ (by omega))
-      (input.coefficient (k-1) (by omega) c (by omega))
-    exact ⟨first.frame (memory2 _ (by omega) (basisClean_large n k _ hn bound (by omega) (by omega))),
-      second.frame (memory2 _ (by omega) (basisClean_large n k _ hn bound (by omega) (by omega)))⟩
-  obtain ⟨s3,t3,run3,budget3,pc3,control3,main3,prefix3,memory3⟩ :=
-    MainSwapRows.run_rows .coefficients s2 n k n (values.coefficient k) (values.coefficient (k-1))
-      (by omega) positiveIndex bound (by change k-1≤8; omega) pc2 control2
-      (by simpa only [MainSwapRows.limit,MainSwapRows.rowSlot,MainSwapRows.offset] using prefix2)
-      (by simpa only [MainSwapRows.limit,MainSwapRows.cellBits] using prefixSmall)
+    exact ⟨effect1.frame (64+8*k+c) (by omega) (pivotClean_low k _ (by omega))
+      (input.coefficient k hk c (by omega)),
+      effect1.frame (64+8*(k-1)+c) (by omega) (pivotClean_low k _ (by omega))
+      (input.coefficient (k-1) (by omega) c (by omega))⟩
+  obtain ⟨s3,t3,c3,run3,budget3,pc3,control3,main3,basis3,prefix3,memory3⟩ :=
+    SwapFast.run_swap s1 n k positiveIndex hk hn pc1 control1 dimension1
+      (values.basis k) (values.basis (k-1)) basis1 basisSmall
+      (values.coefficient k) (values.coefficient (k-1)) prefix1 prefixSmall
   have rowsFrame (slot : Nat) (inside : slot<288) (large : 128 ≤ slot) (different : slot≠265) :
       SlotMemoryEq s1 s3 (workSlot slot) :=
-    (memory2 slot inside (basisClean_large n k slot hn bound (by omega) different)).trans
-      (memory3 slot inside (prefixClean_large k slot bound large different))
+    memory3 slot inside (fun c hc => ⟨by omega,by omega⟩) (fun c hc => ⟨by omega,by omega⟩)
   have stable : MainSwapLater.StableStored s3 k (values.determinant (k-1))
       (values.determinant (k+1)) (values.coefficient k (k-1)) (values.determinant k) := by
     constructor
@@ -97,14 +89,6 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
     · exact den1.frame (rowsFrame _ (by decide) (by decide) (by decide))
     · exact (effect1.frame _ (by decide) (pivotClean_constant k _ bound (by decide)) oneStored).frame
         (rowsFrame _ (by decide) (by decide) (by decide))
-  have basis3 : ∀c,c<n →
-      StoresInt s3 (workSlot (8*k+c)) (values.basis (k-1) c) ∧
-      StoresInt s3 (workSlot (8*(k-1)+c)) (values.basis k c) := by
-    intro c hc
-    have pair := basis2 c hc
-    simp only [MainSwapRows.rowSlot,MainSwapRows.offset,Nat.zero_add] at pair
-    exact ⟨pair.1.frame (memory3 _ (by omega) (prefixClean_basis k _ (by omega))),
-      pair.2.frame (memory3 _ (by omega) (prefixClean_basis k _ (by omega)))⟩
   have later3 : ∀r,r<n → k<r →
       StoresInt s3 (workSlot (64+8*r+(k-1))) (values.coefficient r (k-1)) ∧
       StoresInt s3 (workSlot (64+8*r+k)) (values.coefficient r k) := by
@@ -113,25 +97,20 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
         StoresInt s3 (workSlot (64+8*r+c)) (values.coefficient r c) := by
       have first := effect1.frame _ (by omega) (pivotClean_low k _ (by omega))
         (input.coefficient r hr c cr)
-      have second := first.frame (memory2 _ (by omega)
-        (basisClean_large n k _ hn bound (by omega) (by omega)))
-      exact second.frame (memory3 _ (by omega) (prefixClean_later k r c bound (by omega) later hc))
+      exact first.frame (memory3 _ (by omega) (fun c' hc' => ⟨by omega,by omega⟩)
+        (fun c' hc' => ⟨by omega,by omega⟩))
     exact ⟨transport (k-1) (by omega) (by omega),transport k bound (by omega)⟩
-  refine ⟨s3,t1+t2+t3,c1+t2+t3,(run1.thenDo run2).thenDo run3,?_,
-    ⟨pc3,control3,(MainSwapRows.MainPreserved.exceptColumn effect1.main).trans (main2.trans main3),
+  refine ⟨s3,t1+t3,c1+c3,run1.thenDo run3,?_,
+    ⟨pc3,control3,(MainSwapRows.MainPreserved.exceptColumn effect1.main).trans main3,
       pivot1.frame (rowsFrame _ (by omega) (by omega) (by omega)),
-      basis3,?_,stable,later3,?_⟩⟩
-  · change t2≤2+MainSwapRows.iterationBudget .basis*n at budget2
-    change t3≤2+MainSwapRows.iterationBudget .coefficients*(k-1) at budget3
-    have basisCost : MainSwapRows.iterationBudget .basis = 69 := by decide
-    have prefixCost : MainSwapRows.iterationBudget .coefficients = 177 := by decide
-    rw [basisCost] at budget2
-    rw [prefixCost] at budget3
-    unfold swapRowsBudget
+      basis3,prefix3,stable,later3,?_⟩⟩
+  · unfold swapRowsBudget
     omega
-  · simpa only [MainSwapRows.limit,MainSwapRows.rowSlot,MainSwapRows.offset] using prefix3
   · intro slot inside clean
-    exact ((effect1.memory slot inside clean.1).trans (memory2 slot inside clean.2.1)).trans
-      (memory3 slot inside clean.2.2)
+    obtain ⟨_,cleanB⟩ := clean.2.1
+    obtain ⟨_,cleanC⟩ := clean.2.2
+    simp only [MainSwapRows.rowSlot,MainSwapRows.offset,Nat.zero_add] at cleanB cleanC
+    exact (effect1.memory slot inside clean.1).trans
+      (memory3 slot inside (fun c hc => cleanB c hc) (fun c hc => cleanC c hc))
 
 end HermiteSVP.RiscvCandidate.MainSwap
