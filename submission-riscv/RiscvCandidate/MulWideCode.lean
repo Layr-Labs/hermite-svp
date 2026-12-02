@@ -376,33 +376,6 @@ theorem run_pb (D Y : BitVec 64) (sD : SlotSafe D) (sY : SlotSafe Y) (sep : Slot
 
 /-! ### Clearing the first product words -/
 
-def clPreInstructions : List Instr := [.ADDI .x8 .x7 0, .ADDI .x7 .x10 16]
-def clPre (state : State) : State := clPreInstructions.foldl execInstrBr state
-
-theorem clPre_fields (state : State) (D : BitVec 64) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1650))
-    (r10 : state.getReg .x10 = D) :
-    (clPre state).pc = BitVec.ofNat 64 (4096 + 4 * 1652) ∧
-    (clPre state).getReg .x8 = state.getReg .x7 ∧
-    (clPre state).getReg .x7 = pA D 0 ∧
-    (∀ address, (clPre state).getMem address = state.getMem address) ∧
-    (∀ reg, reg ≠ .x7 → reg ≠ .x8 → (clPre state).getReg reg = state.getReg reg) := by
-  simp only [clPre, clPreInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set,
-    reg_pc, reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, ext0, ext16,
-    BitVec.add_zero, reg_zero, r10]
-  refine ⟨by bv_omega, ?_, ?_, fun _ => ?_, ?_⟩
-  all_goals try (first | rfl | trivial | (unfold pA wordAddress; rfl))
-  intro reg h7 h8; cases reg <;> simp_all [reg_zero]
-
-theorem run_clPre (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1650)) :
-    Runs Program.image state (clPre state) 2 2 := by
-  apply run_path clPreInstructions [1650, 1651] state rfl
-  · intro i; fin_cases i <;> rfl
-  · intro i; fin_cases i <;>
-      simp [clPreInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
-  · intro i; fin_cases i <;> decide
-  · intro i; fin_cases i <;> rfl
-  · intro i; fin_cases i <;> rfl
-
 def clInstructions : List Instr := [.SD .x7 .x0 0, .ADDI .x7 .x7 16]
 def clBody (state : State) : State := clInstructions.foldl execInstrBr state
 

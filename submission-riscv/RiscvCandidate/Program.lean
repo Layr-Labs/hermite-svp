@@ -223,7 +223,7 @@ def code : List (BitVec 32) := [
   0xfff98a13, -- addi x20,x19,-1
   -- reduce_column:
   0x001a0c13, -- addi x24,x20,1
-  0x00200537, -- lui x10,512
+  0x7850106f, -- jal x0,pb_2194
   0x00399593, -- slli x11,x19,3
   0x014585b3, -- add x11,x11,x20
   0x00c59593, -- slli x11,x11,12
@@ -1789,7 +1789,7 @@ def code : List (BitVec 32) := [
   0x01038393, -- addi 7 7 16
   0xfc836ce3, -- bltu 6 8 pb
   0x00038413, -- addi 8 7 0
-  0x01050393, -- addi 7 10 16
+  0x1390006f, -- jal x0,fr_2241
   -- cl:
   0x0003b023, -- sd 7 0 0
   0x01038393, -- addi 7 7 16
@@ -2384,7 +2384,94 @@ def code : List (BitVec 32) := [
   0x00024463, -- blt 4 0 lc_swap
   0xb04fe06f, -- jal 0 ('abs', 337)
   -- lc_swap:
-  0xb08fe06f -- jal 0 ('abs', 339)
+  0xb08fe06f, -- jal 0 ('abs', 339)
+  -- pb (inline size-reduction probe: store 2a, then compare 2|a| with d by length and top-down limbs):
+  0x00399513, -- slli 10 19 3
+  0x01450533, -- add 10 10 20
+  0x00c51513, -- slli 10 10 12
+  0x001407b7, -- lui 15 320
+  0x00f50533, -- add 10 10 15
+  0x00cc1593, -- slli 11 24 12
+  0x001c07b7, -- lui 15 448
+  0x00f585b3, -- add 11 11 15
+  0x00200637, -- lui 12 512
+  0x00053283, -- ld 5 10 0
+  0x00563023, -- sd 12 5 0
+  0x00853683, -- ld 13 10 8
+  0x01050313, -- addi 6 10 16
+  0x01060393, -- addi 7 12 16
+  0x00369713, -- slli 14 13 3
+  0x00670733, -- add 14 14 6
+  0x00000213, -- addi 4 0 0
+  0xfff00193, -- addi 3 0 -1
+  0x0201d193, -- srli 3 3 32
+  0x02e30463, -- beq 6 14 pb_ddone
+  -- pb_d:
+  0x00033283, -- ld 5 6 0
+  0x00129413, -- slli 8 5 1
+  0x00347433, -- and 8 8 3
+  0x00446433, -- or 8 8 4
+  0x0083b023, -- sd 7 8 0
+  0x01f2d213, -- srli 4 5 31
+  0x00830313, -- addi 6 6 8
+  0x00838393, -- addi 7 7 8
+  0xfee310e3, -- bne 6 14 pb_d
+  -- pb_ddone:
+  0x0043b023, -- sd 7 4 0
+  0x004686b3, -- add 13 13 4
+  0x00d63423, -- sd 12 13 8
+  0x0085b483, -- ld 9 11 8
+  0x02d4ea63, -- bltu 9 13 pb_reduce
+  0x0296e663, -- bltu 13 9 pb_skip
+  0x00369713, -- slli 14 13 3
+  0x00e60333, -- add 6 12 14
+  0x00e583b3, -- add 7 11 14
+  -- pb_c:
+  0x00c30e63, -- beq 6 12 pb_skip
+  0xff830313, -- addi 6 6 -8
+  0xff838393, -- addi 7 7 -8
+  0x01033283, -- ld 5 6 16
+  0x0103b403, -- ld 8 7 16
+  0xfe8286e3, -- beq 5 8 pb_c
+  0x00546463, -- bltu 8 5 pb_reduce
+  -- pb_skip:
+  0x984fe06f, -- jal 0 ('abs', 288)
+  -- pb_reduce:
+  0x810fe06f, -- jal 0 ('abs', 196)
+  -- fr (mul64 first row: store-only products, no clearing pass):
+  0x00e68733, -- add 14 13 14
+  0x00e53423, -- sd 10 14 8
+  0x00369613, -- slli 12 13 3
+  0x00b60633, -- add 12 12 11
+  0x01060613, -- addi 12 12 16
+  0x01058593, -- addi 11 11 16
+  0x01050393, -- addi 7 10 16
+  0x0005b283, -- ld 5 11 0
+  0x0085b783, -- ld 15 11 8
+  0x01058593, -- addi 11 11 16
+  0x00b631b3, -- sltu 3 12 11
+  0xfff18193, -- addi 3 3 -1
+  0x0037f7b3, -- and 15 15 3
+  0x02079793, -- slli 15 15 32
+  0x00f2e2b3, -- or 5 5 15
+  0x01850313, -- addi 6 10 24
+  0x00000493, -- addi 9 0 0
+  0x00038693, -- addi 13 7 0
+  -- fr_in:
+  0x00033703, -- ld 14 6 0
+  0x02e2b7b3, -- mulhu 15 5 14
+  0x02e28733, -- mul 14 5 14
+  0x00970733, -- add 14 14 9
+  0x009731b3, -- sltu 3 14 9
+  0x003784b3, -- add 9 15 3
+  0x00e6b023, -- sd 13 14 0
+  0x01030313, -- addi 6 6 16
+  0x01068693, -- addi 13 13 16
+  0xfc831ee3, -- bne 6 8 fr_in
+  0x0096b023, -- sd 13 9 0
+  0x01038393, -- addi 7 7 16
+  0xe6c5ee63, -- bltu 11 12 ('abs', 1662)
+  0xee8ff06f -- jal 0 ('abs', 1690)
 ]
 
 def image : Image := ⟨code, []⟩
