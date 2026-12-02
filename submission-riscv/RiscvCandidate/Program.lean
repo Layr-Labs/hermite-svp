@@ -1688,7 +1688,7 @@ def code : List (BitVec 32) := [
   0x407484b3, -- sub 9 9 7
   0x00853603, -- ld 12 10 8
   0x0085b683, -- ld 13 11 8
-  0x40d60733, -- sub 14 12 13
+  0x7a40006f, -- jal x0,ax2_2045
   0x00c6b7b3, -- sltu 15 13 12
   0x40f007b3, -- sub 15 0 15
   0x00f77733, -- and 14 14 15
@@ -2216,7 +2216,105 @@ def code : List (BitVec 32) := [
   0x00450533, -- .add .x10 .x10 .x4
   0xf63290e3, -- .bne .x5 .x3 (bitvec.ofint 13 (-160))
   0x00090a93, -- .addi .x21 .x18 0
-  0xbd0fe06f -- .jal .x0 (bitvec.ofint 21 (-7216))
+  0xbd0fe06f, -- .jal .x0 (bitvec.ofint 21 (-7216))
+  -- ax2 (axpy core v2: unmasked common, T-only and S-only first-pass loops; second pass tracks the last nonzero limb):
+  0x40d60733, -- sub 14 12 13
+  0x00c6b7b3, -- sltu 15 13 12
+  0x40f007b3, -- sub 15 0 15
+  0x00f77733, -- and 14 14 15
+  0x00d70733, -- add 14 14 13
+  0x40e607b3, -- sub 15 12 14
+  0x00d787b3, -- add 15 15 13
+  0x00361613, -- slli 12 12 3
+  0x00a60633, -- add 12 12 10
+  0x01060613, -- addi 12 12 16
+  0x00369693, -- slli 13 13 3
+  0x00b686b3, -- add 13 13 11
+  0x01068693, -- addi 13 13 16
+  0x00371713, -- slli 14 14 3
+  0x00a70733, -- add 14 14 10
+  0x01070713, -- addi 14 14 16
+  0x00379793, -- slli 15 15 3
+  0x00a787b3, -- add 15 15 10
+  0x01078793, -- addi 15 15 16
+  0x01050313, -- addi 6 10 16
+  0x01058393, -- addi 7 11 16
+  0x00000213, -- addi 4 0 0
+  0xfff00193, -- addi 3 0 -1
+  0x0201d193, -- srli 3 3 32
+  0x02f30863, -- beq 6 15 ax2_cdone
+  -- ax2_c:
+  0x00033403, -- ld 8 6 0
+  0x0003b583, -- ld 11 7 0
+  0x02b485b3, -- mul 11 9 11
+  0x00b40433, -- add 8 8 11
+  0x00440433, -- add 8 8 4
+  0x003475b3, -- and 11 8 3
+  0x00b33023, -- sd 6 11 0
+  0x42045213, -- srai 4 8 32
+  0x00830313, -- addi 6 6 8
+  0x00838393, -- addi 7 7 8
+  0xfcf31ce3, -- bne 6 15 ax2_c
+  -- ax2_cdone:
+  0x02c30063, -- beq 6 12 ax2_tdone
+  -- ax2_t:
+  0x00033403, -- ld 8 6 0
+  0x00440433, -- add 8 8 4
+  0x003475b3, -- and 11 8 3
+  0x00b33023, -- sd 6 11 0
+  0x42045213, -- srai 4 8 32
+  0x00830313, -- addi 6 6 8
+  0xfec314e3, -- bne 6 12 ax2_t
+  -- ax2_tdone:
+  0x02d38463, -- beq 7 13 ax2_sdone
+  -- ax2_s:
+  0x0003b583, -- ld 11 7 0
+  0x02b485b3, -- mul 11 9 11
+  0x00458433, -- add 8 11 4
+  0x003475b3, -- and 11 8 3
+  0x00b33023, -- sd 6 11 0
+  0x42045213, -- srai 4 8 32
+  0x00830313, -- addi 6 6 8
+  0x00838393, -- addi 7 7 8
+  0xfed390e3, -- bne 7 13 ax2_s
+  -- ax2_sdone:
+  0x43f25793, -- srai 15 4 63
+  0x00f24233, -- xor 4 4 15
+  0x40f20233, -- sub 4 4 15
+  0x01050313, -- addi 6 10 16
+  0x00000413, -- addi 8 0 0
+  0x00070613, -- addi 12 14 0
+  0x01050713, -- addi 14 10 16
+  0x02c30863, -- beq 6 12 ax2_p2done
+  -- ax2_p2:
+  0x00033583, -- ld 11 6 0
+  0x00f5c5b3, -- xor 11 11 15
+  0x40f585b3, -- sub 11 11 15
+  0x008585b3, -- add 11 11 8
+  0x0035f6b3, -- and 13 11 3
+  0x00d33023, -- sd 6 13 0
+  0x4205d413, -- srai 8 11 32
+  0x00830313, -- addi 6 6 8
+  0x00068463, -- beq 13 0 ax2_p2skip
+  0x00030713, -- addi 14 6 0
+  -- ax2_p2skip:
+  0xfcc31ce3, -- bne 6 12 ax2_p2
+  -- ax2_p2done:
+  0x00820233, -- add 4 4 8
+  0x00463023, -- sd 12 4 0
+  0x00020463, -- beq 4 0 ax2_len
+  0x00860713, -- addi 14 12 8
+  -- ax2_len:
+  0x01050613, -- addi 12 10 16
+  0x40c706b3, -- sub 13 14 12
+  0x0036d693, -- srli 13 13 3
+  0x00d53423, -- sd 10 13 8
+  0x03f7d793, -- srli 15 15 63
+  0x00f2c2b3, -- xor 5 5 15
+  0x00d036b3, -- sltu 13 0 13
+  0x00d2f2b3, -- and 5 5 13
+  0x00553023, -- sd 10 5 0
+  0x00008067 -- jalr 0 1 0
 ]
 
 def image : Image := ⟨code, []⟩

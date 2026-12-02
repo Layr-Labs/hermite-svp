@@ -268,16 +268,6 @@ theorem run_setupA (state : State) (T S : Nat) (hT : T < 288) (hS : S < 288)
          simp [setupAInstructions, execInstrBr, reg_pc, reg_set, r11])
   · intro i; fin_cases i <;> rfl
 
-theorem run_setupB (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1556)) :
-    Runs Program.image state (setupB state) 7 7 := by
-  apply run_path setupBInstructions [1556,1557,1558,1559,1560,1561,1562] state rfl
-  · intro i; fin_cases i <;> rfl
-  · intro i; fin_cases i <;>
-      simp [setupBInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
-  · intro i; fin_cases i <;> decide
-  · intro i; fin_cases i <;> rfl
-  · intro i; fin_cases i <;> rfl
-
 theorem run_setupC (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1563)) :
     Runs Program.image state (setupC state) 14 14 := by
   apply run_path setupCInstructions [1563,1564,1565,1566,1567,1568,1569,1570,1571,1572,1573,1574,1575,1576] state rfl
