@@ -1,5 +1,6 @@
-import RiscvCandidate.ProgramMulBody
+import RiscvCandidate.ProgramMulResult
 import RiscvCandidate.ProgramFrameSpec
+import RiscvCandidate.MulWideRun
 
 namespace HermiteSVP.RiscvCandidate.ProgramMul
 
@@ -18,19 +19,31 @@ structure CallResult (initial finish : State) (leftSign rightSign : Bool)
     (∀ i < 17, address ≠ wordAddress (frameBase initial) (8 * i)) →
     finish.getMem address = initial.getMem address
 
-/-- The actual callable signed multiplication routine, including its 144-byte
-stack frame, both zero paths, all nested digit loops, normalization and return.
-The output must be separate from both operands and the active stack frame.
-The two input slots may coincide. -/
+/-- The callable signed multiplication routine: a jump at `mulIndex` into the
+`mul64` block, which multiplies through packed 64-bit words (`MUL`/`MULHU`),
+writes the canonical product into the destination slot and returns through
+`x1`. The output must be separate from both operands. -/
 def multiplicationCallBudget (leftCount rightCount : Nat) : Nat :=
-  coreCycles leftCount rightCount + 8 * (leftCount + rightCount) + 64
+  MulWide.mul64Cycles leftCount rightCount + 1
 
 theorem multiplicationCallBudget_mono {l r lmax rmax : Nat}
     (left : l ≤ lmax) (right : r ≤ rmax) :
     multiplicationCallBudget l r ≤ multiplicationCallBudget lmax rmax := by
-  unfold multiplicationCallBudget coreCycles
-  gcongr
+  unfold multiplicationCallBudget MulWide.mul64Cycles
+  have a : (l + 1) / 2 ≤ (lmax + 1) / 2 := Nat.div_le_div_right (by omega)
+  have b : (r + 1) / 2 ≤ (rmax + 1) / 2 := Nat.div_le_div_right (by omega)
+  have c := Nat.mul_le_mul a b
+  rw [Nat.mul_assoc 20, Nat.mul_assoc 20]
+  omega
 
+set_option maxRecDepth 10000 in
+theorem jump_mul64 (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * Program.mulIndex)) :
+    Runs Program.image state (execInstrBr state (.JAL .x0 3676)) 1 1 :=
+  Runs.ordinary (fetch_of_code Program.image state 707 (.base (.JAL .x0 3676))
+    (by decide) pc (by rfl)) (by rfl)
+
+set_option maxRecDepth 10000 in
+set_option maxHeartbeats 2000000 in
 theorem run_mul (state : State) (leftSign rightSign : Bool)
     (leftDigits rightDigits : List Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * Program.mulIndex))
@@ -49,59 +62,28 @@ theorem run_mul (state : State) (leftSign rightSign : Bool)
     (rightStored : Stores state (state.getReg .x12) rightSign rightDigits) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ multiplicationCallBudget leftDigits.length rightDigits.length ∧
       CallResult state finish leftSign rightSign leftDigits rightDigits := by
-  let start := saveEnd state
-  have arguments (reg : Reg) (notSp : reg ≠ .x2) : start.getReg reg = state.getReg reg :=
-    saveEnd_registers state reg notSp
-  have preserveSlot (base : BitVec 64) (safe : SlotSafe base)
-      (disjoint : RegionsDisjoint (frameBase state) 144 base Program.integerBytes)
-      (offset : Nat) (inside : offset < Program.integerBytes) :
-      start.getMem (wordAddress base offset) = state.getMem (wordAddress base offset) := by
-    apply saveEnd_memory_frame
-    intro i hi
-    exact wordAddress_separate safe stackSafe disjoint.symm offset (8 * i) inside (by omega)
-  have first : Stores start (start.getReg .x11) leftSign leftDigits := by
-    rw [arguments .x11 (by decide)]
-    exact stored_frame leftStored (preserveSlot _ leftSafe stackLeft)
-  have second : Stores start (start.getReg .x12) rightSign rightDigits := by
-    rw [arguments .x12 (by decide)]
-    exact stored_frame rightStored (preserveSlot _ rightSafe stackRight)
-  have startPC : start.pc = BitVec.ofNat 64 (4096 + 4 * 725) := by
-    rw [saveEnd_pc, pc]
-    rfl
-  obtain ⟨middle, bodySteps, bodyCycles, bodyRun, budget, result⟩ :=
-    run_body start leftSign rightSign leftDigits rightDigits startPC fit
-      (by rw [arguments .x10 (by decide)]; exact destinationSafe)
-      (by rw [arguments .x11 (by decide)]; exact leftSafe)
-      (by rw [arguments .x12 (by decide)]; exact rightSafe)
-      (by rw [arguments .x11 (by decide), arguments .x10 (by decide)]; exact leftDisjoint)
-      (by rw [arguments .x12 (by decide), arguments .x10 (by decide)]; exact rightDisjoint)
-      first second
-  have intact : Intact state middle := by
-    refine ⟨result.sp.trans (saveEnd_sp state), ?_⟩
-    intro i
-    rw [result.frame _ (by
-      rw [arguments .x10 (by decide)]
-      exact outside_slot_from_disjoint stackSafe destinationSafe stackDestination (8 * i.val) (by omega))]
-    exact saveEnd_saved state stackSafe i
-  refine ⟨returnEnd middle, 18 + bodySteps + 19, 18 + bodyCycles + 19,
-    run_framed state middle 707 779 bodySteps bodyCycles
-      (Or.inr (Or.inl rfl)) (Or.inr (Or.inl rfl)) pc result.pc stackSafe intact bodyRun,
-    by unfold multiplicationCallBudget; omega, ?_, intact_return_pc state middle intact, intact_return_sp state middle intact,
-    intact_return_saved state middle intact, ?_⟩
-  · obtain ⟨outSign, outDigits, canonical, value, length⟩ := result.stored
-    refine ⟨outSign, outDigits, ?_, value, length⟩
-    have stored : Stores (returnEnd middle) (start.getReg .x10) outSign outDigits :=
-      stored_frame canonical (by
-        intro offset inside
-        change (returnEnd middle).mem _ = middle.mem _
-        rw [returnEnd_memory])
-    simpa only [arguments .x10 (by decide)] using stored
-  · intro address outside outsideStack
-    change (returnEnd middle).mem address = state.mem address
-    rw [returnEnd_memory]
-    change middle.getMem address = state.getMem address
-    rw [result.frame address (by rwa [arguments .x10 (by decide)])]
-    exact saveEnd_memory_frame state address outsideStack
+  let s1 := execInstrBr state (.JAL .x0 3676)
+  have run1 := jump_mul64 state pc
+  have pc1 : s1.pc = BitVec.ofNat 64 (4096 + 4 * 1626) := by
+    simp [s1, execInstrBr, MachineState.setPC, signExtend21, pc, Program.mulIndex]
+  have regs1 : ∀ reg, s1.getReg reg = state.getReg reg := by
+    intro reg; cases reg <;> simp [s1, execInstrBr, MachineState.setPC, MachineState.setReg, MachineState.getReg]
+  have mem1 : ∀ x, s1.getMem x = state.getMem x := fun _ => rfl
+  obtain ⟨finish, steps, cycles, run2, budget, stored, rpc, rregs, rmem⟩ :=
+    MulWide.run_mul64 s1 (state.getReg .x10) (state.getReg .x11) (state.getReg .x12)
+      leftSign rightSign leftDigits rightDigits destinationSafe leftSafe rightSafe leftDisjoint
+      rightDisjoint fit pc1 (regs1 _) (regs1 _) (regs1 _)
+      (MulWide.stores_congr mem1 _ _ _ leftStored) (MulWide.stores_congr mem1 _ _ _ rightStored)
+  refine ⟨finish, 1 + steps, 1 + cycles, run1.thenDo run2, by unfold multiplicationCallBudget; omega,
+    ⟨stored, ?_, ?_, ?_, ?_⟩⟩
+  · rw [rpc, regs1]
+  · rw [rregs .x2 (by simp [MulWide.MulScratch]), regs1]
+  · intro i
+    have h : ¬ MulWide.MulScratch (savedReg i.val) := by
+      fin_cases i <;> simp [MulWide.MulScratch, savedReg, savedRegisters]
+    rw [rregs _ h, regs1]
+  · intro address outside _
+    rw [rmem address outside, mem1]
 
 theorem multiplication_call_cycle_bound : 1120577 ≤ 2^21 := by decide
 
