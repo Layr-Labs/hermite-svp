@@ -11,14 +11,23 @@ def longSingleLimbBudget (length : Nat) : Nat := 25+25*length
 
 def normalizedEstimateBudget (length : Nat) : Nat := 128+40*length
 
+def radixLongBudget (numerator divisor : Nat) : Nat :=
+  let slots := numerator+1-divisor
+  145+6*numerator+8*(slots+divisor)+(62+41*divisor)*slots
+
+theorem radixLongBudget_mono (divisor : Nat) : Monotone (radixLongBudget · divisor) := by
+  intro smaller larger order
+  have slots : smaller+1-divisor ≤ larger+1-divisor := by omega
+  have cost := Nat.mul_le_mul_left (62+41*divisor) slots
+  dsimp only [radixLongBudget]
+  omega
+
 def selectedWidthBudget (numeratorBits quotientBits divisorLength : Nat) : Nat :=
   let numCap := phaseNumeratorCap numeratorBits quotientBits divisorLength
   if divisorLength ≤ 2 ∧ numCap ≤ 2 then 48
   else if divisorLength=1 then longSingleLimbBudget numCap
   else if quotientBits ≤ 30 then normalizedEstimateBudget divisorLength
-  else max (normalizedEstimateBudget divisorLength)
-    (fallbackDispatchBudget divisorLength + 60 +
-      phaseBudget numCap divisorLength numeratorBits quotientBits (widthCutoff numCap divisorLength))
+  else max (normalizedEstimateBudget divisorLength) (radixLongBudget numCap divisorLength)
 
 def selectedLoopBudget (numeratorBits divisorBits quotientBits : Nat) : Nat :=
   (Finset.range (divisorBits / 32 + 1)).sup
@@ -70,31 +79,15 @@ theorem selected_normalized {numerator divisor numeratorBits quotientBits : Nat}
   · exact le_rfl
   · exact le_max_left _ _
 
-theorem selected_fallback {numerator divisor numeratorBits quotientBits : Nat}
+theorem selected_radixLong {numerator divisor numeratorBits quotientBits : Nat}
     (bounded : numerator ≤ phaseNumeratorCap numeratorBits quotientBits divisor)
-    (wide : 2 < divisor ∨ 2 < numerator) (notSingle : divisor ≠ 1)
-    (shortDivisor : quotientBits ≤ 30 → numerator < divisor) :
-    fallbackDispatchBudget divisor + 60 +
-      phaseBudget numerator divisor numeratorBits quotientBits (widthCutoff numerator divisor) ≤
-      selectedWidthBudget numeratorBits quotientBits divisor := by
-  have fast := selected_normalized bounded wide notSingle
-  by_cases small : quotientBits ≤ 30
-  · have cutoff : widthCutoff numerator divisor=0 := by
-      unfold widthCutoff
-      have := shortDivisor small
-      omega
-    rw [cutoff]
-    have free : phaseBudget numerator divisor numeratorBits quotientBits 0=0 := by
-      simp [phaseBudget,threePhase,limbWork]
-    rw [free]
-    apply le_trans _ fast
-    unfold fallbackDispatchBudget normalizedEstimateBudget
-    split <;> omega
-  · dsimp only [selectedWidthBudget]
-    have exclude : ¬(divisor≤2 ∧ phaseNumeratorCap numeratorBits quotientBits divisor≤2) := by
-      rintro ⟨d,n⟩
-      omega
-    rw [if_neg exclude,if_neg notSingle,if_neg small]
-    exact (Nat.add_le_add_left (phaseBudget_mono_left bounded) _).trans (le_max_right _ _)
+    (wide : 2 < divisor ∨ 2 < numerator) (notSingle : divisor ≠ 1) (large : ¬quotientBits ≤ 30) :
+    radixLongBudget numerator divisor ≤ selectedWidthBudget numeratorBits quotientBits divisor := by
+  dsimp only [selectedWidthBudget]
+  have exclude : ¬(divisor≤2 ∧ phaseNumeratorCap numeratorBits quotientBits divisor≤2) := by
+    rintro ⟨d,n⟩
+    omega
+  rw [if_neg exclude,if_neg notSingle,if_neg large]
+  exact (radixLongBudget_mono divisor bounded).trans (le_max_right _ _)
 
 end HermiteSVP.RiscvCandidate.ProgramDiv

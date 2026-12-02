@@ -13,26 +13,10 @@ set_option maxRecDepth 20000
 set_option maxHeartbeats 1500000
 
 def EstimateStable (s t : State) : Prop :=
-  ∀ reg ∈ [Reg.x1,.x2,.x10,.x16,.x17,.x18,.x19,.x20], t.getReg reg=s.getReg reg
+  ∀ reg ∈ [Reg.x1,.x2,.x5,.x10,.x16,.x17,.x18,.x19,.x20], t.getReg reg=s.getReg reg
 
 theorem EstimateStable.trans {s t u : State} (a : EstimateStable s t) (b : EstimateStable t u) :
     EstimateStable s u := fun reg member => (b reg member).trans (a reg member)
-
-theorem run_estimateFallback (s : State) (pc : s.pc=BitVec.ofNat 64 (4096+4*1181)) :
-    ∃ t, Runs Program.image s t 1 1 ∧ t.pc=BitVec.ofNat 64 (4096+4*930) ∧
-      (∀ reg, t.getReg reg=s.getReg reg) ∧ (∀ address, t.getMem address=s.getMem address) := by
-  let i := Instr.JAL .x0 (-1004)
-  let t := execInstrBr s i
-  have run : Runs Program.image s t 1 1 := by
-    apply ProgramNormalize.run_path [i] [1181] s rfl
-    · intro index; fin_cases index; rfl
-    · intro index; fin_cases index; simpa using pc
-    · intro index; fin_cases index; decide
-    · intro index; fin_cases index; rfl
-    · intro index; fin_cases index; rfl
-  exact ⟨t,run,by simp [t,i,execInstrBr,pcSet,pc,signExtend21],
-    fun reg => by simp [t,i,execInstrBr,regSetReg,MachineState.getReg_setPC],
-    fun addr => by simp [t,i,execInstrBr,MachineState.getMem_setPC,MachineState.getMem_setReg]⟩
 
 private theorem estimate_around (n d scale : Nat) (scalePos : 0<scale) (denPos : 0<d)
     (low : 2^31≤d/scale) (guard : (n/scale)/(d/scale)<2^31) :
@@ -314,7 +298,7 @@ theorem run_guardedEstimate {original s : State} {numerator divisor : List Nat}
 
 def SelectOutcome (t : State) (numerator divisor : List Nat) : Prop :=
   (∃ guess, EstimateInputs t numerator divisor guess) ∨
-  (t.pc=BitVec.ofNat 64 (4096+4*930) ∧
+  (t.pc=BitVec.ofNat 64 (4096+4*1181) ∧
     (limbValue numerator/limbValue divisor≤2^30 → numerator.length<divisor.length))
 
 theorem run_selectEstimate (s : State) (negative : Bool) (numerator divisor : List Nat)
@@ -338,9 +322,7 @@ theorem run_selectEstimate (s : State) (negative : Bool) (numerator divisor : Li
     (w.regs .x5 (by decide) (by decide)).trans dreg
   by_cases reject : numerator.length<divisor.length ∨ divisor.length+1<numerator.length
   · have jumpPC : checked.pc=BitVec.ofNat 64 (4096+4*1181) := by simpa only [if_pos reject] using w.pc
-    obtain ⟨t,run,tPC,stable,memory⟩ := run_estimateFallback checked jumpPC
-    refine ⟨t,_,_,cRun.thenDo run,by split at cCost <;> omega,
-      widthStable.trans (fun reg _ => stable reg),fun addr => (memory addr).trans (w.memory addr),Or.inr ⟨tPC,?_⟩⟩
+    refine ⟨checked,_,_,cRun,by split at cCost <;> omega,widthStable,w.memory,Or.inr ⟨jumpPC,?_⟩⟩
     intro small
     have upper := numerator_length_from_quotient numerator divisor 30 num.2.2.2.2.2.1 den.2.2.2.1 positive small
     omega
@@ -366,9 +348,7 @@ theorem run_selectEstimate (s : State) (negative : Bool) (numerator divisor : Li
     (gMem addr).trans (prepMemory addr)
   rcases g with success | ⟨guardPC,tooLarge⟩
   · exact ⟨guarded,_,_,allRun,by split at cCost <;> omega,allStable,allMemory,Or.inl success⟩
-  · obtain ⟨t,run,tPC,stable,memory⟩ := run_estimateFallback guarded guardPC
-    exact ⟨t,_,_,allRun.thenDo run,by split at cCost <;> omega,
-      allStable.trans (fun reg _ => stable reg),fun addr => (memory addr).trans (allMemory addr),
-      Or.inr ⟨tPC,fun small => (tooLarge small).elim⟩⟩
+  · exact ⟨guarded,_,_,allRun,by split at cCost <;> omega,allStable,allMemory,
+      Or.inr ⟨guardPC,fun small => (tooLarge small).elim⟩⟩
 
 end HermiteSVP.RiscvCandidate.QuotientEstimate

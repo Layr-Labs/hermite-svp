@@ -4,6 +4,7 @@ import RiscvCandidate.ProgramDivOneLimb
 import RiscvCandidate.ProgramDivSelector
 import RiscvCandidate.ProgramDivDispatchBudget
 import RiscvCandidate.ProgramEstimateComplete
+import RiscvCandidate.ProgramRadixComplete
 
 namespace HermiteSVP.RiscvCandidate.ProgramDiv
 
@@ -175,7 +176,7 @@ theorem run_unsigned (entry : State) (negative : Bool) (numerator divisor : List
       have prefixMemory (address : Word) : estimate.getMem address=entry.getMem address :=
         (eMemory address).trans ((branchMem address).trans (selector.memory address))
       have selectedRun := (prefixRun.thenDo branchRun).thenDo eRun
-      rcases outcome with ⟨guess,entered⟩ | ⟨seedPC,shortFallback⟩
+      rcases outcome with ⟨guess,entered⟩ | ⟨radixPC,shortFallback⟩
       · have denSpace : divisor.length<256 := by omega
         obtain ⟨finish,steps,cycles,outQ,outR,run,cost,result⟩ :=
           run_completeEstimate entered numEstimate denEstimate estimateDest denPositive denSpace positive estimateLayout
@@ -188,18 +189,71 @@ theorem run_unsigned (entry : State) (negative : Bool) (numerator divisor : List
         refine ⟨finish,_,_,outQ,outR,selectedRun.thenDo run,?_,keepResult stable prefixMemory result⟩
         unfold selectedLoopBudget
         omega
-      · have quoEstimate : Stores estimate (estimate.getReg .x16) false [] := by
-          rw [localKept .x16 (by simp)]
-          exact ProgramAddSubFrame.stores_mem_eq _ _ _ _ _ quo eMemory
-        obtain ⟨finish,steps,outQ,outR,run,cost,result⟩ :=
-          run_seededScan estimate negative numerator divisor numeratorBits divisorBits quotientBits seedPC
-            ((eRegisters .x1 (by decide)).trans binaryReturn) estimateDest
-            ((eRegisters .x20 (by decide)).trans binaryCounter) numEstimate denEstimate quoEstimate
-            numBound denBound quoBound numRoom denRoom positive estimateLayout
-        have binaryCost := selected_fallback maxN wide single (fun small =>
-          shortFallback (quoBound.trans (Nat.pow_le_pow_right (by decide) small)))
-        refine ⟨finish,_,_,outQ,outR,selectedRun.thenDo run,?_,keepResult stable prefixMemory result⟩
-        unfold selectedLoopBudget
-        omega
+      · have eCount := (eRegisters .x5 (by decide)).trans count
+        have eCounter := (eRegisters .x20 (by decide)).trans binaryCounter
+        obtain ⟨entered,entryRun,entryFields⟩ :=
+          RadixDivision.run_radixEntry estimate numerator.length divisor.length radixPC eCounter eCount
+            ns.2.2.1 ds.2.2.1
+        have entryStable : LoopPreserved estimate entered := by
+          intro reg member
+          exact entryFields.stable reg (by fin_cases member <;> decide)
+        have entryLayout := estimateLayout.of_registers entryStable
+        have entryDest := (entryFields.stable .x10 (by decide)).trans estimateDest
+        have entryMem (address : Word) : entered.getMem address=entry.getMem address :=
+          (entryFields.memory address).trans (prefixMemory address)
+        have entryKept := stable.trans entryStable
+        have enteredNum : Stores entered (entered.getReg .x17) negative numerator := by
+          rw [entryKept .x17 (by simp)]
+          exact ProgramAddSubFrame.stores_mem_eq _ _ _ _ _ ns entryMem
+        have enteredDen : Stores entered (entered.getReg .x18) false divisor := by
+          rw [entryKept .x18 (by simp)]
+          exact ProgramAddSubFrame.stores_mem_eq _ _ _ _ _ ds entryMem
+        have enteredRun := selectedRun.thenDo entryRun
+        by_cases shortN : numerator.length<divisor.length
+        · have quoEntered : Stores entered (entered.getReg .x16) false [] := by
+            rw [entryKept .x16 (by simp)]
+            exact ProgramAddSubFrame.stores_mem_eq _ _ _ _ _ qs entryMem
+          obtain ⟨finish,steps,outQ,outR,run,cost,result⟩ :=
+            run_seededScan entered negative numerator divisor numeratorBits divisorBits quotientBits
+              (by simpa only [if_pos shortN] using entryFields.pc)
+              ((entryFields.stable .x1 (by decide)).trans ((eRegisters .x1 (by decide)).trans binaryReturn))
+              entryDest ((entryFields.stable .x20 (by decide)).trans eCounter)
+              enteredNum enteredDen quoEntered numBound denBound quoBound numRoom denRoom positive entryLayout
+          have cutoff : widthCutoff numerator.length divisor.length=0 := by unfold widthCutoff; omega
+          rw [cutoff] at cost
+          have free : phaseBudget numerator.length divisor.length numeratorBits quotientBits 0=0 := by
+            simp [phaseBudget,threePhase,limbWork]
+          rw [free] at cost
+          have fastCost := selected_normalized maxN wide single
+          have branchBound : fallbackDispatchBudget divisor.length≤7 := by
+            unfold fallbackDispatchBudget
+            split <;> omega
+          unfold normalizedEstimateBudget at fastCost
+          refine ⟨finish,_,_,outQ,outR,enteredRun.thenDo run,?_,keepResult entryKept entryMem result⟩
+          unfold selectedLoopBudget
+          omega
+        · have long : divisor.length≤numerator.length := Nat.not_lt.mp shortN
+          have nLen := LimbCapacity.length_le_of_le_pow numerator _ ns.2.2.2.2.2.1 numBound
+          have space : numerator.length<256 := by omega
+          have large : ¬quotientBits≤30 := fun small =>
+            shortN (shortFallback (quoBound.trans (Nat.pow_le_pow_right (by decide) small)))
+          obtain ⟨finish,steps,cycles,outQ,outR,run,cost,result⟩ :=
+            RadixDivision.run_radixLong entered negative numerator divisor
+              (by simpa only [if_neg shortN] using entryFields.pc) entryFields.length
+              ((entryFields.stable .x5 (by decide)).trans eCount) enteredNum enteredDen atLeastTwo long space
+              positive entryDest entryLayout
+              (fun state digits pc raw safe => ProgramNormalize.run_normalize state false digits pc raw safe)
+          have permitted := selected_radixLong maxN wide single large
+          have branchBound : fallbackDispatchBudget divisor.length≤7 := by
+            unfold fallbackDispatchBudget
+            split <;> omega
+          have slots : numerator.length+1-divisor.length=numerator.length-divisor.length+1 := by omega
+          dsimp only [radixLongBudget] at permitted
+          rw [slots] at permitted
+          have extra := Nat.mul_le_mul_right (numerator.length-divisor.length+1)
+            (by omega : 60+41*divisor.length ≤ 62+41*divisor.length)
+          refine ⟨finish,_,_,outQ,outR,enteredRun.thenDo run,?_,keepResult entryKept entryMem result⟩
+          unfold selectedLoopBudget
+          omega
 
 end HermiteSVP.RiscvCandidate.ProgramDiv
