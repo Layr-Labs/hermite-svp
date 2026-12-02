@@ -648,7 +648,7 @@ def pointerInstructions : List Instr :=
   [.SUB .x8 .x6 .x12, .SLLI .x14 .x14 3, .ADD .x14 .x14 .x12, .ADDI .x14 .x14 16,
    .SLLI .x13 .x13 3, .ADD .x13 .x13 .x11, .ADDI .x13 .x13 16, .SLLI .x15 .x15 3,
    .ADD .x12 .x12 .x8, .ADD .x6 .x11 .x8, .ADDI .x7 .x13 0, .LUI .x9 536, .ADDI .x9 .x9 16,
-   .ADD .x11 .x9 .x15, .JAL .x5 276]
+   .ADD .x11 .x9 .x15, .JAL .x5 3656]
 def pointerEnd (state : State) : State := pointerInstructions.foldl execInstrBr state
 
 theorem shl3 (x : BitVec 64) : x <<< (3 : BitVec 6).toNat = x * 8#64 := by
@@ -670,7 +670,7 @@ theorem pointerEnd_fields (state : State) (num den N D a : Nat) (hN : N < 2 ^ 20
     (r11 : state.getReg .x11 = workSlot num) (r12 : state.getReg .x12 = workSlot den)
     (r13 : state.getReg .x13 = BitVec.ofNat 64 N) (r14 : state.getReg .x14 = BitVec.ofNat 64 D)
     (r15 : state.getReg .x15 = BitVec.ofNat 64 N - BitVec.ofNat 64 D + 1#64) :
-    (pointerEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1499) ∧
+    (pointerEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 2344) ∧
     (pointerEnd state).getReg .x5 = BitVec.ofNat 64 (4096 + 4 * 1431) ∧
     (pointerEnd state).getReg .x6 = wordAddress (workSlot num) (16 + 8 * a) ∧
     (pointerEnd state).getReg .x7 = wordAddress (workSlot num) (16 + 8 * N) ∧

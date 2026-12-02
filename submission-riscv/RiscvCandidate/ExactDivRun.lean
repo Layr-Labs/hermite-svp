@@ -1,5 +1,5 @@
 import RiscvCandidate.ExactDivTheory
-import RiscvCandidate.ExactColCode
+import RiscvCandidate.ExtractFast
 
 /-!
 The complete exact division call: correctness of the stored quotient, the
@@ -12,7 +12,7 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 4000000
 
 /-- Cycle bound of one exact division with divisor length `D` and quotient window `Q`. -/
-def exactDivCycles (D Q : Nat) : Nat := 125 + 21 * D + 21 * Q + colCycles D 0 Q
+def exactDivCycles (D Q : Nat) : Nat := 145 + 14 * D + 14 * Q + colCycles D 0 Q
 
 /-- Registers kept by every segment of the routine. -/
 def Keep (a b : State) : Prop :=
@@ -251,10 +251,10 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
       (by decide) (by decide) (by decide), x4_5]
   -- step 6: extract the numerator window into slot 280
   obtain ⟨s7, run7, pc7, written7, frame7, regs7⟩ :=
-    run_extract num 280 N a t Q (fun k => nd.getD k 0) (by omega) (by decide) (by omega) (by omega)
-      (by omega) (by omega) ht
+    run_extractFast num 280 N a t Q (fun k => nd.getD k 0) (by omega) (by decide) (by omega) (by omega)
+      haQ (by omega) (by omega) ht
       (fun k hk => by rw [← limbValue_digit nd nvalid k]; exact Nat.mod_lt _ B_pos)
-      Q 0 s6 (by omega) hQpos pc6
+      hQpos s6 pc6
       (by intro k hk; rw [mem6, mem45, nmem3 k hk]) x3_6 x4_6 (by rw [x6_6, Nat.add_zero]) x7_6
       (by rw [x9_6]) x11_6
   have pc7' : s7.pc = BitVec.ofNat 64 (4096 + 4 * 1431) := by rw [pc7, x5_6]; decide
@@ -278,10 +278,10 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
     intro reg h5 h6 h7 h9 h11 h13 h14; rw [regs8' reg h5 h6 h7 h9 h11 h13 h14, jal0_regs]
   -- step 8: extract the `E` effective divisor limbs into slot 281
   obtain ⟨s9, run9, pc9, written9, frame9, regs9⟩ :=
-    run_extract den 281 D a t E (fun k => dd.getD k 0) (by omega) (by decide) (by omega) (by omega)
-      (by omega) (by omega) ht
+    run_extractFast den 281 D a t E (fun k => dd.getD k 0) (by omega) (by decide) (by omega) (by omega)
+      (by omega) (by omega) (by omega) ht
       (fun k hk => by rw [← limbValue_digit dd dvalid k]; exact Nat.mod_lt _ B_pos)
-      E 0 s8 (by omega) (by omega) pc8
+      (by omega) s8 pc8
       (by
         intro k hk
         rw [mem8, frame7 _ (fun i _ _ => ws_ne den 280 _ _ (by omega) (by decide) (by omega) (by omega) (by omega)),
