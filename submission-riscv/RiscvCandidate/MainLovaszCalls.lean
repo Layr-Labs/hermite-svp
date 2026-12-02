@@ -1,4 +1,5 @@
 import RiscvCandidate.MainLovaszCompare
+import RiscvCandidate.LovaszCycles
 
 namespace HermiteSVP.RiscvCandidate.MainLovasz
 
@@ -80,19 +81,19 @@ theorem run_sumCall (state : State) (k : Nat) (left right : Int) (bound : k < 8)
     (control : Control state k)
     (lhs : StoresInt state (workSlot 256) left)
     (rhs : StoresInt state (workSlot 257) right)
-    (leftBound : left.natAbs ≤ 2^5506) (rightBound : right.natAbs ≤ 2^5506) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 6501 ∧
+    (leftBound : left.natAbs ≤ 2^lovaszProductBits k) (rightBound : right.natAbs ≤ 2^lovaszProductBits k) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ addSubCallBudget (lovaszProductBits k) + 4 ∧
       CallResult state finish .sum k (left+right) := by
   have args := callEnd_arguments .sum state k control.index control.previous control.next
   have prepare := callEnd_effect .sum state
   have fields := callEnd_control .sum state pc
   obtain ⟨finish,steps,run,budget,result⟩ :=
-    run_workAddSub (callEnd .sum state) 278 256 257 left right false
+    run_workAddSubBounded (callEnd .sum state) 278 256 257 left right false (lovaszProductBits k)
       fields.1 (args.1 (by decide)) args.2.1 (args.2.2 (by decide) (by decide) (by decide))
       (prepare.frame _ (by decide) (by simp) lhs)
       (prepare.frame _ (by decide) (by simp) rhs)
       (by decide) (by decide) (by decide) (by decide) (by decide)
-      leftBound rightBound (control.after prepare.main).stack
+      leftBound rightBound (by unfold lovaszProductBits; omega) (control.after prepare.main).stack
   refine ⟨finish,4+steps,(run_callSetup .sum state pc).thenDo run,by omega,
     ⟨result.stored,?_,?_⟩⟩
   · rw [result.pc,fields.2,return_aligned]

@@ -67,9 +67,9 @@ theorem run_lovasz {n : Nat} (state : State) (native : LLLState n n) (k : Fin n)
     (stored : NativeStored state native)
     (deltaNumerator : StoresInt state (workSlot 284) 77)
     (deltaDenominator : StoresInt state (workSlot 285) 96)
-    (determinants : ∀ j, native.d.get j ≤ 2^280)
-    (coefficientBound : (pivotCoefficient native k).natAbs ≤ 2^279) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 16125 ∧
+    (determinants : ∀ j, native.d.get j ≤ 2^(35*j.val))
+    (coefficientBound : (pivotCoefficient native k).natAbs ≤ 2^(35*k.val-1)) :
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ outerLovaszBudget k.val - 4 ∧
       finish.pc = BitVec.ofNat 64
         (4096 + 4 * if leftValue native k < rightValue native k then 339 else 337) ∧
       Control finish k.val ∧ NativeStored finish native ∧
@@ -100,9 +100,9 @@ theorem run_lovasz {n : Nat} (state : State) (native : LLLState n n) (k : Fin n)
     simpa [pivotDeterminant,determinantSlot_work] using stored.determinants
       ⟨k.val,Nat.lt_succ_of_lt k.isLt⟩
   obtain ⟨computed,t1,c1,arithmeticRun,arithmeticBudget,arithmeticPC,arithmeticControl,
-      numeratorStored,leftStored,rightStored,arithmeticEffect⟩ :=
+      numeratorStored,leftStored,rightStored,arithmeticEffect,leftBound,rightBound⟩ :=
     run_arithmetic (initialEnd state) k.val (nextDeterminant native k) (previousDeterminant native k)
-      (pivotCoefficient native k) (pivotDeterminant native k) (by have h:=k.isLt; omega)
+      (pivotCoefficient native k) (pivotDeterminant native k) positive (by have h:=k.isLt; omega)
       initial.2.1 initial.1 nextStored previousStored coefficientStored pivotStored
       (transfer deltaNumerator) (transfer deltaDenominator)
       (by simpa [nextDeterminant] using determinants ⟨k.val+1,Nat.succ_lt_succ k.isLt⟩)
@@ -111,7 +111,7 @@ theorem run_lovasz {n : Nat} (state : State) (native : LLLState n n) (k : Fin n)
       (by simpa [pivotDeterminant] using determinants ⟨k.val,Nat.lt_succ_of_lt k.isLt⟩)
   obtain ⟨finish,t2,testRun,testBudget,testPC,testControl,testEffect⟩ :=
     run_test computed k.val (leftValue native k) (rightValue native k)
-      arithmeticPC arithmeticControl leftStored rightStored
+      arithmeticPC arithmeticControl leftStored rightStored leftBound rightBound
       (by
         unfold leftValue numerator
         apply mul_nonneg ?_ (by decide)
@@ -124,7 +124,7 @@ theorem run_lovasz {n : Nat} (state : State) (native : LLLState n n) (k : Fin n)
       fun i j lower => transfer (stored.coefficients i j lower),
       fun i => transfer (stored.determinants i)⟩
   refine ⟨finish,2+t1+t2,2+c1+t2,((run_initial state pc).thenDo arithmeticRun).thenDo testRun,
-    by omega,testPC,testControl,?_,?_,?_⟩
+    by unfold outerLovaszBudget; omega,testPC,testControl,?_,?_,?_⟩
   · apply nativeStored_frame native nle initialStored effect
     intro slot member
     simp only [List.append_nil,List.mem_cons,List.not_mem_nil,or_false] at member

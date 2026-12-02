@@ -38,23 +38,24 @@ theorem native_sizeReduced_gramDet_bound {n : Nat} (basis : Hex.Matrix Int n n)
     (hn : 0 < n) (nle : n ≤ 8)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent) (processed k : Nat) (i : Fin (n+1)) :
-    ((nativeOuter basis hn processed).state.sizeReduce k).d.get i ≤ 2 ^ 280 := by
+    ((nativeOuter basis hn processed).state.sizeReduce k).d.get i ≤ 2 ^ (35 * i.val) := by
   rw [LLLState.sizeReduce_d]
-  exact nativeOuter_smallGramDet basis hn nle fits independent processed i
+  exact nativeOuter_gramDet_bound basis hn nle fits independent processed i
 
 theorem native_sizeReduced_pivot_bound {n : Nat} (basis : Hex.Matrix Int n n)
     (hn : 0 < n) (nle : n ≤ 8)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent) (processed : Nat) (k : Fin n) (positive : 0 < k.val) :
-    (pivotCoefficient ((nativeOuter basis hn processed).state.sizeReduce k.val) k).natAbs ≤ 2 ^ 279 := by
+    (pivotCoefficient ((nativeOuter basis hn processed).state.sizeReduce k.val) k).natAbs ≤ 2 ^ (35*k.val-1) := by
   let before := nativeOuter basis hn processed
   have good := nativeOuter_good basis hn independent processed
   have raw := LLLState.sizeReduce_ν_bound before.state k.val k.isLt good.1 good.2
     (k.val - 1) (by omega)
-  have determinant := nativeOuter_smallGramDet basis hn nle fits independent processed
+  have determinant := nativeOuter_gramDet_bound basis hn nle fits independent processed
     ⟨k.val - 1 + 1, Nat.succ_lt_succ (previousRow k).isLt⟩
-  have width : 2 ^ 280 = 2 * (2 : Nat) ^ 279 := by decide
-  rw [width] at determinant
+  have indexWidth : 35 * (k.val - 1 + 1) = (35*k.val-1)+1 := by omega
+  change _ ≤ 2 ^ (35 * (k.val - 1 + 1)) at determinant
+  rw [indexWidth, pow_succ, Nat.mul_comm (2^(35*k.val-1)) 2] at determinant
   change 2 * (pivotCoefficient (before.state.sizeReduce k.val) k).natAbs ≤ _ at raw
   exact Nat.le_of_mul_le_mul_left (raw.trans determinant) (by decide)
 
@@ -65,7 +66,7 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
     (running : (nativeOuter basis hn processed).index<n)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles ≤ reductionSweepBudget (nativeOuter basis hn processed).index (nativeOuter basis hn processed).index + 16129 ∧ OuterTestResult finish basis hn processed running := by
+      cycles ≤ reductionSweepBudget (nativeOuter basis hn processed).index (nativeOuter basis hn processed).index + outerLovaszBudget (nativeOuter basis hn processed).index ∧ OuterTestResult finish basis hn processed running := by
   let position := nativeOuter basis hn processed
   let k : Fin n := currentRow position running
   have kpos : 0<k.val := position.index_pos
@@ -116,6 +117,8 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
     apply testEffect.frame _ (by have := index.isLt; omega) _ atInitial
     simp; omega
   change reduceCycles ≤ reductionSweepBudget (nativeOuter basis hn processed).index (nativeOuter basis hn processed).index at reduceCost
+  change testCycles ≤ outerLovaszBudget (nativeOuter basis hn processed).index - 4 at testCost
+  have enough : 4 ≤ outerLovaszBudget (nativeOuter basis hn processed).index := by unfold outerLovaszBudget; omega
   exact ⟨finish,4+reduceSteps+testSteps,4+reduceCycles+testCycles,
     (guard.1.thenDo reduceRun).thenDo testRun,by omega,testPC,
     testDimension.trans reducedDimension,testControl,testFuel.trans reducedFuel,
