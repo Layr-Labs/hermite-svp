@@ -53,7 +53,7 @@ def swapLaterIterationBudget (k denBits : Nat) : Nat :=
 
 /-- Exchange of the two basis rows (19-bit coordinates) and of the two
 coefficient prefixes before column `k-1` (210-bit entries), both loop entries included. -/
-def swapRowsBudget (n k : Nat) : Nat := 4 + 69 * n + 177 * (k - 1)
+def swapRowsBudget (n k : Nat) : Nat := 18 + 15 * n + 39 * (k - 1)
 
 def swapContinuationBudget (n k denBits : Nat) : Nat :=
   swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + swapRowsBudget n k + 6 + swapLaterIterationBudget k denBits * (n - (k + 1))

@@ -1,4 +1,4 @@
-import RiscvCandidate.MulWideCode
+import RiscvCandidate.MulWideFirst
 
 /-!
 The full `mul64` block: signed limb multiplication through packed 64-bit words.
@@ -60,7 +60,7 @@ def MulScratch (reg : Reg) : Prop :=
     reg = .x12 ∨ reg = .x13 ∨ reg = .x14 ∨ reg = .x15
 
 def mul64Cycles (l r : Nat) : Nat :=
-  37 + 21 * ((l + 1) / 2 + (r + 1) / 2) + 20 * ((l + 1) / 2) * ((r + 1) / 2)
+  35 + 21 * ((l + 1) / 2) + 14 * ((r + 1) / 2) + 20 * ((l + 1) / 2) * ((r + 1) / 2)
 
 theorem stores_limb {state : State} {X : BitVec 64} {s : Bool} {d : List Nat} (st : Stores state X s d) :
     ∀ k < d.length, state.getMem (limbA X k) = BitVec.ofNat 64 (d.getD k 0) := by
@@ -84,7 +84,7 @@ theorem run_main (s : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : List Na
     (r13 : s.getReg .x13 = BitVec.ofNat 64 ld.length) (r14 : s.getReg .x14 = BitVec.ofNat 64 rd.length)
     (left : Stores s X ls ld) (right : Stores s Y rs rd) :
     ∃ finish steps cycles, Runs Program.image s finish steps cycles ∧
-      cycles = 33 + 21 * ((ld.length + 1) / 2 + (rd.length + 1) / 2) +
+      cycles ≤ 31 + 21 * ((ld.length + 1) / 2) + 14 * ((rd.length + 1) / 2) +
         20 * ((ld.length + 1) / 2) * ((rd.length + 1) / 2) ∧
       (∃ outSign outDigits, Stores finish D outSign outDigits ∧
         signedLimbValue outSign outDigits = signedLimbValue ls ld * signedLimbValue rs rd ∧
@@ -117,38 +117,34 @@ theorem run_main (s : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : List Na
         intro k hk
         rw [frameA _ (by rw [← D_wa D]; exact limbX_ne_D sY sD sepY k 0 (by omega) (by omega)), ymem0 k hk])
       (by intro x hx; omega)
-  -- clearing
-  have pcC := (clPre_fields sB D pcB (by
-    rw [regB .x10 (by decide) (by decide) (by decide) (by decide) (by decide),
-      regA .x10 (by decide) (by decide) (by decide) (by decide), r10])).1
-  have fC := clPre_fields sB D pcB (by
-    rw [regB .x10 (by decide) (by decide) (by decide) (by decide) (by decide),
-      regA .x10 (by decide) (by decide) (by decide) (by decide), r10])
-  have runC := run_clPre sB pcB
-  let sC := clPre sB
-  obtain ⟨sD', runD, pcD, zeroD, frameD, regD⟩ :=
-    run_cl D sD ((L2 + 1) / 2) (by omega) ((L2 + 1) / 2 + 1) 0 sC (by omega) (by omega) fC.1 fC.2.2.1
-      (by rw [fC.2.1, x7B])
+  -- end pointer and the jump to the first-row block
+  have fP := endPtr_fields sB pcB
+  have runP := run_endPtr sB pcB
+  let sP := endPtr sB
+  have runJ := run_jal0' sP 1651 (BitVec.ofInt 21 2360) fP.1 (by decide) rfl
+  let sD' := execInstrBr sP (.JAL .x0 (BitVec.ofInt 21 2360))
+  have pcD : sD'.pc = BitVec.ofNat 64 (4096 + 4 * 2241) := by
+    rw [jal0_pc', fP.1]; decide
   -- registers before the prep segment
   have regBD : ∀ reg, reg ≠ .x3 → reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x7 → reg ≠ .x8 → reg ≠ .x9 →
       reg ≠ .x15 → sD'.getReg reg = s.getReg reg := by
     intro reg a b c d e f g
-    rw [regD reg d, fC.2.2.2.2 reg d e, regB reg a c d f g, regA reg b c d e]
+    rw [jal0_regs', fP.2.2.2 reg e, regB reg a c d f g, regA reg b c d e]
   have memBD' : ∀ address, (∀ x < (L2 + 1) / 2, address ≠ bA D x) →
       (∀ x, x ≤ (L2 + 1) / 2 → address ≠ pA D x) → sD'.getMem address = sA.getMem address := by
-    intro address h2 h3
-    rw [frameD address (fun x _ hx => h3 x hx), fC.2.2.2.1, frameB address h2]
+    intro address h2 _
+    rw [jal0_mem', fP.2.2.1, frameB address h2]
   have memBD : ∀ address, address ≠ D → (∀ x < (L2 + 1) / 2, address ≠ bA D x) →
       (∀ x, x ≤ (L2 + 1) / 2 → address ≠ pA D x) → sD'.getMem address = s.getMem address := by
     intro address h1 h2 h3
     rw [memBD' address h2 h3, frameA address h1]
   -- prep
-  have fE := prepEnd_fields sD' D X L1 L2 (by omega) pcD
+  have fE := prepEnd_fields2 sD' D X L1 L2 (by omega) pcD
     (by rw [regBD .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r10])
     (by rw [regBD .x11 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r11])
     (by rw [regBD .x13 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r13])
     (by rw [regBD .x14 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r14])
-  have runE := run_prep sD' D sD pcD
+  have runE := run_prep2 sD' D sD pcD
     (by rw [regBD .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r10])
   let sE := prepEnd sD'
   have regE : ∀ reg, reg ≠ .x7 → reg ≠ .x11 → reg ≠ .x12 → reg ≠ .x14 → sE.getReg reg = sD'.getReg reg :=
@@ -156,15 +152,14 @@ theorem run_main (s : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : List Na
   have memE : ∀ address, address ≠ D + 8#64 → sE.getMem address = sD'.getMem address := by
     intro address h; rw [fE.2.2.2.2.1, if_neg h]
   have x8E : sE.getReg .x8 = bA D ((L2 + 1) / 2) := by
-    rw [regE .x8 (by decide) (by decide) (by decide) (by decide), regD .x8 (by decide), fC.2.1, x7B]
+    rw [regE .x8 (by decide) (by decide) (by decide) (by decide), jal0_regs', fP.2.1, x7B]
   -- rows
   let A := pack (fz E L1)
   let Bf := pack (fz F L2)
   let P0 : ℕ → ℕ := fun _ => 0
-  obtain ⟨sF, stepsF, runF, pcF, x13F, memF, frameF, regF⟩ :=
-    run_rows D X sD sX sepX L1 (by omega) E hE Bf (pack_lt _ (fz_lt F L2 hF)) ((L2 + 1) / 2) (by omega)
-      (by omega) P0 (fun _ => by show 0 < 2 ^ 64; positivity) (fun _ _ => rfl) ((L1 + 1) / 2) 0 sE
-      (by omega) (by omega) fE.1
+  obtain ⟨sF, stepsF, cyclesF, runF, cycF, pcF, x13F, memF, frameF, regF⟩ :=
+    run_rows0 D X sD sX sepX L1 (by omega) (by omega) E hE Bf (pack_lt _ (fz_lt F L2 hF)) ((L2 + 1) / 2)
+      (by omega) (by omega) sE fE.1
       (by rw [regE .x10 (by decide) (by decide) (by decide) (by decide),
         regBD .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r10])
       fE.2.2.1 fE.2.1 fE.2.2.2.1 x8E
@@ -176,12 +171,8 @@ theorem run_main (s : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : List Na
             (fun x _ => limbX_ne_D sX sD sepX k (16 + 16 * x) (by omega) (by omega)), xmem0 k hk])
       (by
         intro x hx
-        rw [memE (bA D x) (fun e => wa_ne sD (24 + 16 * x) 8 (by omega) (by omega) (by omega) e), frameD (bA D x)
-          (fun y _ _ e => pA_bA sD y x (by omega) (by omega) e.symm), fC.2.2.2.1, bmemB x hx])
-      (by
-        intro x hx
-        rw [memE (pA D x) (fun e => wa_ne sD (16 + 16 * x) 8 (by omega) (by omega) (by omega) e),
-          zeroD x (by omega) (by omega)]; rfl)
+        rw [memE (bA D x) (fun e => wa_ne sD (24 + 16 * x) 8 (by omega) (by omega) (by omega) e), jal0_mem',
+          fP.2.2.1, bmemB x hx])
   -- unpack
   let N := (L1 + 1) / 2 + (L2 + 1) / 2
   let P := rows P0 A Bf ((L2 + 1) / 2) ((L1 + 1) / 2)
@@ -212,7 +203,7 @@ theorem run_main (s : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : List Na
   have topH : sH.getMem (limbA D (L - 1)) = BitVec.ofNat 64 t := memH (L - 1) (by omega) (by omega)
   have fI := finEnd_fields sH D L t (by omega) (by omega) (unpack_lt P hP _) x10H lenH topH
   have runI := run_fin sH D sD L (by omega) (by omega) pcH x10H lenH
-  have run := ((((((((runA.thenDo runB).thenDo runC).thenDo runD).thenDo runE).thenDo runF).thenDo runG).thenDo
+  have run := ((((((((runA.thenDo runB).thenDo runP).thenDo runJ).thenDo runE).thenDo runF).thenDo runG).thenDo
     runH).thenDo runI)
   -- value of the product
   have valA : val64 A ((L1 + 1) / 2) = limbValue ld := by
@@ -257,7 +248,9 @@ theorem run_main (s : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : List Na
   have d8 : (D + 8 : BitVec 64) = D + 8#64 := rfl
   have notL : ∀ k, k < 400 → limbA D k ≠ D + 8#64 :=
     fun k h1 e => wa_ne sD (16 + 8 * k) 8 (by omega) (by omega) (by omega) e
-  refine ⟨finEnd sH, _, _, run, by ring, ⟨xor ls rs, out, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
+  refine ⟨finEnd sH, _, _, run, ?_, ⟨xor ls rs, out, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
+  · have hN : N = (L1 + 1) / 2 + (L2 + 1) / 2 := rfl
+    rw [hN]; nlinarith [cycF]
   · -- the stored result
     refine ⟨?_, ?_, ?_, digitList_valid _ (unpack_lt P hP) 0 Lout, ?_, fun _ => outTop, ?_⟩
     · have nD : ∀ off, off < 4096 → off ≠ 0 → D ≠ wordAddress D off := fun off h1 h2 e =>
@@ -354,7 +347,7 @@ theorem run_mul64 (state : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : Li
     intro reg h; simp only [MulScratch, not_or] at h
     exact reg1 reg h.2.2.2.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.2.2.2.1
   have x10_1 : s1.getReg .x10 = D := by rw [reg1 .x10 (by decide) (by decide), r10]
-  have budget : 37 ≤ mul64Cycles ld.length rd.length := by unfold mul64Cycles; omega
+  have budget : 35 ≤ mul64Cycles ld.length rd.length := by unfold mul64Cycles; omega
   by_cases z1 : ld.length = 0
   · have run2 := run_beq_taken s1 1628 .x13 .x0 324 f1.1 (by decide) rfl
       (by rw [x13, z1, reg_zero])
@@ -394,7 +387,7 @@ theorem run_mul64 (state : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : Li
           (by rw [reg_pc, reg_pc, x13]) (by rw [reg_pc, reg_pc, x14])
           (stores_congr mem3 X ls ld left) (stores_congr mem3 Y rs rd right)
       refine ⟨_, _, _, ((run1.thenDo run2).thenDo run3).thenDo run4, ?_, res, ?_, ?_, ?_⟩
-      · rw [cyc]; unfold mul64Cycles; omega
+      · unfold mul64Cycles; omega
       · rw [rpc, reg_pc, reg_pc, keep1 .x1 (by simp [MulScratch])]
       · intro reg h; rw [rreg reg h, reg_pc, reg_pc, keep1 reg h]
       · intro address o; rw [rmem address o, mem3]
