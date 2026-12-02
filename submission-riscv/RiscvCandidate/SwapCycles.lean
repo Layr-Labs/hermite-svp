@@ -1,7 +1,7 @@
 import RiscvCandidate.ProgramDivCall
 import RiscvCandidate.ProgramMulCall
 import RiscvCandidate.MainPrimitives
-import RiscvCandidate.ExactDivWork
+import RiscvCandidate.ExactDivPreWork
 
 /-! Operand widths and cycle allowances by active swap index. -/
 namespace HermiteSVP.RiscvCandidate
@@ -31,18 +31,17 @@ def swapProductBudget (firstBits secondBits : Nat) : Nat :=
 def swapLaterPreviousBudget (k denBits : Nat) : Nat :=
   swapProductBudget (gramDetBits (k - 1)) (swapCoefficientBits k denBits k) +
     swapProductBudget (denBits-1) (swapCoefficientBits k denBits (k- 1)) +
-    ExactDiv.exactDivBudget denBits (swapCoefficientBits k denBits (k-1)) +
-    MainExecution.addSubCallBudget (swapPreviousNumeratorBits k denBits) + 22
+    ExactDiv.exactDivPreBudget denBits (swapCoefficientBits k denBits (k-1)) +
+    MainExecution.addSubCallBudget (swapPreviousNumeratorBits k denBits) + 32
 
 def swapLaterCurrentBudget (k denBits : Nat) : Nat :=
   swapProductBudget (gramDetBits (k + 1)) (swapCoefficientBits k denBits (k- 1)) +
     swapProductBudget (denBits-1) (swapCoefficientBits k denBits k) +
-    ExactDiv.exactDivBudget denBits (swapCoefficientBits k denBits k) +
-    MainExecution.addSubCallBudget (swapCurrentNumeratorBits k denBits) + 22
+    ExactDiv.exactDivPreBudget denBits (swapCoefficientBits k denBits k) +
+    MainExecution.addSubCallBudget (swapCurrentNumeratorBits k denBits) + 32
 
 def swapLaterCopyBudget (k denBits : Nat) : Nat :=
-  2 * MainExecution.copyCallBudget (swapCoefficientBits k denBits (k-1)) +
-    2 * MainExecution.copyCallBudget (swapCoefficientBits k denBits k) + 28
+  MainExecution.copyCallBudget (swapCoefficientBits k denBits (k-1)) + 8
 
 def swapPivotCopyBudget (denBits : Nat) : Nat :=
   2 * MainExecution.copyCallBudget denBits +
@@ -53,7 +52,7 @@ def swapLaterIterationBudget (k denBits : Nat) : Nat :=
 
 /-- Exchange of the two basis rows (19-bit coordinates) and of the two
 coefficient prefixes before column `k-1` (210-bit entries), both loop entries included. -/
-def swapRowsBudget (n k : Nat) : Nat := 4 + 69 * n + 177 * (k - 1)
+def swapRowsBudget (n k : Nat) : Nat := 18 + 15 * n + 39 * (k - 1)
 
 def swapContinuationBudget (n k denBits : Nat) : Nat :=
   swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + swapRowsBudget n k + 6 + swapLaterIterationBudget k denBits * (n - (k + 1))

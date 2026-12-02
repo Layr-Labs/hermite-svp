@@ -25,6 +25,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
       (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits (k-1) ∧
       (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits k)
     (pivotDivisible : values.determinant k ∣ numerator values k)
+    (numeratorNonzero : numerator values k ≠ 0)
     (laterDivisible : ∀ r, k < r → r < n →
       values.determinant k ∣ values.determinant (k-1)*values.coefficient r k+
         values.coefficient k (k-1)*values.coefficient r (k-1) ∧
@@ -40,7 +41,8 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
   have bound : k<8 := by omega
   obtain ⟨middle,frontSteps,frontCycles,frontRun,frontBudget,front⟩ :=
     run_front state n k values denBits denBitsCap positiveIndex hk hn pc control dimension input numStored oneStored
-      numeratorBound denWidth pivotPositive pivotCoefficientBound pivotQuotientBound pivotDivisible basisSmall prefixSmall
+      numeratorBound denWidth pivotPositive pivotCoefficientBound pivotQuotientBound pivotDivisible numeratorNonzero
+      basisSmall prefixSmall
   obtain ⟨finish,steps,cycles,run,budget,finishPc,finishControl,main,stable,later,memory⟩ :=
     MainSwapLater.run_loop middle n k (k-1) (values.determinant (k-1))
       (values.determinant (k+1)) (values.coefficient k (k-1)) (values.determinant k)

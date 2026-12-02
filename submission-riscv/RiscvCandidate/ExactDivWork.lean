@@ -86,7 +86,8 @@ theorem run_workExactDiv (state : State) (dest num den : Nat) (numerator divisor
     (positive : 0 < divisor) (dvd : divisor ∣ numerator) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
       cycles ≤ exactDivBudget divisorBits quotientBits ∧
-      MainExecution.WorkDivisionResult state finish dest (numerator / divisor) := by
+      MainExecution.WorkDivisionResult state finish dest (numerator / divisor) ∧
+      (numerator ≠ 0 → Prepared finish den divisor) := by
   obtain ⟨negative, nd, nS, nv⟩ := numStored
   obtain ⟨dneg, dd, dS, dval⟩ := denStored
   have dfalse : dneg = false := by
@@ -102,18 +103,21 @@ theorem run_workExactDiv (state : State) (dest num den : Nat) (numerator divisor
   by_cases empty : nd = []
   · obtain ⟨finish, steps, run, stored, fpc, keep, frame⟩ :=
       run_exactDiv_zero state dest num negative nd pc destination numPointer nS hd hn empty
-    refine ⟨finish, steps, 5, run, by unfold exactDivBudget exactDivCycles; omega, ?_, fpc, ?_⟩
+    refine ⟨finish, steps, 5, run, by unfold exactDivBudget exactDivCycles; omega, ⟨?_, fpc, ?_⟩, ?_⟩
     · refine ⟨false, [], stored, ?_⟩
       subst empty
       have : numerator = 0 := by rw [← nv]; cases negative <;> simp [signedLimbValue, limbValue]
       simp [this, signedLimbValue, limbValue]
     · exact frame.workEffect (keep_main keep) (small_written dest hd)
+    · intro h; exfalso; apply h; rw [← nv]; subst empty; cases negative <;> simp [signedLimbValue, limbValue]
   · have ndvd : limbValue dd ∣ limbValue nd := by
       rw [← hnum, ← hden]; exact Int.natAbs_dvd_natAbs.2 dvd
-    obtain ⟨finish, steps, cycles, run, cost, digits, stored, value, fpc, keep, frame⟩ :=
+    obtain ⟨finish, steps, cycles, run, cost, digits, stored, value, fpc, keep, frame, prepared⟩ :=
       run_exactDiv_main state dest num den negative nd dd pc destination numPointer denPointer nS dS
         hd hn hv numApart denApart empty dnonempty ndvd
-    refine ⟨finish, steps, cycles, run, ?_, ?_, fpc, frame.workEffect (keep_main keep) (small_written dest hd)⟩
+    refine ⟨finish, steps, cycles, run, ?_, ⟨?_, fpc, frame.workEffect (keep_main keep) (small_written dest hd)⟩,
+      fun _ => ⟨dd, stores_frame dS ((frame.workEffect (keep_main keep) (small_written dest hd)).memory den
+        (by omega) (by simp; omega)), hdiv.symm, prepared⟩⟩
     · refine cost.trans (exactDivCycles_mono ?_ ?_)
       · exact length_le_bits dd divisorBits dnonempty (dS.2.2.2.2.2.1 dnonempty) (hden ▸ denBound)
       · obtain ⟨q, hq⟩ := ndvd

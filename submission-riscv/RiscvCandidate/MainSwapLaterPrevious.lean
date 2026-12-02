@@ -7,22 +7,23 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
 theorem run_previous (state : State) (n k i : Nat) (d a B b den : Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
-    (hk : k<8) (hi : i<8) (pc : state.pc=BitVec.ofNat 64 (4096+4*433))
+    (hk : k<8) (hi : i<8) (pc : state.pc=BitVec.ofNat 64 (4096+4*420))
     (control : MainSwapRows.Control state n k i)
     (dStored : StoresInt state (workSlot (192+(k-1))) d)
-    (aStored : StoresInt state (workSlot 275) a)
+    (aStored : StoresInt state (workSlot (64+8*i+k)) a)
     (BStored : StoresInt state (workSlot 274) B)
-    (bStored : StoresInt state (workSlot 276) b)
+    (bStored : StoresInt state (workSlot (64+8*i+(k-1))) b)
     (denStored : StoresInt state (workSlot 273) den)
+    (prepared : ExactDiv.Prepared state 273 den)
     (oneStored : StoresInt state (workSlot 282) 1)
     (dBound : d.natAbs ≤ 2 ^ (gramDetBits (k - 1))) (aBound : a.natAbs ≤ 2 ^ (swapCoefficientBits k denBits k))
     (BBound : B.natAbs ≤ 2 ^ (denBits-1)) (bBound : b.natAbs ≤ 2 ^ (swapCoefficientBits k denBits (k- 1)))
     (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
     (quotientBound : ((d*a+B*b)/den).natAbs ≤ 2^swapCoefficientBits k denBits (k-1)) (divisible : den ∣ d*a+B*b) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapLaterPreviousBudget k denBits ∧
-      finish.pc=BitVec.ofNat 64 (4096+4*451) ∧ MainSwapRows.Control finish n k i ∧
+      finish.pc=BitVec.ofNat 64 (4096+4*446) ∧ MainSwapRows.Control finish n k i ∧
       StoresInt finish (workSlot 277) ((d*a+B*b)/den) ∧
-      WorkEffect state finish [256,257,258,277,280,281] := by
+      WorkEffect state finish [256,257,258,277,280] := by
   have product1 := mul_abs_pow_bound d a (gramDetBits (k - 1)) (swapCoefficientBits k denBits k) dBound aBound
   have product2 := mul_abs_pow_bound B b (denBits-1) (swapCoefficientBits k denBits (k- 1)) BBound bBound
   have numerator := (later_numerator_bound d a B b (gramDetBits (k - 1)) (swapCoefficientBits k denBits k) (denBits-1) (swapCoefficientBits k denBits (k- 1)) dBound aBound BBound bBound).1
@@ -41,8 +42,8 @@ theorem run_previous (state : State) (n k i : Nat) (d a B b den : Int) (denBits 
       control dStored aStored dBound aBound (by interval_cases k <;> simp [swapPreviousNumeratorBits,swapCurrentNumeratorBits,swapNumeratorBits,swapCoefficientBits,swapDetBits,gramDetBits] at denBitsCap ⊢ <;> omega)
   have B1 : StoresInt s1 (workSlot 274) B :=
     result1.effect.frame _ (by decide) (by simp [destination]) BStored
-  have b1 : StoresInt s1 (workSlot 276) b :=
-    result1.effect.frame _ (by decide) (by simp [destination]) bStored
+  have b1 : StoresInt s1 (workSlot (64+8*i+(k-1))) b :=
+    result1.effect.frame _ (by omega) (by simp [destination]; omega) bStored
   obtain ⟨s2,t2,c2,run2,budget2,result2⟩ :=
     run_mulCall .mulCoefficient s1 n k i B b (denBits-1) (swapCoefficientBits k denBits (k- 1)) (by simp [IsMul]) hk hi
       result1.pc (control.after result1.effect.main) B1 b1 BBound bBound (by interval_cases k <;> simp [swapPreviousNumeratorBits,swapCurrentNumeratorBits,swapNumeratorBits,swapCoefficientBits,swapDetBits,gramDetBits] at denBitsCap ⊢ <;> omega)
@@ -57,10 +58,13 @@ theorem run_previous (state : State) (n k i : Nat) (d a B b den : Int) (denBits 
     effect123.frame _ (by decide) (by simp [destination]) denStored
   have one3 : StoresInt s3 (workSlot 282) 1 :=
     effect123.frame _ (by decide) (by simp [destination]) oneStored
+  have prep3 : ExactDiv.Prepared s3 273 den :=
+    prepared.frame (effect123.memory 273 (by decide) (by simp [destination]))
+      (effect123.memory 281 (by decide) (by simp [destination]))
   have num3 : StoresInt s3 (workSlot 258) (d*a+B*b) := by simpa [destination] using result3.stored
   obtain ⟨s4,t4,c4,run4,budget4,pc4,result4,effect4⟩ :=
     run_divCall .dividePrevious s3 n k i (d*a+B*b) den (swapPreviousNumeratorBits k denBits) denBits (swapCoefficientBits k denBits (k-1)) (by simp [IsDivision]) hk hi
-      result3.pc (control.after effect123.main) num3 den3 one3
+      result3.pc (control.after effect123.main) num3 prep3 one3
       numerator denBound (by interval_cases k <;> simp [swapPreviousNumeratorBits,swapCurrentNumeratorBits,swapNumeratorBits,swapCoefficientBits,swapDetBits,gramDetBits] at denBitsCap ⊢ <;> omega) (by unfold gramDetBits at denBitsCap; omega) positive quotientBound divisible
   have effect := effect123.trans effect4
   refine ⟨s4,t1+t2+t3+t4,c1+c2+t3+c4,((run1.thenDo run2).thenDo run3).thenDo run4,
