@@ -11,14 +11,38 @@ def reductionDivisorBits (index : Nat) : Nat := 35 * index + 1
 def reductionDivisionBudget (rank index : Nat) : Nat :=
   ProgramDiv.divisionCallBudgetWithQuotient (reductionDividendBits rank index) (reductionDivisorBits index) (reductionPrefixBits rank index)
 
-def coordinateSourceBits (coefficients : Bool) : Nat := if coefficients then 210 else 19
+/-- Magnitude exponent of the source coordinate at a column: 19 bits for basis
+coordinates, and half of the column's Gram determinant cap for coefficients. -/
+def coordinateSourceBits (coefficients : Bool) (col : Nat) : Nat :=
+  if coefficients then 35 * col + 34 else 19
 
-def coordinateUpdateBits (coefficients : Bool) : Nat := if coefficients then 239 else 52
+/-- Magnitude exponent of both the updated target and the quotient product. -/
+def coordinateUpdateBits (coefficients : Bool) (col : Nat) : Nat :=
+  if coefficients then 35 * col + 61 else 52
 
-def coordinateCycleBudget (coefficients : Bool) : Nat := if coefficients then 764 else 332
+def coordinateCycleBudget (coefficients : Bool) (col : Nat) : Nat :=
+  23 + ProgramMul.multiplicationCallBudget 1 (coordinateSourceBits coefficients col / 32 + 1) +
+    MainExecution.addSubCallBudget (coordinateUpdateBits coefficients col) +
+    MainExecution.copyCallBudget (coordinateUpdateBits coefficients col + 1)
+
+/-- Cycles of the first `count` coordinate updates of one row sweep. -/
+def rowPrefixCost (coefficients : Bool) : Nat → Nat
+  | 0 => 0
+  | count + 1 => rowPrefixCost coefficients count + (coordinateCycleBudget coefficients count + 2)
+
+theorem rowPrefixCost_basis (count : Nat) : rowPrefixCost false count = 334 * count := by
+  induction count with
+  | zero => rfl
+  | succ count ih =>
+    rw [rowPrefixCost, ih]
+    have each : coordinateCycleBudget false count = 332 := by
+      simp [coordinateCycleBudget, coordinateSourceBits, coordinateUpdateBits,
+        ProgramMul.multiplicationCallBudget, ProgramMul.coreCycles,
+        MainExecution.addSubCallBudget, MainExecution.copyCallBudget]
+    omega
 
 def reductionRowBudget (column : Nat) : Nat :=
-  334 * 8 + 766 * column + 837
+  334 * 8 + rowPrefixCost true column + 837
 
 def reductionProbeBudget (rank index : Nat) : Nat :=
   MainExecution.addSubCallBudget (reductionCoefficientBits rank index) +

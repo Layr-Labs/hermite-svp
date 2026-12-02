@@ -456,8 +456,8 @@ theorem native_reduction_tight_rows {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     let row : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
     (∀ c, ((s.b.getRow row).get c).natAbs ≤ 2^19) ∧
     (∀ c, ((s.b.getRow k).get c).natAbs ≤ 2^52) ∧
-    (∀ c : Fin n, c.val < j.val → ((s.ν.getRow row).get c).natAbs ≤ 2^210) ∧
-    (∀ c : Fin n, c.val < j.val → ((s.ν.getRow k).get c).natAbs ≤ 2^238) := by
+    (∀ c : Fin n, c.val < j.val → ((s.ν.getRow row).get c).natAbs ≤ 2^(35*c.val+34)) ∧
+    (∀ c : Fin n, c.val < j.val → ((s.ν.getRow k).get c).natAbs ≤ 2^(35*c.val+61)) := by
   let initial := (nativeOuter basis hn fuel).state
   have initialCoordinate (r c : Fin n) : ((initial.b.getRow r).get c).natAbs ≤ 2^19 := by
     apply natAbs_le_pow_of_sq_le _ 37 19 (by decide)
@@ -525,12 +525,10 @@ theorem native_reduction_tight_rows {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     have d := nativeOuter_gramDet_bound basis hn nle fits independent fuel
       ⟨c.val+1, Nat.succ_lt_succ c.isLt⟩
     change reductionDivisor initial c ≤ 2 ^ (35*(c.val+1)) at d
-    have hs : 35 * (c.val+1) ≤ 210 := by
-      have := j.isLt
-      have := k.isLt
-      omega
-    exact (show ((initial.ν.getRow row).get c).natAbs ≤ reductionDivisor initial c by omega).trans
-      (d.trans (Nat.pow_le_pow_right (by decide) hs))
+    have power : 2 ^ (35*(c.val+1)) = 2 * 2 ^ (35*c.val+34) := by
+      rw [show 35*(c.val+1) = (35*c.val+34)+1 by omega, Nat.pow_succ]
+      ring
+    omega
   · intro c before
     let cj : Fin k.val := ⟨c.val, Nat.lt_trans before j.isLt⟩
     have h := (native_reduction_scaled_bounds hn nle basis fits independent fuel k index visited (k.val-1) (by omega) (by have := k.isLt; omega) cj).1
@@ -540,8 +538,11 @@ theorem native_reduction_tight_rows {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     have := j.isLt
     have := k.isLt
     have growth := reductionGrowthBits_le (steps := k.val-1) (by omega)
-    change 35*cj.val + 35 + ((37 + (k.val - 1) + 1) / 2 + reductionGrowthBits (k.val-1)) ≤ 238
-    have close : cj.val < j.val := before
+    change 35*cj.val + 35 + ((37 + (k.val - 1) + 1) / 2 + reductionGrowthBits (k.val-1)) ≤ 35*c.val+61
+    have close : cj.val = c.val := rfl
+    have growth6 : reductionGrowthBits (k.val-1) ≤ 4 := by
+      unfold reductionGrowthBits
+      omega
     omega
 
 

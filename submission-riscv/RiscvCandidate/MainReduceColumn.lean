@@ -11,8 +11,8 @@ set_option maxHeartbeats 2000000
 structure ColumnBounds {n : Nat} (s : LLLState n n) (j k : Fin n) : Prop where
   sourceBasis : ∀ c, ((s.b.getRow j).get c).natAbs ≤ 2^19
   targetBasis : ∀ c, ((s.b.getRow k).get c).natAbs ≤ 2^52
-  sourceCoeff : ∀ c : Fin n, c.val < j.val → ((s.ν.getRow j).get c).natAbs ≤ 2^210
-  targetCoeff : ∀ c : Fin n, c.val < j.val → ((s.ν.getRow k).get c).natAbs ≤ 2^238
+  sourceCoeff : ∀ c : Fin n, c.val < j.val → ((s.ν.getRow j).get c).natAbs ≤ 2^(35*c.val+34)
+  targetCoeff : ∀ c : Fin n, c.val < j.val → ((s.ν.getRow k).get c).natAbs ≤ 2^(35*c.val+61)
   pivot : ((s.ν.getRow k).get j).natAbs ≤ 2 ^ reductionCoefficientBits k.val (j.val+1)
   quotient : (columnQuotient s j k).natAbs ≤ 2 ^ reductionPrefixBits k.val (j.val+1)
   positive : 0 < s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
@@ -52,6 +52,10 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     omega)
   have dBound : d ≤ 2 ^ (35 * (j.val+1)) := bounds.determinant
   have qBound : q.natAbs ≤ 2^29 := grow_bound bounds.quotient (by
+    unfold reductionPrefixBits reductionInitialBits reductionGrowthBits
+    have := k.isLt
+    omega)
+  have qSmall : q.natAbs ≤ 2^27 := grow_bound bounds.quotient (by
     unfold reductionPrefixBits reductionInitialBits reductionGrowthBits
     have := k.isLt
     omega)
@@ -101,10 +105,10 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     simpa only [rowValue,hc,dif_pos] using bound ⟨col,hc⟩
   have sourceB := rowBound s.b j 19 bounds.sourceBasis
   have targetB := rowBound s.b k 52 bounds.targetBasis
-  have sourceC (c : Nat) (hc : c < j.val) : (rowValue s.ν j c).natAbs ≤ 2^210 := by
+  have sourceC (c : Nat) (hc : c < j.val) : (rowValue s.ν j c).natAbs ≤ 2^(35*c+34) := by
     have cn : c < n := Nat.lt_trans hc j.isLt
     simpa only [rowValue,cn,dif_pos] using bounds.sourceCoeff ⟨c,cn⟩ hc
-  have targetC (c : Nat) (hc : c < j.val) : (rowValue s.ν k c).natAbs ≤ 2^238 := by
+  have targetC (c : Nat) (hc : c < j.val) : (rowValue s.ν k c).natAbs ≤ 2^(35*c+61) := by
     have cn : c < n := Nat.lt_trans hc j.isLt
     simpa only [rowValue,cn,dif_pos] using bounds.targetCoeff ⟨c,cn⟩ hc
   obtain ⟨finish,rowSteps,rowCycles,rowRun,rowCost,rowResult⟩ :=
@@ -122,8 +126,8 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
       (grow_bound (mul_abs_pow_bound q d 29 (35*(j.val+1)) qBound dBound) (by have := k.isLt; omega))
       sourceB targetB
       (fun col hc => grow_bound (mul_abs_pow_bound q _ 29 19 qBound (sourceB col hc)) (by decide))
-      sourceC (fun col hc => grow_bound (targetC col hc) (by decide))
-      (fun col hc => mul_abs_pow_bound q _ 29 210 qBound (sourceC col hc))
+      sourceC targetC
+      (fun col hc => grow_bound (mul_abs_pow_bound q _ 27 (35*col+34) qSmall (sourceC col hc)) (by omega))
       ((qRegs .x2 (by simp [MainRegister])).trans sp)
   refine ⟨finish,quotientSteps+rowSteps,quotientCycles+rowCycles,
     quotientRun.thenDo rowRun,by omega,rowResult.pc,?_,?_,?_⟩

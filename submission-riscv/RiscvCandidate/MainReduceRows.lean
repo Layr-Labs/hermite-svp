@@ -35,12 +35,12 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     (ctStored : ∀ col, col < j → StoresInt state (coefficientSlot k col) (ct col))
     (qBound : q.natAbs ≤ 2^29) (dBound : d.natAbs ≤ 2^245)
     (pivotBound : pivot.natAbs ≤ 2^274) (qdBound : (q*d).natAbs ≤ 2^274)
-    (bsBound : ∀ col, col < n → (bs col).natAbs ≤ 2^coordinateSourceBits false)
-    (btBound : ∀ col, col < n → (bt col).natAbs ≤ 2^coordinateUpdateBits false)
-    (qbsBound : ∀ col, col < n → (q*bs col).natAbs ≤ 2^coordinateUpdateBits false)
-    (csBound : ∀ col, col < j → (cs col).natAbs ≤ 2^coordinateSourceBits true)
-    (ctBound : ∀ col, col < j → (ct col).natAbs ≤ 2^coordinateUpdateBits true)
-    (qcsBound : ∀ col, col < j → (q*cs col).natAbs ≤ 2^coordinateUpdateBits true)
+    (bsBound : ∀ col, col < n → (bs col).natAbs ≤ 2^19)
+    (btBound : ∀ col, col < n → (bt col).natAbs ≤ 2^52)
+    (qbsBound : ∀ col, col < n → (q*bs col).natAbs ≤ 2^52)
+    (csBound : ∀ col, col < j → (cs col).natAbs ≤ 2^(35*col+34))
+    (ctBound : ∀ col, col < j → (ct col).natAbs ≤ 2^(35*col+61))
+    (qcsBound : ∀ col, col < j → (q*cs col).natAbs ≤ 2^(35*col+61))
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionRowBudget j ∧
       ReduceRowsResult state finish n k j q d pivot bs bt cs ct := by
@@ -61,7 +61,8 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
         (bsStored col hc).frame (resetFrame _))
       (fun col hc => by simpa only [reduceRowSlot,reduceRowBase,Bool.false_eq_true,ite_false,basisSlot,matrixSlot] using
         (btStored col hc).frame (resetFrame _))
-      qBound bsBound btBound qbsBound
+      qBound (by simpa [coordinateSourceBits] using bsBound) (by simpa [coordinateUpdateBits] using btBound)
+      (by simpa [coordinateUpdateBits] using qbsBound)
       ((resetRegs .x2 (by simp [MainRegister]) (by decide)).trans sp)
   have basisPc : basisEnd.pc = BitVec.ofNat 64 (4096+4*240) := by
     simpa only [lt_self_iff_false,ite_false,reduceRowTailIndex,Bool.false_eq_true,↓reduceIte] using basisResult.pc
@@ -106,7 +107,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
       (coeffOther _ (by omega) (by omega) (by omega) (by omega))
   have coeffRunExists :
       ∃ coeffEnd coeffSteps coeffCycles, Runs Program.image coeffStart coeffEnd coeffSteps coeffCycles ∧
-        coeffCycles ≤ (coordinateCycleBudget true + 2)*j ∧ ReduceRowProgress coeffStart coeffEnd true k j j j q cs ct := by
+        coeffCycles ≤ rowPrefixCost true j ∧ ReduceRowProgress coeffStart coeffEnd true k j j j q cs ct := by
     by_cases empty : j = 0
     · subst j
       refine ⟨coeffStart,0,0,Runs.zero _ _,by omega,?_,headPc.2.1,coeffQ,?_,?_,?_,?_⟩
@@ -126,9 +127,9 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
       · exact coeffSource
       · exact coeffTarget
       · exact qBound
-      · exact csBound
-      · exact ctBound
-      · exact qcsBound
+      · simpa [coordinateSourceBits] using csBound
+      · simpa [coordinateUpdateBits] using ctBound
+      · simpa [coordinateUpdateBits] using qcsBound
       · exact (headRegs .x2 (by simp [MainRegister]) (by decide)).trans sp
   obtain ⟨coeffEnd,coeffSteps,coeffCycles,coeffRun,coeffCost,coeffResult⟩ := coeffRunExists
   have coeffPc : coeffEnd.pc = BitVec.ofNat 64 (4096+4*267) := by
@@ -164,8 +165,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     ((((run_reductionReset state pc).thenDo basisRun).thenDo
       (run_coefficientHead basisEnd basisPc)).thenDo coeffRun).thenDo pivotRun,
     by
-      change basisCycles ≤ 334*n at basisCost
-      change coeffCycles ≤ 766*j at coeffCost
+      rw [rowPrefixCost_basis] at basisCost
       unfold reductionRowBudget
       omega,?_,?_,?_,pivotResult.stored,?_,coeffMemory.trans pivotResult.effect.pivotMemory⟩
   · exact pivotResult.pc

@@ -1,4 +1,4 @@
-This RISC-V submission claims **175,359,050 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
+This RISC-V submission claims **165,595,485 modeled cycles**. `RiscvMain.lean` proves the complete `RiscvCertificate` for the image delivered in `programs.json`: successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`.
 
 The program uses exact integer LLL with Lovász parameter 77/96 and size-reduction parameter 1/2. `RiscvCandidate/LLLBridge.lean` connects the mathematical algorithm to the challenge's length, nonzero, and lattice-membership requirements. The initialization proof sums the squares of the trailing block sizes, charging at most 140 fraction-free cell updates at the width of each pivot’s bordered Gram minors. The execution proofs also cover input decoding, Gram matrix construction, fraction-free elimination, every reduction and swap, output serialization, and HALT.
 
@@ -15,9 +15,9 @@ The outer-loop proof sums the index-dependent advance costs across the run. It c
 | Component | Proved cycle bound |
 | --- | ---: |
 | Initialization for dimensions 2 through 8 | 732,549 |
-| Complete LLL loop | 174,626,343 |
+| Complete LLL loop | 164,862,778 |
 | Output and successful HALT | 158 |
-| Combined bound | 175,359,050 |
+| Combined bound | 165,595,485 |
 
 Dimension one takes seven cycles. The claimed bound covers every dimension. The score is the universal bound on the fixed executor’s modeled cycles.
 
@@ -86,3 +86,11 @@ squared norm stays below 2^37), and the exchanged coefficient prefixes before
 column k-1 are size-reduced, so they are at most half of a Gram determinant of
 index at most six, i.e. below 2^210. One exchanged basis coordinate therefore
 costs at most 69 cycles and one coefficient at most 177, instead of 4,667.
+
+Each coefficient update of the size-reduction sweep is charged at its own
+column's width. A source coefficient in column c of an earlier, size-reduced
+row is at most half of the Gram determinant d_(c+1) <= 2^(35(c+1)), so it has
+at most 35c+34 magnitude bits. The quotient has at most 26 bits, and the active
+row's coefficient in column c is bounded by 35c+61 bits, which also covers the
+quotient product. One update of column c therefore costs from 361 cycles at
+c = 0 up to 764 at c = 5, instead of 764 for every column.
