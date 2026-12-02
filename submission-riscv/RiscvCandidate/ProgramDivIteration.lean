@@ -75,7 +75,7 @@ theorem run_iteration (state : State) (negative : Bool)
         (if (headDigits state remainder).length < divisor.length then 51
          else if limbValue (headDigits state remainder) < limbValue divisor then
            51 + 10 * divisor.length
-         else 76 + 30 * divisor.length) ∧
+         else 90 + 20 * divisor.length) ∧
       IterationResult state finish negative numerator quotient remainder divisor outputQ outputR bit := by
   obtain ⟨scanned,headSteps,headRun,headBudget,head⟩ := run_head state numerator remainder negative bit
     pc numeratorStored remainderStored counter inside remainderRoom layout.numeratorSafe layout.remainderSafe

@@ -17,12 +17,12 @@ def blockIndex : Block → Nat
   | .quotient => 892 | .back => 895
 
 def blockTarget : Block → Nat
-  | .compare => 566 | .subtract => 950 | .copy => 520 | .one => 892
+  | .compare => 566 | .subtract => 993 | .copy => 520 | .one => 892
   | .quotient => 972 | .back => 868
 
 def blockInstructions : Block → List Instr
   | .compare => [.LUI .x11 536, .ADDI .x12 .x18 0, .JAL .x1 (-1260)]
-  | .subtract => [.LUI .x10 537, .LUI .x11 536, .ADDI .x12 .x18 0, .JAL .x1 252]
+  | .subtract => [.ADDI .x13 .x10 0, .LUI .x11 536, .ADDI .x12 .x18 0, .JAL .x1 424]
   | .copy => [.LUI .x10 536, .LUI .x11 537, .JAL .x1 (-1480)]
   | .one => [.ADDI .x21 .x0 1]
   | .quotient => [.ADDI .x10 .x16 0, .ADDI .x11 .x21 0, .JAL .x1 312]
@@ -62,10 +62,10 @@ theorem blockEnd_memory (block : Block) (state : State) (address : BitVec 64) :
 
 theorem blockEnd_registers (block : Block) (state : State) (reg : Reg)
     (h1 : reg ≠ .x1) (h10 : reg ≠ .x10) (h11 : reg ≠ .x11)
-    (h12 : reg ≠ .x12) (h21 : reg ≠ .x21) :
+    (h12 : reg ≠ .x12) (h13 : reg ≠ .x13) (h21 : reg ≠ .x21) :
     (blockEnd block state).getReg reg = state.getReg reg := by
   cases block <;> simp [blockEnd, blockInstructions, execInstrBr, MachineState.getReg,
-    MachineState.setReg, MachineState.setPC, h1, h10, h11, h12, h21]
+    MachineState.setReg, MachineState.setPC, h1, h10, h11, h12, h13, h21]
 
 theorem compare_fields (state : State) :
     (blockEnd .compare state).getReg .x11 = remainderAddress ∧
@@ -75,7 +75,7 @@ theorem compare_fields (state : State) :
     MachineState.setReg, MachineState.setPC, signExtend12, BitVec.add_assoc]
 
 theorem subtract_fields (state : State) :
-    (blockEnd .subtract state).getReg .x10 = scratchAddress ∧
+    (blockEnd .subtract state).getReg .x13 = state.getReg .x10 ∧
       (blockEnd .subtract state).getReg .x11 = remainderAddress ∧
       (blockEnd .subtract state).getReg .x12 = state.getReg .x18 ∧
       (blockEnd .subtract state).getReg .x1 = state.pc + 16 := by

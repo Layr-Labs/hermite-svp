@@ -113,8 +113,8 @@ def phaseCutoff (dividend divisor numeratorBits quotientBits : Nat) : Nat :=
     (min (numeratorBits + 1 - 32 * (divisor - 1)) (quotientBits + 33))
 
 def expensiveBitBudget (dividend divisor quotientBits : Nat) : Nat :=
-  76 + 9 * divisor + 9 * min (dividend + 1 - divisor) (quotientBits / 32 + 1) +
-    30 * divisor
+  90 + 9 * divisor + 9 * min (dividend + 1 - divisor) (quotientBits / 32 + 1) +
+    20 * divisor
 
 def threePhase (cheap compare expensive cut qCut remaining : Nat) : Nat :=
   cheap * (remaining-cut) + compare * (min remaining cut-qCut) +

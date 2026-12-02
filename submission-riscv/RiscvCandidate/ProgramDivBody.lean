@@ -64,7 +64,7 @@ theorem run_body (state : State) (quotient remainder divisor : List Nat)
       Runs Program.image state finish steps steps ∧
       steps ≤ 9 * quotient.length + (if remainder.length < divisor.length then 28
         else if limbValue remainder < limbValue divisor then 28 + 10 * divisor.length
-        else 30 * divisor.length + 53) ∧
+        else 20 * divisor.length + 67) ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 868) ∧
       Stores finish (state.getReg .x16) false outputQ ∧
       Stores finish remainderAddress false outputR ∧
@@ -152,7 +152,7 @@ theorem values_step (q r d shifted : Nat) (bit : Bool)
 
 theorem body_budget (qLength dLength : Nat)
     (hq : qLength < 256) (hd : dLength < 256) :
-    9 * qLength + 30 * dLength + 53 ≤ 16730 := by
+    9 * qLength + 20 * dLength + 67 ≤ 16730 := by
   omega
 
 end HermiteSVP.RiscvCandidate.ProgramDivBody

@@ -9,7 +9,7 @@ set_option maxRecDepth 20000
 set_option maxHeartbeats 1200000
 
 private def headerPrefix : List Instr :=
-  [.ADDI .x10 .x11 0, .LD .x6 .x12 8, .SD .x10 .x6 8, .ADDI .x5 .x0 0,
+  [.ADDI .x10 .x11 0, .ADDI .x6 .x14 0, .SD .x10 .x6 8, .ADDI .x5 .x0 0,
    .ADDI .x7 .x10 0, .ADDI .x8 .x12 0, .ADDI .x9 .x0 0]
 private def headerInstructions : List Instr := headerPrefix ++ [.BEQ .x6 .x0 52]
 
@@ -18,8 +18,7 @@ def headerEnd (state : State) : State :=
 
 theorem run_header (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*950))
-    (remainderSafe : SlotSafe (state.getReg .x11))
-    (divisorSafe : SlotSafe (state.getReg .x12)) :
+    (remainderSafe : SlotSafe (state.getReg .x11)) :
     Runs Program.image state (headerEnd state) 8 8 := by
   apply run_path headerInstructions [950,951,952,953,954,955,956,957] state rfl
   · intro i; fin_cases i <;> rfl
@@ -27,12 +26,9 @@ theorem run_header (state : State)
       simp [headerInstructions,headerPrefix,execInstrBr,MachineState.pc_setReg,MachineState.pc_setMem,pcSet,pc]
   · intro i; fin_cases i <;> decide
   · intro i; fin_cases i <;> try rfl
-    · apply ordinary_load _ .x6 .x12 8
-      simpa [headerInstructions,headerPrefix,execInstrBr,MachineState.getReg_setPC,
-        regSetReg,signExtend12,wordAddress] using slotWord_access divisorSafe 1 (by decide)
-    · apply ordinary_store _ .x10 .x6 8
-      simpa [headerInstructions,headerPrefix,execInstrBr,MachineState.getReg_setPC,
-        regSetReg,signExtend12,wordAddress] using slotWord_access remainderSafe 1 (by decide)
+    apply ordinary_store _ .x10 .x6 8
+    simpa [headerInstructions,headerPrefix,execInstrBr,MachineState.getReg_setPC,
+      regSetReg,signExtend12,wordAddress] using slotWord_access remainderSafe 1 (by decide)
   · intro i; fin_cases i <;> rfl
 
 private theorem header_branch (state : State) :
@@ -43,7 +39,7 @@ private theorem header_branch (state : State) :
 
 theorem header_fields (state : State) (count : Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*950))
-    (length : state.getMem (state.getReg .x12 + 8) = BitVec.ofNat 64 count)
+    (countWord : state.getReg .x14 = BitVec.ofNat 64 count)
     (capacity : count ≤ 256) :
     (headerEnd state).pc = BitVec.ofNat 64 (4096+4*(if count=0 then 970 else 958)) ∧
     (headerEnd state).getReg .x6 = BitVec.ofNat 64 count ∧
@@ -54,7 +50,6 @@ theorem header_fields (state : State) (count : Nat)
     (∀ address, (headerEnd state).getMem address =
       if address = state.getReg .x11 + 8 then BitVec.ofNat 64 count else state.getMem address) := by
   have zero : BitVec.ofNat 64 count = 0#64 ↔ count = 0 := wordZero capacity
-  have countWord : state.getMem (state.getReg .x12 + 8#64) = BitVec.ofNat 64 count := length
   have off0 : signExtend12 0#12 = 0#64 := by decide
   have off8 : signExtend12 8#12 = 8#64 := by decide
   simp only [headerEnd,headerInstructions,List.foldl_append,List.foldl_cons,List.foldl_nil,

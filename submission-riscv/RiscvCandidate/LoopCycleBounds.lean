@@ -17,7 +17,7 @@ theorem advancePrefixCost_succ (k : Nat) (positive : 0 < k) :
   | zero => omega
   | succ k => rfl
 
-theorem advancePrefixCost_le {n : Nat} (dim : n ≤ 8) : advancePrefixCost n ≤ 465223 := by
+theorem advancePrefixCost_le {n : Nat} (dim : n ≤ 8) : advancePrefixCost n ≤ 449855 := by
   interval_cases n <;> decide
 
 end HermiteSVP.RiscvCandidate

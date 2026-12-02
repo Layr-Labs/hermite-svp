@@ -990,10 +990,10 @@ def code : List (BitVec 32) := [
   0xb15ff0ef, -- jal x1,compare_abs
   0x00000a93, -- addi x21,x0,0
   0x02054263, -- blt x10,x0,div_quotient_bit
-  0x00219537, -- lui x10,537
+  0x00050693, -- addi x13,x10,0
   0x002185b7, -- lui x11,536
   0x00090613, -- addi x12,x18,0
-  0x0fc000ef, -- jal x1,div_sub_inplace
+  0x1a8000ef, -- jal x1,div_truncate_sub
   0x00218537, -- lui x10,536
   0x002195b7, -- lui x11,537
   0xa39ff0ef, -- jal x1,copy
@@ -1066,7 +1066,7 @@ def code : List (BitVec 32) := [
   0x00008067, -- jalr x0,x1,0
   -- div_sub_inplace:
   0x00058513, -- addi x10,x11,0
-  0x00863303, -- ld x6,8(x12)
+  0x00070313, -- addi x6,x14,0
   0x00653423, -- sd x6,8(x10)
   0x00000293, -- addi x5,x0,0
   0x00050393, -- addi x7,x10,0
@@ -1114,6 +1114,17 @@ def code : List (BitVec 32) := [
   0x00953423, -- sd x9,8(x10)
   -- leaf_shift_return:
   0x00008067, -- jalr x0,x1,0
+  -- div_truncate_sub:
+  0x00863703, -- ld x14,8(x12)
+  0x0085b783, -- ld x15,8(x11)
+  0x00f71a63, -- bne x14,x15,div_truncate_enter
+  0x00068663, -- beq x13,x0,div_truncate_zero
+  0x00128713, -- addi x14,x5,1
+  0xf41ff06f, -- jal x0,div_sub_inplace
+  -- div_truncate_zero:
+  0x00000713, -- addi x14,x0,0
+  -- div_truncate_enter:
+  0xf39ff06f, -- jal x0,div_sub_inplace
 ]
 
 def image : Image := ⟨code, []⟩
