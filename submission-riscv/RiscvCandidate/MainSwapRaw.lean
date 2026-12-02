@@ -10,7 +10,7 @@ set_option maxHeartbeats 1500000
 /-- The complete executed LLL swap, including the index retreat and jump to
 the outer guard. The theorem gives a universal cycle bound for all n≤8 inputs
 satisfying the proved arithmetic bounds; it does not run or sample the inputs. -/
-theorem run_swap (state : State) (n k : Nat) (values : Values)
+theorem run_swap (state : State) (n k : Nat) (values : Values) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
     (positiveIndex : 0<k) (hk : k<n) (hn : n≤8)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*339))
     (control : MainLovasz.Control state k)
@@ -19,6 +19,7 @@ theorem run_swap (state : State) (n k : Nat) (values : Values)
     (numStored : StoresInt state (workSlot 278) (numerator values k))
     (oneStored : StoresInt state (workSlot 282) 1)
     (detBound : ∀ j,j≤n → (values.determinant j).natAbs ≤ 2 ^ gramDetBits j)
+    (denWidth : (values.determinant k).natAbs ≤ 2 ^ denBits)
     (pivotPositive : 0<values.determinant k)
     (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs ≤ 2 ^ swapCoefficientBits c)
     (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2 ^ swapPivotCoefficientBits k)
@@ -26,14 +27,14 @@ theorem run_swap (state : State) (n k : Nat) (values : Values)
     (laterQuotientBounds : ∀ r, k < r → r < n →
       (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits (k-1) ∧
       (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapContinuationBudget n k ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapContinuationBudget n k denBits ∧
       finish.pc=BitVec.ofNat 64 (4096+4*172) ∧
       finish.getReg .x19=BitVec.ofNat 64 (max 1 (k-1)) ∧
       (∀ reg,MainRegister reg → reg≠.x19 → reg≠.x21 → finish.getReg reg=state.getReg reg) ∧
       OutputStored state finish n k values := by
   obtain ⟨middle,steps,cycles,run,budget,middlePc,middleControl,main,output⟩ :=
-    run_body state n k values positiveIndex hk hn pc control dimension input numStored oneStored
-      detBound pivotPositive coefficientBound pivotCoefficientBound pivotQuotientBound laterQuotientBounds
+    run_body state n k values denBits denBitsCap positiveIndex hk hn pc control dimension input numStored oneStored
+      detBound denWidth pivotPositive coefficientBound pivotCoefficientBound pivotQuotientBound laterQuotientBounds
   have test : (middle.getReg .x19=1#64) ↔ decide (k=1)=true := by
     rw [middleControl.index,MainLovasz.one_word k (by omega)]
     simp

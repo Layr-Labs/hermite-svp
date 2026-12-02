@@ -8,23 +8,23 @@ set_option maxHeartbeats 1000000
 
 /-- Save the old pivot and coefficient, divide the retained Lovász numerator
 by the old pivot, and copy the new pivot into its determinant slot. -/
-theorem run_pivotUpdate (state : State) (k : Nat) (num den coefficient : Int)
+theorem run_pivotUpdate (state : State) (k : Nat) (num den coefficient : Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
     (bound : k < 8) (control : Control state k)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 339))
     (numeratorStored : StoresInt state (workSlot 278) num)
     (denominatorStored : StoresInt state (workSlot (192+k)) den)
     (coefficientStored : StoresInt state (workSlot (64+8*k+(k-1))) coefficient)
     (oneStored : StoresInt state (workSlot 282) 1)
-    (numBound : num.natAbs ≤ 2 ^ swapPivotNumeratorBits k) (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0 < den)
+    (numBound : num.natAbs ≤ 2 ^ swapPivotNumeratorBits k) (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0 < den)
     (coefficientBound : coefficient.natAbs ≤ 2^swapPivotCoefficientBits k)
     (quotientBound : (num/den).natAbs ≤ 2 ^ gramDetBits k) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ swapPivotDivisionBudget k + swapPivotCopyBudget k ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget k ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 360) ∧ Control finish k ∧
       StoresInt finish (workSlot (192+k)) (num/den) ∧
       StoresInt finish (workSlot 273) den ∧ StoresInt finish (workSlot 274) coefficient ∧
       WorkEffect state finish [273,274,256,280,281,192+k] := by
   obtain ⟨s1,t1,run1,budget1,result1⟩ :=
-    run_pivotCopyCall .savePivot state k den (gramDetBits k) (by simp [IsPivotCopy]) bound pc control denominatorStored denBound
+    run_pivotCopyCall .savePivot state k den (gramDetBits k) (by simp [IsPivotCopy]) bound pc control denominatorStored (denBound.trans (Nat.pow_le_pow_right (by decide) denBitsCap))
   have coefficient1 : StoresInt s1 (workSlot (64+8*k+(k-1))) coefficient :=
     result1.effect.frame _ (by omega) (by simp [destination]; omega) coefficientStored
   obtain ⟨s2,t2,run2,budget2,result2⟩ :=
@@ -38,7 +38,7 @@ theorem run_pivotUpdate (state : State) (k : Nat) (num den coefficient : Int)
   have one2 : StoresInt s2 (workSlot 282) 1 :=
     effect12.frame _ (by decide) (by simp [destination]) oneStored
   obtain ⟨s3,t3,run3,budget3,pc3,result3,effect3⟩ :=
-    run_pivotDivideCall s2 k num den bound result2.pc (control.after effect12.main)
+    run_pivotDivideCall s2 k num den denBits denBitsCap bound result2.pc (control.after effect12.main)
       num2 den2 one2 numBound denBound positive quotientBound
   have effect123 := effect12.trans effect3
   obtain ⟨s4,t4,run4,budget4,result4⟩ :=

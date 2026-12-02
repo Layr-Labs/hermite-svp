@@ -32,20 +32,20 @@ theorem untouched_row {k stop slot : Nat} (untouched : Untouched k (stop+1) slot
   simp only [rowWritten,List.mem_cons,List.not_mem_nil,or_false,not_or]
   tauto
 
-theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int) (a b : Nat → Int)
+theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int) (a b : Nat → Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
     (positiveIndex : 0<k) (hk : k<n) (hn : n≤8) (within : k+1+count≤n)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*(if k+1<n then 419 else 485)))
     (control : MainSwapRows.Control state n k (k+1))
     (stable : StableStored state k previous next B den)
     (stored : PrefixStored state n k (k+1) previous next B den a b)
     (previousBound : previous.natAbs ≤ 2 ^ gramDetBits (k - 1)) (nextBound : next.natAbs ≤ 2 ^ gramDetBits (k + 1))
-    (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den)
+    (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
     (aBound : ∀ i, i < n → k < i → (a i).natAbs ≤ 2 ^ swapCoefficientBits k)
     (bBound : ∀ i, i < n → k < i → (b i).natAbs ≤ 2 ^ swapCoefficientBits (k - 1))
     (quotientBounds : ∀ i, i < n → k < i →
       ((previous*a i+B*b i)/den).natAbs ≤ 2^swapCoefficientBits (k-1) ∧
       ((next*b i-B*a i)/den).natAbs ≤ 2^swapCoefficientBits k) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterIterationBudget k*count ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterIterationBudget k denBits*count ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if k+1+count<n then 419 else 485)) ∧
       MainSwapRows.Control finish n k (k+1+count) ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧
@@ -65,7 +65,7 @@ theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int)
     obtain ⟨finish,nextSteps,nextCycles,nextRun,nextBudget,nextPc,nextControl,nextMain,
         nextStable,bResult,aResult,nextMemory⟩ :=
       run_iteration middle n k (k+1+count) previous next B (a (k+1+count)) (b (k+1+count)) den
-        positiveIndex (by omega) (by omega) hn
+        denBits denBitsCap positiveIndex (by omega) (by omega) hn
         (by simpa only [if_pos before] using middlePc) middleControl middleStable current.2 current.1
         previousBound nextBound BBound (aBound _ before later) (bBound _ before later) denBound positive
         (quotientBounds _ before later).1 (quotientBounds _ before later).2
@@ -91,7 +91,7 @@ theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int)
         untouched_row (by simpa only [Nat.add_assoc] using untouched) later
       exact (memory slot inside prior).trans (nextMemory slot inside last)
 
-theorem run_loop (state : State) (n k j : Nat) (previous next B den : Int) (a b : Nat → Int)
+theorem run_loop (state : State) (n k j : Nat) (previous next B den : Int) (a b : Nat → Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
     (positiveIndex : 0<k) (hk : k<n) (hn : n≤8)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*417))
     (control : MainSwapRows.Control state n k j)
@@ -100,14 +100,14 @@ theorem run_loop (state : State) (n k j : Nat) (previous next B den : Int) (a b 
       StoresInt state (workSlot (64+8*i+(k-1))) (b i) ∧
       StoresInt state (workSlot (64+8*i+k)) (a i))
     (previousBound : previous.natAbs ≤ 2 ^ gramDetBits (k - 1)) (nextBound : next.natAbs ≤ 2 ^ gramDetBits (k + 1))
-    (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den)
+    (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
     (aBound : ∀ i, i < n → k < i → (a i).natAbs ≤ 2 ^ swapCoefficientBits k)
     (bBound : ∀ i, i < n → k < i → (b i).natAbs ≤ 2 ^ swapCoefficientBits (k - 1))
     (quotientBounds : ∀ i, i < n → k < i →
       ((previous*a i+B*b i)/den).natAbs ≤ 2^swapCoefficientBits (k-1) ∧
       ((next*b i-B*a i)/den).natAbs ≤ 2^swapCoefficientBits k) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles≤2+swapLaterIterationBudget k*(n-(k+1)) ∧
+      cycles≤2+swapLaterIterationBudget k denBits*(n-(k+1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧
       MainSwapRows.Control finish n k n ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧
@@ -123,7 +123,7 @@ theorem run_loop (state : State) (n k j : Nat) (previous next B den : Int) (a b 
     exact ⟨(stored r hr later).1.frame (fun _ _ => fields.2.2.2 _),
       (stored r hr later).2.frame (fun _ _ => fields.2.2.2 _)⟩
   obtain ⟨finish,steps,cycles,run,budget,finishPc,finishControl,main,finishStable,finishStored,memory⟩ :=
-    run_prefix (entryEnd state) n k (n-(k+1)) previous next B den a b positiveIndex hk hn
+    run_prefix (entryEnd state) n k (n-(k+1)) previous next B den a b denBits denBitsCap positiveIndex hk hn
       (by omega) fields.1 fields.2.1 (stable.frame fields.2.2.2) initialStored
       previousBound nextBound BBound denBound positive aBound bBound quotientBounds
   have total : k+1+(n-(k+1))=n := by omega

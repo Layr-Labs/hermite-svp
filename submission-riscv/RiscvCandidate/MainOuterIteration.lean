@@ -36,14 +36,24 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
       simpa only [condition,ite_true] using testResult.pc
     obtain ⟨determinantBound,pivotPositive,coefficientBound,pivotCoefficientBound⟩ :=
       outerReduced_bounds basis hn nle fits independent processed running
+    let den := position.state.d.get ⟨k.val, Nat.lt_succ_of_lt k.isLt⟩
+    let denBits := chargedDivisorBits k.val den
+    have denRoom : denBits ≤ gramDetBits k.val := chargedDivisorBits_rank _ _
+    have denBound : (NativeSwap.valuesOf reduced).determinant k.val =
+        (den : Int) := by
+      rw [NativeSwap.values_determinant reduced ⟨k.val, Nat.lt_succ_of_lt k.isLt⟩]
+      simp only [reduced, LLLState.sizeReduce_d, den]
+    have denCap : ((NativeSwap.valuesOf reduced).determinant k.val).natAbs ≤ 2 ^ denBits := by
+      rw [denBound, Int.natAbs_natCast]
+      exact chargedDivisorBits_bound (nativeOuter_gramDet_bound basis hn nle fits independent processed _)
     have quotientBounds := outer_swap_quotient_caps basis hn nle fits independent processed running fails
     obtain ⟨finish,swapSteps,swapCycles,swapRun,swapCost,swapPc,swapIndex,swapRegs,swapOutput⟩ :=
-      MainSwap.run_swap tested n k.val (NativeSwap.valuesOf reduced) kpos k.isLt nle pc
+      MainSwap.run_swap tested n k.val (NativeSwap.valuesOf reduced) denBits denRoom kpos k.isLt nle pc
         testResult.control testResult.dimension (NativeSwap.input_of_native tested reduced testResult.native)
         (by
           rw [NativeSwap.numerator_values]
           exact testResult.numerator)
-        (constants_one testResult.constants) determinantBound pivotPositive coefficientBound pivotCoefficientBound
+        (constants_one testResult.constants) determinantBound denCap pivotPositive coefficientBound pivotCoefficientBound
         quotientBounds.1 quotientBounds.2
     have next := nativeNext_swap position running fails
     have successor := nativeOuter_succ basis hn processed _ next
@@ -58,7 +68,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
     have failure := fails
     rw [(values_lovasz reduced k).1, (values_lovasz reduced k).2] at failure
     have ratio := swapStep_pivot_ratio reduced k.val kpos k.isLt reducedPositive failure
-    have contraction : pivotPotential after + swapAllowanceAt k.val ≤ pivotPotential position.state := by
+    have contraction : pivotPotential after + swapAllowanceAt k.val denBits ≤ pivotPotential position.state := by
       apply pivotPotential_swap position.state after k.val kpos k.isLt nle
         (fun i => nativeNext_d_le position _ good next i) beforePos afterPos
       simpa only [reduced, LLLState.sizeReduce_d] using ratio
@@ -68,7 +78,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
     rw [successor]
     change testCycles + swapCycles + advancePrefixCost k.val + pivotPotential after ≤
       advancePrefixCost (max (k.val - 1) 1) + pivotPotential position.state
-    have indexCost := swap_cost_with_prefix kpos k.isLt nle
+    have indexCost := swap_cost_with_prefix denBits kpos k.isLt nle
     omega
   · obtain ⟨run,stored⟩ := run_outerAdvance tested basis hn nle processed running testResult fails
     have next := nativeNext_advance position running fails

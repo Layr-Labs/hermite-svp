@@ -6,7 +6,7 @@ open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout MainExecution
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
-theorem run_previous (state : State) (n k i : Nat) (d a B b den : Int)
+theorem run_previous (state : State) (n k i : Nat) (d a B b den : Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
     (hk : k<8) (hi : i<8) (pc : state.pc=BitVec.ofNat 64 (4096+4*433))
     (control : MainSwapRows.Control state n k i)
     (dStored : StoresInt state (workSlot (192+(k-1))) d)
@@ -17,9 +17,9 @@ theorem run_previous (state : State) (n k i : Nat) (d a B b den : Int)
     (oneStored : StoresInt state (workSlot 282) 1)
     (dBound : d.natAbs ≤ 2 ^ (gramDetBits (k - 1))) (aBound : a.natAbs ≤ 2 ^ (swapCoefficientBits k))
     (BBound : B.natAbs ≤ 2 ^ (swapPivotCoefficientBits k)) (bBound : b.natAbs ≤ 2 ^ (swapCoefficientBits (k - 1)))
-    (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den)
+    (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
     (quotientBound : ((d*a+B*b)/den).natAbs ≤ 2^swapCoefficientBits (k-1)) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapLaterPreviousBudget k ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapLaterPreviousBudget k denBits ∧
       finish.pc=BitVec.ofNat 64 (4096+4*451) ∧ MainSwapRows.Control finish n k i ∧
       StoresInt finish (workSlot 277) ((d*a+B*b)/den) ∧
       WorkEffect state finish [256,257,258,277,280,281] := by
@@ -59,9 +59,9 @@ theorem run_previous (state : State) (n k i : Nat) (d a B b den : Int)
     effect123.frame _ (by decide) (by simp [destination]) oneStored
   have num3 : StoresInt s3 (workSlot 258) (d*a+B*b) := by simpa [destination] using result3.stored
   obtain ⟨s4,t4,run4,budget4,pc4,result4,effect4⟩ :=
-    run_divCall .dividePrevious s3 n k i (d*a+B*b) den (swapPreviousNumeratorBits k) (gramDetBits k) (swapCoefficientBits (k-1)) (by simp [IsDivision]) hk hi
+    run_divCall .dividePrevious s3 n k i (d*a+B*b) den (swapPreviousNumeratorBits k) denBits (swapCoefficientBits (k-1)) (by simp [IsDivision]) hk hi
       result3.pc (control.after effect123.main) num3 den3 one3
-      numerator denBound (by interval_cases k <;> decide) (by interval_cases k <;> decide) positive quotientBound
+      numerator denBound (by interval_cases k <;> decide) (by unfold gramDetBits at denBitsCap; omega) positive quotientBound
   have effect := effect123.trans effect4
   refine ⟨s4,t1+t2+t3+t4,c1+c2+t3+t4,((run1.thenDo run2).thenDo run3).thenDo run4,
     by unfold swapLaterPreviousBudget swapProductBudget; omega,pc4,control.after effect.main,result4,?_⟩

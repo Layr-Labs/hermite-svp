@@ -72,24 +72,71 @@ private theorem pivotFuel_initial {k d : Nat} (positive : 0 < k) (small : k ≤ 
 
 open Hex Hex.Internal
 
-def swapAllowanceAt (k : Nat) : Nat :=
-  reductionSweepBudget k k + outerLovaszBudget k + swapContinuationBudget 8 k +
+def swapAllowanceAt (k denBits : Nat) : Nat :=
+  reductionSweepBudget k k + outerLovaszBudget k + swapContinuationBudget 8 k denBits +
     (advancePrefixCost k - advancePrefixCost (max (k - 1) 1))
 
-theorem swap_cost_with_prefix {n k : Nat} (positive : 0 < k) (inside : k < n) (dim : n ≤ 8) :
-    reductionSweepBudget k k + outerLovaszBudget k + swapContinuationBudget n k + advancePrefixCost k ≤
-      swapAllowanceAt k + advancePrefixCost (max (k - 1) 1) := by
+theorem swap_cost_with_prefix {n k : Nat} (denBits : Nat) (positive : 0 < k) (inside : k < n) (dim : n ≤ 8) :
+    reductionSweepBudget k k + outerLovaszBudget k + swapContinuationBudget n k denBits + advancePrefixCost k ≤
+      swapAllowanceAt k denBits + advancePrefixCost (max (k - 1) 1) := by
   have small : k ≤ 7 := by omega
   have prefixOrder : advancePrefixCost (max (k - 1) 1) ≤ advancePrefixCost k := by
     interval_cases k <;> decide
-  have rows := Nat.mul_le_mul_left (swapLaterIterationBudget k)
+  have rows := Nat.mul_le_mul_left (swapLaterIterationBudget k denBits)
     (Nat.sub_le_sub_right dim (k + 1))
   unfold swapAllowanceAt swapContinuationBudget
   omega
 
+private def thresholdBits (k swaps : Nat) : Nat :=
+  min (gramDetBits k) ((minimumSwapDeterminant swaps - 1).log2 + 1)
+
+/-- Width sufficient for the current pivot, using its contraction allowance. -/
+noncomputable def chargedDivisorBits (k d : Nat) : Nat := thresholdBits k (swapCeiling d)
+
+theorem chargedDivisorBits_rank (k d : Nat) : chargedDivisorBits k d ≤ gramDetBits k :=
+  min_le_left _ _
+
+theorem chargedDivisorBits_bound {k d : Nat} (rankBound : d ≤ 2 ^ gramDetBits k) :
+    d ≤ 2 ^ chargedDivisorBits k d := by
+  have ceiling := swapCeiling_spec d
+  have before : d ≤ minimumSwapDeterminant (swapCeiling d) - 1 := by omega
+  have bits : minimumSwapDeterminant (swapCeiling d) - 1 <
+      2 ^ ((minimumSwapDeterminant (swapCeiling d) - 1).log2 + 1) := Nat.lt_log2_self
+  unfold chargedDivisorBits thresholdBits
+  rw [Nat.min_def]
+  split
+  · exact rankBound
+  · exact before.trans bits.le
+
+private def chargeSum (k count : Nat) : Nat :=
+  ∑ i ∈ Finset.range count, swapAllowanceAt k (thresholdBits k (i+2))
+
+private theorem chargeSum_mono (k : Nat) {i j : Nat} (order : i ≤ j) :
+    chargeSum k i ≤ chargeSum k j :=
+  Finset.sum_le_sum_of_subset_of_nonneg (Finset.range_mono order) (fun _ _ _ => Nat.zero_le _)
+
+private theorem chargeSum_step (k : Nat) {before after : Nat}
+    (aPos : 0 < before) (bPos : 0 < after)
+    (ratio : 96 * after ≤ 77 * before) :
+    chargeSum k (pivotFuel after) + swapAllowanceAt k (chargedDivisorBits k before) ≤
+      chargeSum k (pivotFuel before) := by
+  have decreases := pivotFuel_decreases aPos bPos ratio
+  have ceilPos := swapCeiling_pos aPos
+  let prior := pivotFuel before - 1
+  have fuel : pivotFuel before = prior+1 := by dsimp [prior]; omega
+  have ceilEq : swapCeiling before = prior+2 := by dsimp [prior]; unfold pivotFuel at fuel ⊢; omega
+  rw [fuel]
+  unfold chargeSum
+  rw [Finset.sum_range_succ]
+  have earlier := chargeSum_mono k (i := pivotFuel after) (j := prior) (by omega)
+  unfold chargeSum at earlier
+  unfold chargedDivisorBits
+  rw [ceilEq]
+  exact Nat.add_le_add_right earlier _
+
 private noncomputable def pivotCharge {n m : Nat} (state : LLLState n m) (i : Fin 7) : Nat :=
   if present : i.val + 1 < n then
-    swapAllowanceAt (i.val + 1) * pivotFuel (state.d.get ⟨i.val + 1, Nat.lt_succ_of_lt present⟩)
+    chargeSum (i.val + 1) (pivotFuel (state.d.get ⟨i.val + 1, Nat.lt_succ_of_lt present⟩))
   else 0
 
 noncomputable def pivotPotential {n m : Nat} (state : LLLState n m) : Nat :=
@@ -108,34 +155,36 @@ theorem pivotPotential_swap {n m : Nat} (a b : LLLState n m) (k : Nat)
     (aPos : 0 < a.d.get ⟨k, Nat.lt_succ_of_lt inside⟩)
     (bPos : 0 < b.d.get ⟨k, Nat.lt_succ_of_lt inside⟩)
     (ratio : 96 * b.d.get ⟨k, Nat.lt_succ_of_lt inside⟩ ≤ 77 * a.d.get ⟨k, Nat.lt_succ_of_lt inside⟩) :
-    pivotPotential b + swapAllowanceAt k ≤ pivotPotential a := by
+    pivotPotential b +
+      swapAllowanceAt k (chargedDivisorBits k (a.d.get ⟨k, Nat.lt_succ_of_lt inside⟩)) ≤
+      pivotPotential a := by
   let pivot : Fin 7 := ⟨k - 1, by omega⟩
   have pivot_eq : pivot.val + 1 = k := by dsimp [pivot]; omega
+  let cost := swapAllowanceAt k (chargedDivisorBits k (a.d.get ⟨k, Nat.lt_succ_of_lt inside⟩))
   have pointwise (i : Fin 7) :
-      pivotCharge b i + (if i = pivot then swapAllowanceAt k else 0) ≤ pivotCharge a i := by
+      pivotCharge b i + (if i = pivot then cost else 0) ≤ pivotCharge a i := by
     by_cases equal : i = pivot
     · subst i
       simp only [pivotCharge, pivot_eq, dif_pos inside, ite_true]
-      have bound := Nat.mul_le_mul_left (swapAllowanceAt k) (pivotFuel_decreases aPos bPos ratio)
-      simpa only [Nat.mul_add, Nat.mul_one] using bound
+      exact chargeSum_step k aPos bPos ratio
     · simp only [if_neg equal, Nat.add_zero, pivotCharge]
       split
       · rename_i present
-        exact Nat.mul_le_mul_left _ (pivotFuel_mono (mono _))
+        exact chargeSum_mono _ (pivotFuel_mono (mono _))
       · exact le_rfl
   have budget := Finset.sum_le_sum (fun i (_ : i ∈ (Finset.univ : Finset (Fin 7))) => pointwise i)
   rw [Finset.sum_add_distrib] at budget
-  simpa [pivotPotential] using budget
+  simpa [pivotPotential, cost] using budget
 
 theorem pivotPotential_initial {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 1808248090 := by
+    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 1595937380 := by
   have stored (i : Fin 7) :
-      pivotCharge (LLLState.ofBasis basis) i ≤ swapAllowanceAt (i.val + 1) * (110 * (i.val + 1) - 5) := by
+      pivotCharge (LLLState.ofBasis basis) i ≤ chargeSum (i.val + 1) (110 * (i.val + 1) - 5) := by
     unfold pivotCharge
     split
     · rename_i present
-      apply Nat.mul_le_mul_left
+      apply chargeSum_mono
       apply pivotFuel_initial (by omega) (by have := i.isLt; omega)
       rw [(HexLLLTheory.LLLState.ofBasis_valid basis).d_eq]
       exact native_gramDet_hadamard nle basis fits independent (i.val + 1) (by omega)

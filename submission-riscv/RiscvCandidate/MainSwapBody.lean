@@ -6,7 +6,7 @@ open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout MainExecution
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1500000
 
-theorem run_body (state : State) (n k : Nat) (values : Values)
+theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
     (positiveIndex : 0<k) (hk : k<n) (hn : n≤8)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*339))
     (control : MainLovasz.Control state k)
@@ -15,6 +15,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values)
     (numStored : StoresInt state (workSlot 278) (numerator values k))
     (oneStored : StoresInt state (workSlot 282) 1)
     (detBound : ∀ j,j≤n → (values.determinant j).natAbs ≤ 2 ^ gramDetBits j)
+    (denWidth : (values.determinant k).natAbs ≤ 2 ^ denBits)
     (pivotPositive : 0<values.determinant k)
     (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs ≤ 2 ^ swapCoefficientBits c)
     (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2 ^ swapPivotCoefficientBits k)
@@ -22,20 +23,20 @@ theorem run_body (state : State) (n k : Nat) (values : Values)
     (laterQuotientBounds : ∀ r, k < r → r < n →
       (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits (k-1) ∧
       (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k + swapPivotCopyBudget k + 73330 + swapLaterIterationBudget k * (n - (k + 1)) ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget k + 73330 + swapLaterIterationBudget k denBits * (n - (k + 1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧ MainSwapRows.Control finish n k n ∧
       MainSwapRows.MainExceptColumn state finish ∧ OutputStored state finish n k values := by
   have bound : k<8 := by omega
   obtain ⟨middle,frontSteps,frontRun,frontBudget,front⟩ :=
-    run_front state n k values positiveIndex hk hn pc control dimension input numStored oneStored
-      detBound pivotPositive pivotCoefficientBound pivotQuotientBound
+    run_front state n k values denBits denBitsCap positiveIndex hk hn pc control dimension input numStored oneStored
+      detBound denWidth pivotPositive pivotCoefficientBound pivotQuotientBound
   obtain ⟨finish,steps,cycles,run,budget,finishPc,finishControl,main,stable,later,memory⟩ :=
     MainSwapLater.run_loop middle n k (k-1) (values.determinant (k-1))
       (values.determinant (k+1)) (values.coefficient k (k-1)) (values.determinant k)
       (fun r => values.coefficient r k) (fun r => values.coefficient r (k-1))
-      positiveIndex hk hn front.pc front.control front.stable front.later
+      denBits denBitsCap positiveIndex hk hn front.pc front.control front.stable front.later
       (detBound _ (by omega)) (detBound _ (by omega)) pivotCoefficientBound
-      (detBound _ (by omega)) pivotPositive
+      denWidth pivotPositive
       (fun r hr lower => coefficientBound r hr lower k lower)
       (fun r hr lower => coefficientBound r hr lower (k-1) (by omega))
       (fun r hr lower => laterQuotientBounds r lower hr)

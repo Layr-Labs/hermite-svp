@@ -33,7 +33,7 @@ theorem StableStored.frame {start finish : State} {k : Nat} {previous next B den
    stable.coefficient.frame (fun _ _ => memory _),stable.denominator.frame (fun _ _ => memory _),
    stable.one.frame (fun _ _ => memory _)⟩
 
-theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : Int)
+theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
     (positiveIndex : 0<k) (hk : k<8) (hi : i<8) (hn : n≤8)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*419))
     (control : MainSwapRows.Control state n k i)
@@ -42,10 +42,10 @@ theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : I
     (bStored : StoresInt state (workSlot (64+8*i+(k-1))) b)
     (previousBound : previous.natAbs ≤ 2 ^ gramDetBits (k - 1)) (nextBound : next.natAbs ≤ 2 ^ gramDetBits (k + 1))
     (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (aBound : a.natAbs ≤ 2 ^ swapCoefficientBits k) (bBound : b.natAbs ≤ 2 ^ swapCoefficientBits (k - 1))
-    (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den)
+    (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
     (previousQuotientBound : ((previous*a+B*b)/den).natAbs ≤ 2^swapCoefficientBits (k-1))
     (currentQuotientBound : ((next*b-B*a)/den).natAbs ≤ 2^swapCoefficientBits k) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterIterationBudget k ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterIterationBudget k denBits ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if i+1<n then 419 else 485)) ∧
       MainSwapRows.Control finish n k (i+1) ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧
@@ -53,7 +53,7 @@ theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : I
       StoresInt finish (workSlot (64+8*i+k)) ((next*b-B*a)/den) ∧
       (∀ slot,slot<288 → slot∉rowWritten k i → SlotMemoryEq state finish (workSlot slot)) := by
   obtain ⟨middle,steps,cycles,run,budget,middlePc,middleControl,bResult,aResult,effect⟩ :=
-    run_row state n k i previous next B a b den positiveIndex hk hi pc control
+    run_row state n k i previous next B a b den denBits denBitsCap positiveIndex hk hi pc control
       stable.previous stable.next stable.coefficient aStored bStored stable.denominator stable.one
       previousBound nextBound BBound aBound bBound denBound positive previousQuotientBound currentQuotientBound
   have fields := tailEnd_fields middle n i middlePc middleControl.column middleControl.dimension hi hn

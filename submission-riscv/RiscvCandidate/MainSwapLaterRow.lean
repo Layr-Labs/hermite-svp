@@ -12,7 +12,7 @@ def rowWritten (k i : Nat) : List Nat :=
 
 /-- One complete later-row formula update, using the saved old pivot and
 coefficient. Both divisions are the checked signed integer division routine. -/
-theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int)
+theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
     (positiveIndex : 0<k) (hk : k<8) (hi : i<8)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*419))
     (control : MainSwapRows.Control state n k i)
@@ -25,10 +25,10 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int)
     (oneStored : StoresInt state (workSlot 282) 1)
     (previousBound : previous.natAbs ≤ 2 ^ gramDetBits (k - 1)) (nextBound : next.natAbs ≤ 2 ^ gramDetBits (k + 1))
     (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (aBound : a.natAbs ≤ 2 ^ swapCoefficientBits k) (bBound : b.natAbs ≤ 2 ^ swapCoefficientBits (k - 1))
-    (denBound : den.natAbs ≤ 2 ^ gramDetBits k) (positive : 0<den)
+    (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
     (previousQuotientBound : ((previous*a+B*b)/den).natAbs ≤ 2^swapCoefficientBits (k-1))
     (currentQuotientBound : ((next*b-B*a)/den).natAbs ≤ 2^swapCoefficientBits k) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterPreviousBudget k + swapLaterCurrentBudget k + swapLaterCopyBudget k ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterPreviousBudget k denBits + swapLaterCurrentBudget k denBits + swapLaterCopyBudget k ∧
       finish.pc=BitVec.ofNat 64 (4096+4*483) ∧ MainSwapRows.Control finish n k i ∧
       StoresInt finish (workSlot (64+8*i+(k-1))) ((previous*a+B*b)/den) ∧
       StoresInt finish (workSlot (64+8*i+k)) ((next*b-B*a)/den) ∧
@@ -52,7 +52,7 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int)
   have one2 : StoresInt s2 (workSlot 282) 1 :=
     effect12.frame _ (by decide) (by simp [destination]) oneStored
   obtain ⟨s3,t3,c3,run3,budget3,pc3,control3,previous3,effect3⟩ :=
-    run_previous s2 n k i previous a B b den hk hi result2.pc
+    run_previous s2 n k i previous a B b den denBits denBitsCap hk hi result2.pc
       (control.after effect12.main) previous2 a2 B2 result2.stored den2 one2
       previousBound aBound BBound bBound denBound positive previousQuotientBound
   have effect123 := effect12.trans effect3
@@ -69,7 +69,7 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int)
   have one3 : StoresInt s3 (workSlot 282) 1 :=
     effect3.frame _ (by decide) (by simp) one2
   obtain ⟨s4,t4,c4,run4,budget4,pc4,control4,current4,effect4⟩ :=
-    run_current s3 n k i next b B a den hk hi pc3 control3 next3 b3 B3 a3 den3 one3
+    run_current s3 n k i next b B a den denBits denBitsCap hk hi pc3 control3 next3 b3 B3 a3 den3 one3
       nextBound bBound BBound aBound denBound positive currentQuotientBound
   have previous4 : StoresInt s4 (workSlot 277) ((previous*a+B*b)/den) :=
     effect4.frame _ (by decide) (by simp) previous3

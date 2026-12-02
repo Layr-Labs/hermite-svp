@@ -23,22 +23,22 @@ def swapCurrentNumeratorBits (k : Nat) : Nat :=
   swapNumeratorBits (gramDetBits (k + 1)) (swapCoefficientBits (k - 1))
     (swapPivotCoefficientBits k) (swapCoefficientBits k)
 
-def swapPivotDivisionBudget (k : Nat) : Nat :=
-  ProgramDiv.divisionCallBudgetWithQuotient (swapPivotNumeratorBits k) (gramDetBits k) (gramDetBits k)
+def swapPivotDivisionBudget (k denBits : Nat) : Nat :=
+  ProgramDiv.divisionCallBudgetWithQuotient (swapPivotNumeratorBits k) denBits (gramDetBits k)
 
 def swapProductBudget (firstBits secondBits : Nat) : Nat :=
   ProgramMul.multiplicationCallBudget (firstBits / 32 + 1) (secondBits / 32 + 1)
 
-def swapLaterPreviousBudget (k : Nat) : Nat :=
+def swapLaterPreviousBudget (k denBits : Nat) : Nat :=
   swapProductBudget (gramDetBits (k - 1)) (swapCoefficientBits k) +
     swapProductBudget (swapPivotCoefficientBits k) (swapCoefficientBits (k - 1)) +
-    ProgramDiv.divisionCallBudgetWithQuotient (swapPreviousNumeratorBits k) (gramDetBits k) (swapCoefficientBits (k-1)) +
+    ProgramDiv.divisionCallBudgetWithQuotient (swapPreviousNumeratorBits k) denBits (swapCoefficientBits (k-1)) +
     MainExecution.addSubCallBudget (swapPreviousNumeratorBits k) + 22
 
-def swapLaterCurrentBudget (k : Nat) : Nat :=
+def swapLaterCurrentBudget (k denBits : Nat) : Nat :=
   swapProductBudget (gramDetBits (k + 1)) (swapCoefficientBits (k - 1)) +
     swapProductBudget (swapPivotCoefficientBits k) (swapCoefficientBits k) +
-    ProgramDiv.divisionCallBudgetWithQuotient (swapCurrentNumeratorBits k) (gramDetBits k) (swapCoefficientBits k) +
+    ProgramDiv.divisionCallBudgetWithQuotient (swapCurrentNumeratorBits k) denBits (swapCoefficientBits k) +
     MainExecution.addSubCallBudget (swapCurrentNumeratorBits k) + 22
 
 def swapLaterCopyBudget (k : Nat) : Nat :=
@@ -49,10 +49,10 @@ def swapPivotCopyBudget (k : Nat) : Nat :=
   2 * MainExecution.copyCallBudget (gramDetBits k) +
     MainExecution.copyCallBudget (swapPivotCoefficientBits k) + 4*10
 
-def swapLaterIterationBudget (k : Nat) : Nat :=
-  swapLaterPreviousBudget k + swapLaterCurrentBudget k + swapLaterCopyBudget k + 2
+def swapLaterIterationBudget (k denBits : Nat) : Nat :=
+  swapLaterPreviousBudget k denBits + swapLaterCurrentBudget k denBits + swapLaterCopyBudget k + 2
 
-def swapContinuationBudget (n k : Nat) : Nat :=
-  swapPivotDivisionBudget k + swapPivotCopyBudget k + 73334 + swapLaterIterationBudget k * (n - (k + 1))
+def swapContinuationBudget (n k denBits : Nat) : Nat :=
+  swapPivotDivisionBudget k denBits + swapPivotCopyBudget k + 73334 + swapLaterIterationBudget k denBits * (n - (k + 1))
 
 end HermiteSVP.RiscvCandidate
