@@ -93,7 +93,8 @@ theorem run_incrementCall (state : State) (quotient : List Nat)
     (((run_finishBlock .increment state pc).thenDo addRun).thenDo
       (run_finishBlock .copy added addedPC)).thenDo copiedRun, ?_, ?_, ?_, magnitude, ?_, ?_⟩
   · change output.length ≤ max quotient.length 1 + 1 at outputLength
-    change addSteps ≤ 37 * max quotient.length 1 + 96 at addBudget
+    change addSteps ≤ ProgramAddSub.callCycles (max quotient.length 1) at addBudget
+    unfold ProgramAddSub.callCycles at addBudget
     omega
   · rw [copyEnd_pc, copyFields.2.2, addedPC]
     rfl

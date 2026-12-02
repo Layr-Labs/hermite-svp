@@ -35,7 +35,7 @@ theorem intact_return_pc (initial current : State) (intact : Intact initial curr
   rw [saved']
 
 theorem run_framed (initial current : State) (entryIndex returnIndex steps cycles : Nat)
-    (entryLocation : entryIndex = 590 ∨ False ∨ entryIndex = 836)
+    (entryLocation : False ∨ False ∨ entryIndex = 836)
     (returnLocation : returnIndex = 688 ∨ returnIndex = 779 ∨ returnIndex = 911)
     (pc : initial.pc = BitVec.ofNat 64 (4096 + 4 * entryIndex))
     (returnPC : current.pc = BitVec.ofNat 64 (4096 + 4 * returnIndex))

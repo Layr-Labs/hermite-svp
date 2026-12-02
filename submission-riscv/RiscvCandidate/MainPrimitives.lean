@@ -120,7 +120,7 @@ theorem run_zero_int (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*517)
 
 /-- Signed addition/subtraction is linear in the larger canonical operand. -/
 def addSubCallBudget (operandBits : Nat) : Nat :=
-  37 * (operandBits/32+1) + 96
+  16 * (operandBits/32+1) + 47
 
 theorem run_addsub_int (state : State) (left right : Int) (subtract : Bool) (operandBits : Nat)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*ProgramAddSub.entryIndex subtract))
@@ -148,6 +148,7 @@ theorem run_addsub_int (state : State) (left right : Int) (subtract : Bool) (ope
   refine ⟨finish,steps,run,?_,⟨?_,result.2.1,result.2.2.1,result.2.2.2.1,result.2.2.2.2⟩⟩
   · have maxBound : max ld.length rd.length ≤ operandBits/32+1 := max_le llen rlen
     unfold addSubCallBudget
+    unfold ProgramAddSub.callCycles at bound
     omega
   · obtain ⟨sign,digits,stored,equal,_⟩:=result.1
     refine ⟨sign,digits,stored,?_⟩

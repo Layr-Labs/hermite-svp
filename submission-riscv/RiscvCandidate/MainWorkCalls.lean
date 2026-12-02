@@ -116,7 +116,7 @@ theorem run_workAddSub (state : State) (dest leftIndex rightIndex : Nat)
     (leftApart : leftIndex ≠ dest) (rightApart : rightIndex ≠ dest)
     (leftBound : left.natAbs ≤ 2^5506) (rightBound : right.natAbs ≤ 2^5506)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 6497 ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 2815 ∧
       WorkCallResult state finish dest (if subtract then left-right else left+right) := by
   exact run_workAddSubBounded state dest leftIndex rightIndex left right subtract 5506
     pc destination lhs rhs leftStored rightStored hd hl hr leftApart rightApart

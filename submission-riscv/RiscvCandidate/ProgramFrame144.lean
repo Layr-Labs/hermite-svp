@@ -47,11 +47,11 @@ def saveInstruction (i : Nat) : Instr :=
   if i = 0 then .ADDI .x2 .x2 (-144)
   else .SD .x2 (savedReg (i - 1)) (BitVec.ofNat 12 (8 * (i - 1)))
 
-theorem save_decodes (index : Nat) (location : index = 590 ∨ False ∨ index = 836)
+theorem save_decodes (index : Nat) (location : False ∨ False ∨ index = 836)
     (i : Fin 18) :
     (Program.image.code[index + i.val]?).bind decodeInstruction =
       some (.base (saveInstruction i.val)) := by
-  rcases location with rfl | hf | rfl <;> (try exact absurd hf id) <;> fin_cases i <;> rfl
+  rcases location with hf | hf | rfl <;> (try exact absurd hf id) <;> fin_cases i <;> rfl
 
 theorem saveState_zero (state : State) : saveState state 0 = saveStart state := by
   simp [saveState, prefixWrites_zero, saveStart, MachineState.setPC, MachineState.setReg]
@@ -110,13 +110,13 @@ theorem saveState_next (state : State) (i : Nat) (inside : i < 17) :
 attribute [irreducible] saveState
 
 theorem run_save (state : State) (index : Nat)
-    (location : index = 590 ∨ False ∨ index = 836)
+    (location : False ∨ False ∨ index = 836)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index))
     (safe : RegionSafe (frameBase state) 144) :
     Runs Program.image state (saveEnd state) 18 18 := by
   have startRun : Runs Program.image state (saveStart state) 1 1 := by
     apply Runs.ordinary (instruction := .base (.ADDI .x2 .x2 (-144)))
-    · apply fetch_of_code Program.image state index _ (by rcases location with rfl | hf | rfl <;> (try exact absurd hf id) <;> decide) pc
+    · apply fetch_of_code Program.image state index _ (by rcases location with hf | hf | rfl <;> (try exact absurd hf id) <;> decide) pc
       exact save_decodes index location ⟨0, by decide⟩
     · rfl
   have trace (i : Fin 17) :
@@ -130,7 +130,7 @@ theorem run_save (state : State) (index : Nat)
         congr 1
         omega
       apply fetch_of_code Program.image _ (index + (i.val + 1)) _
-        (by rcases location with rfl | hf | rfl <;> (try exact absurd hf id) <;> omega) here
+        (by rcases location with hf | hf | rfl <;> (try exact absurd hf id) <;> omega) here
       have code := save_decodes index location ⟨i.val + 1, by omega⟩
       simpa [saveInstruction] using code
     · have access : accessValid ((saveState state i.val).getReg .x2 +

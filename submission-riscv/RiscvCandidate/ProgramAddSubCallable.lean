@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramAddSubCall
+import RiscvCandidate.AddSubWideRun
 
 namespace HermiteSVP.RiscvCandidate.ProgramAddSub
 
@@ -55,9 +56,14 @@ theorem entryEnd_frameBase (subtract : Bool) (state : State) :
   unfold frameBase
   rw [entryEnd_registers subtract state .x2 (by decide)]
 
+/-- Worst-case cycles of one ADD/SUB call over operands of at most `m` limbs:
+two entry instructions, the jump at 590 and the frame-free `addsub64` block. -/
+def callCycles (m : Nat) : Nat := 16 * m + 47
+
 /-- The delivered ADD/SUB entry points implement exact signed integer addition
 and subtraction, with all instruction and memory checks in the protected RV64
-executor. The worst-case count is independent of the limb contents. -/
+executor. The entry sets `x13` to the subtraction flag and jumps through 590
+into the `addsub64` block, which works on the operand slots directly. -/
 theorem run_callable (state : State) (leftSign rightSign subtract : Bool) (left right : List Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * entryIndex subtract))
     (leftStored : Stores state (state.getReg .x11) leftSign left)
@@ -73,45 +79,40 @@ theorem run_callable (state : State) (leftSign rightSign subtract : Bool) (left 
     (rightFrame : SlotFrameDisjoint state (state.getReg .x12))
     (destFrame : SlotFrameDisjoint state (state.getReg .x10)) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧
-      steps ≤ 37 * max left.length right.length + 96 ∧
+      steps ≤ callCycles (max left.length right.length) ∧
       CallResult state finish (signedResultValue subtract leftSign rightSign left right)
         (max left.length right.length) := by
   have registers := entryEnd_registers subtract state
-  have first : Stores (entryEnd subtract state) ((entryEnd subtract state).getReg .x11) leftSign left := by
-    rw [registers .x11 (by decide)]
-    exact stores_mem_eq state _ _ _ _ leftStored (entryEnd_memory subtract state)
-  have second : Stores (entryEnd subtract state) ((entryEnd subtract state).getReg .x12) rightSign right := by
-    rw [registers .x12 (by decide)]
-    exact stores_mem_eq state _ _ _ _ rightStored (entryEnd_memory subtract state)
-  obtain ⟨finish, steps, run, budget, result⟩ :=
-    run_signed (entryEnd subtract state) leftSign rightSign subtract left right
-      (entryEnd_pc subtract state pc) (entryEnd_flip subtract state) first second
-      (by rw [registers .x11 (by decide)]; exact leftSafe)
-      (by rw [registers .x12 (by decide)]; exact rightSafe)
-      (by rw [registers .x10 (by decide)]; exact destSafe)
-      (by rw [registers .x11 (by decide), registers .x10 (by decide)]; exact leftDisjoint)
-      (by rw [registers .x12 (by decide), registers .x10 (by decide)]; exact rightDisjoint)
-      leftBound rightBound
-      (by rw [entryEnd_frameBase]; exact frameSafe)
-      (by unfold SlotFrameDisjoint; rw [entryEnd_frameBase, registers .x11 (by decide)]; exact leftFrame)
-      (by unfold SlotFrameDisjoint; rw [entryEnd_frameBase, registers .x12 (by decide)]; exact rightFrame)
-      (by unfold SlotFrameDisjoint; rw [entryEnd_frameBase, registers .x10 (by decide)]; exact destFrame)
-  refine ⟨finish, 2 + steps, (run_entry subtract state pc).thenDo run, by omega,
-    ?_, ?_, ?_, ?_, ?_⟩
-  · obtain ⟨outSign, outDigits, stored, value, length⟩ := result.1
-    refine ⟨outSign, outDigits, ?_, value, length⟩
-    rwa [registers .x10 (by decide)] at stored
-  · rw [result.2.1, registers .x1 (by decide)]
-  · exact result.2.2.1.trans (registers .x2 (by decide))
+  let e := entryEnd subtract state
+  have run1 := run_entry subtract state pc
+  have run2 := AddSubWide.run_jal e 590 4488 (entryEnd_pc subtract state pc) (by decide) rfl
+  let j := execInstrBr e (.JAL .x0 4488)
+  have pcJ : j.pc = BitVec.ofNat 64 (4096 + 4 * 1712) := by
+    rw [AddSubWide.jal_pc, entryEnd_pc subtract state pc]; decide
+  have regJ : ∀ reg, reg ≠ .x13 → j.getReg reg = state.getReg reg := fun reg h => by
+    rw [AddSubWide.jal_regs, registers reg h]
+  have memJ : ∀ a, j.getMem a = state.getMem a := fun a => by
+    rw [AddSubWide.jal_mem, entryEnd_memory]
+  obtain ⟨finish, steps, run3, bound, out⟩ :=
+    AddSubWide.run_addsub64 j (state.getReg .x10) (state.getReg .x11) (state.getReg .x12) subtract
+      leftSign rightSign left right destSafe leftSafe rightSafe leftDisjoint rightDisjoint
+      (MulWide.stores_congr memJ _ _ _ leftStored) (MulWide.stores_congr memJ _ _ _ rightStored)
+      leftBound rightBound pcJ (regJ .x10 (by decide)) (regJ .x11 (by decide)) (regJ .x12 (by decide))
+      (by rw [AddSubWide.jal_regs, entryEnd_flip]; rfl)
+  obtain ⟨stored, opc, oregs, omem⟩ := out
+  refine ⟨finish, 2 + 1 + steps, (run1.thenDo run2).thenDo run3, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · unfold callCycles; unfold AddSubWide.addsubCycles at bound; omega
+  · exact stored
+  · rw [opc, regJ .x1 (by decide)]; rfl
+  · rw [oregs .x2 (by simp [MulWide.MulScratch]), regJ .x2 (by decide)]
   · intro i
-    rw [result.2.2.2.1 i, registers (savedReg i.val)]
-    fin_cases i <;> decide
-  · intro address outside frame
-    rw [result.2.2.2.2 address ?_ ?_, entryEnd_memory]
-    · rwa [registers .x10 (by decide)]
-    · unfold OutsideFrame
-      rw [entryEnd_frameBase]
-      exact frame
+    have h : ¬ MulWide.MulScratch (savedReg i.val) := by
+      fin_cases i <;> simp [MulWide.MulScratch, savedReg, savedRegisters]
+    rw [oregs _ h, regJ _ (by fin_cases i <;> decide)]
+  · intro address outside _
+    rw [omem address outside, memJ]
+
+theorem callCycles_le (m : Nat) : callCycles m ≤ 37 * m + 96 := by unfold callCycles; omega
 
 attribute [irreducible] entryEnd
 
