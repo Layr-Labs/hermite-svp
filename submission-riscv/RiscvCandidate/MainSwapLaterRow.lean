@@ -24,21 +24,21 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int) (d
     (denStored : StoresInt state (workSlot 273) den)
     (oneStored : StoresInt state (workSlot 282) 1)
     (previousBound : previous.natAbs ≤ 2 ^ gramDetBits (k - 1)) (nextBound : next.natAbs ≤ 2 ^ gramDetBits (k + 1))
-    (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (aBound : a.natAbs ≤ 2 ^ swapCoefficientBits k) (bBound : b.natAbs ≤ 2 ^ swapCoefficientBits (k - 1))
+    (BBound : B.natAbs ≤ 2 ^ (denBits-1)) (aBound : a.natAbs ≤ 2 ^ swapCoefficientBits k denBits k) (bBound : b.natAbs ≤ 2 ^ swapCoefficientBits k denBits (k- 1))
     (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
-    (previousQuotientBound : ((previous*a+B*b)/den).natAbs ≤ 2^swapCoefficientBits (k-1))
-    (currentQuotientBound : ((next*b-B*a)/den).natAbs ≤ 2^swapCoefficientBits k) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterPreviousBudget k denBits + swapLaterCurrentBudget k denBits + swapLaterCopyBudget k ∧
+    (previousQuotientBound : ((previous*a+B*b)/den).natAbs ≤ 2^swapCoefficientBits k denBits (k-1))
+    (currentQuotientBound : ((next*b-B*a)/den).natAbs ≤ 2^swapCoefficientBits k denBits k) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterPreviousBudget k denBits + swapLaterCurrentBudget k denBits + swapLaterCopyBudget k denBits ∧
       finish.pc=BitVec.ofNat 64 (4096+4*483) ∧ MainSwapRows.Control finish n k i ∧
       StoresInt finish (workSlot (64+8*i+(k-1))) ((previous*a+B*b)/den) ∧
       StoresInt finish (workSlot (64+8*i+k)) ((next*b-B*a)/den) ∧
       WorkEffect state finish (rowWritten k i) := by
   obtain ⟨s1,t1,run1,budget1,result1⟩ :=
-    run_copyCall .saveCurrent state n k i a (swapCoefficientBits k) (by simp [IsCopy]) hk hi pc control aStored aBound
+    run_copyCall .saveCurrent state n k i a (swapCoefficientBits k denBits k) (by simp [IsCopy]) hk hi pc control aStored aBound
   have b1 : StoresInt s1 (workSlot (64+8*i+(k-1))) b :=
     result1.effect.frame _ (by omega) (by simp [destination]; omega) bStored
   obtain ⟨s2,t2,run2,budget2,result2⟩ :=
-    run_copyCall .savePrevious s1 n k i b (swapCoefficientBits (k-1)) (by simp [IsCopy]) hk hi
+    run_copyCall .savePrevious s1 n k i b (swapCoefficientBits k denBits (k-1)) (by simp [IsCopy]) hk hi
       result1.pc (control.after result1.effect.main) b1 bBound
   have effect12 := result1.effect.trans result2.effect
   have a2 : StoresInt s2 (workSlot 275) a :=
@@ -74,12 +74,12 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int) (d
   have previous4 : StoresInt s4 (workSlot 277) ((previous*a+B*b)/den) :=
     effect4.frame _ (by decide) (by simp) previous3
   obtain ⟨s5,t5,run5,budget5,result5⟩ :=
-    run_copyCall .storePrevious s4 n k i ((previous*a+B*b)/den) (swapCoefficientBits (k-1)) (by simp [IsCopy])
+    run_copyCall .storePrevious s4 n k i ((previous*a+B*b)/den) (swapCoefficientBits k denBits (k-1)) (by simp [IsCopy])
       hk hi pc4 control4 previous4 previousQuotientBound
   have current5 : StoresInt s5 (workSlot 259) ((next*b-B*a)/den) :=
     result5.effect.frame _ (by decide) (by simp [destination]; omega) current4
   obtain ⟨s6,t6,run6,budget6,result6⟩ :=
-    run_copyCall .storeCurrent s5 n k i ((next*b-B*a)/den) (swapCoefficientBits k) (by simp [IsCopy])
+    run_copyCall .storeCurrent s5 n k i ((next*b-B*a)/den) (swapCoefficientBits k denBits k) (by simp [IsCopy])
       hk hi result5.pc (control4.after result5.effect.main) current5 currentQuotientBound
   have previous6 : StoresInt s6 (workSlot (64+8*i+(k-1))) ((previous*a+B*b)/den) :=
     result6.effect.frame _ (by omega) (by simp [destination]; omega) result5.stored

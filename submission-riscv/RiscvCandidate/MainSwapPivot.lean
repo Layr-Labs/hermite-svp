@@ -15,20 +15,20 @@ theorem run_pivotUpdate (state : State) (k : Nat) (num den coefficient : Int) (d
     (denominatorStored : StoresInt state (workSlot (192+k)) den)
     (coefficientStored : StoresInt state (workSlot (64+8*k+(k-1))) coefficient)
     (oneStored : StoresInt state (workSlot 282) 1)
-    (numBound : num.natAbs ≤ 2 ^ swapPivotNumeratorBits k) (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0 < den)
-    (coefficientBound : coefficient.natAbs ≤ 2^swapPivotCoefficientBits k)
-    (quotientBound : (num/den).natAbs ≤ 2 ^ gramDetBits k) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget k ∧
+    (numBound : num.natAbs ≤ 2 ^ (2*denBits)) (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0 < den)
+    (coefficientBound : coefficient.natAbs ≤ 2^(denBits-1))
+    (quotientBound : (num/den).natAbs ≤ 2 ^ denBits) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 360) ∧ Control finish k ∧
       StoresInt finish (workSlot (192+k)) (num/den) ∧
       StoresInt finish (workSlot 273) den ∧ StoresInt finish (workSlot 274) coefficient ∧
       WorkEffect state finish [273,274,256,280,281,192+k] := by
   obtain ⟨s1,t1,run1,budget1,result1⟩ :=
-    run_pivotCopyCall .savePivot state k den (gramDetBits k) (by simp [IsPivotCopy]) bound pc control denominatorStored (denBound.trans (Nat.pow_le_pow_right (by decide) denBitsCap))
+    run_pivotCopyCall .savePivot state k den denBits (by simp [IsPivotCopy]) bound pc control denominatorStored denBound
   have coefficient1 : StoresInt s1 (workSlot (64+8*k+(k-1))) coefficient :=
     result1.effect.frame _ (by omega) (by simp [destination]; omega) coefficientStored
   obtain ⟨s2,t2,run2,budget2,result2⟩ :=
-    run_pivotCopyCall .saveCoefficient s1 k coefficient (swapPivotCoefficientBits k) (by simp [IsPivotCopy]) bound
+    run_pivotCopyCall .saveCoefficient s1 k coefficient (denBits-1) (by simp [IsPivotCopy]) bound
       result1.pc (control.after result1.effect.main) coefficient1 coefficientBound
   have effect12 := result1.effect.trans result2.effect
   have num2 : StoresInt s2 (workSlot 278) num :=
@@ -42,7 +42,7 @@ theorem run_pivotUpdate (state : State) (k : Nat) (num den coefficient : Int) (d
       num2 den2 one2 numBound denBound positive quotientBound
   have effect123 := effect12.trans effect3
   obtain ⟨s4,t4,run4,budget4,result4⟩ :=
-    run_pivotCopyCall .pivotCopy s3 k (num/den) (gramDetBits k) (by simp [IsPivotCopy]) bound
+    run_pivotCopyCall .pivotCopy s3 k (num/den) denBits (by simp [IsPivotCopy]) bound
       pc3 (control.after effect123.main) result3 quotientBound
   have effect := effect123.trans result4.effect
   have den4 : StoresInt s4 (workSlot 273) den :=

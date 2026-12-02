@@ -39,12 +39,12 @@ theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int)
     (stable : StableStored state k previous next B den)
     (stored : PrefixStored state n k (k+1) previous next B den a b)
     (previousBound : previous.natAbs ≤ 2 ^ gramDetBits (k - 1)) (nextBound : next.natAbs ≤ 2 ^ gramDetBits (k + 1))
-    (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
-    (aBound : ∀ i, i < n → k < i → (a i).natAbs ≤ 2 ^ swapCoefficientBits k)
-    (bBound : ∀ i, i < n → k < i → (b i).natAbs ≤ 2 ^ swapCoefficientBits (k - 1))
+    (BBound : B.natAbs ≤ 2 ^ (denBits-1)) (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
+    (aBound : ∀ i, i < n → k < i → (a i).natAbs ≤ 2 ^ swapCoefficientBits k denBits k)
+    (bBound : ∀ i, i < n → k < i → (b i).natAbs ≤ 2 ^ swapCoefficientBits k denBits (k- 1))
     (quotientBounds : ∀ i, i < n → k < i →
-      ((previous*a i+B*b i)/den).natAbs ≤ 2^swapCoefficientBits (k-1) ∧
-      ((next*b i-B*a i)/den).natAbs ≤ 2^swapCoefficientBits k) :
+      ((previous*a i+B*b i)/den).natAbs ≤ 2^swapCoefficientBits k denBits (k-1) ∧
+      ((next*b i-B*a i)/den).natAbs ≤ 2^swapCoefficientBits k denBits k) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤swapLaterIterationBudget k denBits*count ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if k+1+count<n then 419 else 485)) ∧
       MainSwapRows.Control finish n k (k+1+count) ∧ MainExceptColumn state finish ∧
@@ -100,12 +100,12 @@ theorem run_loop (state : State) (n k j : Nat) (previous next B den : Int) (a b 
       StoresInt state (workSlot (64+8*i+(k-1))) (b i) ∧
       StoresInt state (workSlot (64+8*i+k)) (a i))
     (previousBound : previous.natAbs ≤ 2 ^ gramDetBits (k - 1)) (nextBound : next.natAbs ≤ 2 ^ gramDetBits (k + 1))
-    (BBound : B.natAbs ≤ 2 ^ swapPivotCoefficientBits k) (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
-    (aBound : ∀ i, i < n → k < i → (a i).natAbs ≤ 2 ^ swapCoefficientBits k)
-    (bBound : ∀ i, i < n → k < i → (b i).natAbs ≤ 2 ^ swapCoefficientBits (k - 1))
+    (BBound : B.natAbs ≤ 2 ^ (denBits-1)) (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
+    (aBound : ∀ i, i < n → k < i → (a i).natAbs ≤ 2 ^ swapCoefficientBits k denBits k)
+    (bBound : ∀ i, i < n → k < i → (b i).natAbs ≤ 2 ^ swapCoefficientBits k denBits (k- 1))
     (quotientBounds : ∀ i, i < n → k < i →
-      ((previous*a i+B*b i)/den).natAbs ≤ 2^swapCoefficientBits (k-1) ∧
-      ((next*b i-B*a i)/den).natAbs ≤ 2^swapCoefficientBits k) :
+      ((previous*a i+B*b i)/den).natAbs ≤ 2^swapCoefficientBits k denBits (k-1) ∧
+      ((next*b i-B*a i)/den).natAbs ≤ 2^swapCoefficientBits k denBits k) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
       cycles≤2+swapLaterIterationBudget k denBits*(n-(k+1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧

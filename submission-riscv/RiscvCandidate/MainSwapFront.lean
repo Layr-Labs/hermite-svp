@@ -36,23 +36,14 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
     (input : InputStored state n values)
     (numStored : StoresInt state (workSlot 278) (numerator values k))
     (oneStored : StoresInt state (workSlot 282) 1)
-    (detBound : ∀j,j≤n → (values.determinant j).natAbs ≤ 2 ^ gramDetBits j)
+    (numeratorBound : (numerator values k).natAbs ≤ 2 ^ (2*denBits))
     (denWidth : (values.determinant k).natAbs ≤ 2 ^ denBits)
     (pivotPositive : 0<values.determinant k)
-    (coefficientBound : (values.coefficient k (k-1)).natAbs ≤ 2 ^ swapPivotCoefficientBits k)
-    (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ gramDetBits k) :
-    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget k + 73328 ∧
+    (coefficientBound : (values.coefficient k (k-1)).natAbs ≤ 2 ^ (denBits-1))
+    (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ denBits) :
+    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + 73328 ∧
       FrontResult state finish n k values := by
   have bound : k<8 := by omega
-  have numeratorBound : (numerator values k).natAbs ≤ 2 ^ swapPivotNumeratorBits k := by
-    unfold numerator swapPivotNumeratorBits
-    apply add_abs_pow_bound _ _ (70 * k)
-    · apply (mul_abs_pow_bound _ _ (gramDetBits (k + 1)) (gramDetBits (k - 1))
-        (detBound _ (by omega)) (detBound _ (by omega))).trans
-      exact Nat.pow_le_pow_right (by decide) (by unfold gramDetBits; omega)
-    · exact (mul_abs_pow_bound _ _ (swapPivotCoefficientBits k) (swapPivotCoefficientBits k)
-        coefficientBound coefficientBound).trans
-        (Nat.pow_le_pow_right (by decide) (by unfold swapPivotCoefficientBits gramDetBits; omega))
   obtain ⟨s1,t1,run1,budget1,pc1,control1,pivot1,den1,B1,effect1⟩ :=
     MainLovasz.run_pivotUpdate state k (numerator values k) (values.determinant k)
       (values.coefficient k (k-1)) denBits denBitsCap bound control pc numStored (input.determinant _ (by omega))

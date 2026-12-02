@@ -15,21 +15,22 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
     (numStored : StoresInt state (workSlot 278) (numerator values k))
     (oneStored : StoresInt state (workSlot 282) 1)
     (detBound : ∀ j,j≤n → (values.determinant j).natAbs ≤ 2 ^ gramDetBits j)
+    (numeratorBound : (numerator values k).natAbs ≤ 2 ^ (2*denBits))
     (denWidth : (values.determinant k).natAbs ≤ 2 ^ denBits)
     (pivotPositive : 0<values.determinant k)
-    (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs ≤ 2 ^ swapCoefficientBits c)
-    (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2 ^ swapPivotCoefficientBits k)
-    (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ gramDetBits k)
+    (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs ≤ 2 ^ swapCoefficientBits k denBits c)
+    (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2 ^ (denBits-1))
+    (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ denBits)
     (laterQuotientBounds : ∀ r, k < r → r < n →
-      (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits (k-1) ∧
-      (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget k + 73330 + swapLaterIterationBudget k denBits * (n - (k + 1)) ∧
+      (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits (k-1) ∧
+      (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits k) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + 73330 + swapLaterIterationBudget k denBits * (n - (k + 1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧ MainSwapRows.Control finish n k n ∧
       MainSwapRows.MainExceptColumn state finish ∧ OutputStored state finish n k values := by
   have bound : k<8 := by omega
   obtain ⟨middle,frontSteps,frontRun,frontBudget,front⟩ :=
     run_front state n k values denBits denBitsCap positiveIndex hk hn pc control dimension input numStored oneStored
-      detBound denWidth pivotPositive pivotCoefficientBound pivotQuotientBound
+      numeratorBound denWidth pivotPositive pivotCoefficientBound pivotQuotientBound
   obtain ⟨finish,steps,cycles,run,budget,finishPc,finishControl,main,stable,later,memory⟩ :=
     MainSwapLater.run_loop middle n k (k-1) (values.determinant (k-1))
       (values.determinant (k+1)) (values.coefficient k (k-1)) (values.determinant k)
