@@ -45,14 +45,14 @@ theorem wa_offset (X : BitVec 64) (p : Nat) : wordAddress X p = X + BitVec.ofNat
 
 def hbInstructions : List Instr :=
   [.ADDI .x6 .x12 0, .ADDI .x7 .x14 0, .SUB .x13 .x14 .x12, .ADDI .x14 .x11 0, .LUI .x9 537,
-   .ADDI .x9 .x9 16, .ADD .x11 .x9 .x13, .JAL .x5 (BitVec.ofInt 21 (-1360))]
+   .ADDI .x9 .x9 16, .ADD .x11 .x9 .x13, .JAL .x5 2020]
 def hbEnd (state : State) : State := hbInstructions.foldl execInstrBr state
 
 theorem hbEnd_fields (state : State) (den a D : Nat) (haD : a ≤ D) (hD : D ≤ 256)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1832))
     (r12 : state.getReg .x12 = wordAddress (workSlot den) (16 + 8 * a))
     (r14 : state.getReg .x14 = wordAddress (workSlot den) (16 + 8 * D)) :
-    (hbEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1499) ∧
+    (hbEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 2344) ∧
     (hbEnd state).getReg .x5 = BitVec.ofNat 64 (4096 + 4 * 1840) ∧
     (hbEnd state).getReg .x6 = state.getReg .x12 ∧
     (hbEnd state).getReg .x7 = state.getReg .x14 ∧

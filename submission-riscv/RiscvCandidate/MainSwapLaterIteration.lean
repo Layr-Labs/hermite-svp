@@ -13,6 +13,7 @@ structure StableStored (state : State) (k : Nat) (previous next B den : Int) : P
   coefficient : StoresInt state (workSlot 274) B
   denominator : StoresInt state (workSlot 273) den
   one : StoresInt state (workSlot 282) 1
+  prepared : ExactDiv.Prepared state 273 den
 
 theorem StableStored.after_row {start finish : State} {k i : Nat} {previous next B den : Int}
     (stable : StableStored start k previous next B den) (hk : k<8) (hi : i<8)
@@ -24,6 +25,8 @@ theorem StableStored.after_row {start finish : State} {k i : Nat} {previous next
   · exact stable.coefficient.frame (memory _ (by decide) (by simp [rowWritten]; omega))
   · exact stable.denominator.frame (memory _ (by decide) (by simp [rowWritten]; omega))
   · exact stable.one.frame (memory _ (by decide) (by simp [rowWritten]; omega))
+  · exact stable.prepared.frame (memory _ (by decide) (by simp [rowWritten]; omega))
+      (memory _ (by decide) (by simp [rowWritten]; omega))
 
 theorem StableStored.frame {start finish : State} {k : Nat} {previous next B den : Int}
     (stable : StableStored start k previous next B den)
@@ -31,7 +34,8 @@ theorem StableStored.frame {start finish : State} {k : Nat} {previous next B den
     StableStored finish k previous next B den :=
   ⟨stable.previous.frame (fun _ _ => memory _),stable.next.frame (fun _ _ => memory _),
    stable.coefficient.frame (fun _ _ => memory _),stable.denominator.frame (fun _ _ => memory _),
-   stable.one.frame (fun _ _ => memory _)⟩
+   stable.one.frame (fun _ _ => memory _),
+   stable.prepared.frame (fun _ _ => memory _) (fun _ _ => memory _)⟩
 
 theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
     (positiveIndex : 0<k) (hk : k<8) (hi : i<8) (hn : n≤8)
@@ -55,7 +59,7 @@ theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : I
       (∀ slot,slot<288 → slot∉rowWritten k i → SlotMemoryEq state finish (workSlot slot)) := by
   obtain ⟨middle,steps,cycles,run,budget,middlePc,middleControl,bResult,aResult,effect⟩ :=
     run_row state n k i previous next B a b den denBits denBitsCap positiveIndex hk hi pc control
-      stable.previous stable.next stable.coefficient aStored bStored stable.denominator stable.one
+      stable.previous stable.next stable.coefficient aStored bStored stable.denominator stable.prepared stable.one
       previousBound nextBound BBound aBound bBound denBound positive previousQuotientBound currentQuotientBound
       previousDivisible currentDivisible
   have fields := tailEnd_fields middle n i middlePc middleControl.column middleControl.dimension hi hn

@@ -8,7 +8,26 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 1500000
 
 def rowWritten (k i : Nat) : List Nat :=
-  [275,276,256,257,258,277,280,281,256,257,258,259,280,281,64+8*i+(k-1),64+8*i+k]
+  [256,257,258,277,280,256,257,258,64+8*i+k,280,64+8*i+(k-1)]
+
+/-- The no-op at the head of each later-row iteration (word 419). -/
+def nopEnd (state : State) : State := execInstrBr state (.ADDI .x0 .x0 0)
+
+theorem run_nop (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*419)) :
+    Runs Program.image state (nopEnd state) 1 1 := by
+  apply ProgramNormalize.run_path [.ADDI .x0 .x0 0] [419] state rfl
+  · intro i; fin_cases i; rfl
+  · intro i; fin_cases i; simpa using pc
+  · intro i; fin_cases i; decide
+  · intro i; fin_cases i; rfl
+  · intro i; fin_cases i; rfl
+
+theorem nopEnd_fields (state : State) :
+    (nopEnd state).pc=state.pc+4 ∧ (∀ reg,(nopEnd state).getReg reg=state.getReg reg) ∧
+    (∀ address,(nopEnd state).getMem address=state.getMem address) := by
+  refine ⟨rfl,?_,fun _ => rfl⟩
+  intro reg
+  simp [nopEnd,execInstrBr,MachineState.setReg,MachineState.setPC,MachineState.getReg]
 
 /-- One complete later-row formula update, using the saved old pivot and
 coefficient. Both divisions are the checked signed integer division routine. -/
@@ -22,6 +41,7 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int) (d
     (aStored : StoresInt state (workSlot (64+8*i+k)) a)
     (bStored : StoresInt state (workSlot (64+8*i+(k-1))) b)
     (denStored : StoresInt state (workSlot 273) den)
+    (prepared : ExactDiv.Prepared state 273 den)
     (oneStored : StoresInt state (workSlot 282) 1)
     (previousBound : previous.natAbs ≤ 2 ^ gramDetBits (k - 1)) (nextBound : next.natAbs ≤ 2 ^ gramDetBits (k + 1))
     (BBound : B.natAbs ≤ 2 ^ (denBits-1)) (aBound : a.natAbs ≤ 2 ^ swapCoefficientBits k denBits k) (bBound : b.natAbs ≤ 2 ^ swapCoefficientBits k denBits (k- 1))
@@ -34,60 +54,51 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int) (d
       StoresInt finish (workSlot (64+8*i+(k-1))) ((previous*a+B*b)/den) ∧
       StoresInt finish (workSlot (64+8*i+k)) ((next*b-B*a)/den) ∧
       WorkEffect state finish (rowWritten k i) := by
-  obtain ⟨s1,t1,run1,budget1,result1⟩ :=
-    run_copyCall .saveCurrent state n k i a (swapCoefficientBits k denBits k) (by simp [IsCopy]) hk hi pc control aStored aBound
-  have b1 : StoresInt s1 (workSlot (64+8*i+(k-1))) b :=
-    result1.effect.frame _ (by omega) (by simp [destination]; omega) bStored
-  obtain ⟨s2,t2,run2,budget2,result2⟩ :=
-    run_copyCall .savePrevious s1 n k i b (swapCoefficientBits k denBits (k-1)) (by simp [IsCopy]) hk hi
-      result1.pc (control.after result1.effect.main) b1 bBound
-  have effect12 := result1.effect.trans result2.effect
-  have a2 : StoresInt s2 (workSlot 275) a :=
-    result2.effect.frame _ (by decide) (by simp [destination]) result1.stored
-  have previous2 : StoresInt s2 (workSlot (192+(k-1))) previous :=
-    effect12.frame _ (by omega) (by simp [destination]; omega) previousStored
-  have B2 : StoresInt s2 (workSlot 274) B :=
-    effect12.frame _ (by decide) (by simp [destination]) BStored
-  have den2 : StoresInt s2 (workSlot 273) den :=
-    effect12.frame _ (by decide) (by simp [destination]) denStored
-  have one2 : StoresInt s2 (workSlot 282) 1 :=
-    effect12.frame _ (by decide) (by simp [destination]) oneStored
+  have run0 := run_nop state pc
+  have f0 := nopEnd_fields state
+  let s0 := nopEnd state
+  have pc0 : s0.pc=BitVec.ofNat 64 (4096+4*420) := by rw [f0.1,pc]; decide
+  have main0 : MainPreserved state s0 := fun reg _ => f0.2.1 reg
+  have control0 := control.after main0
+  have keep0 : ∀ slot, SlotMemoryEq state s0 (workSlot slot) := fun _ _ _ => f0.2.2 _
   obtain ⟨s3,t3,c3,run3,budget3,pc3,control3,previous3,effect3⟩ :=
-    run_previous s2 n k i previous a B b den denBits denBitsCap hk hi result2.pc
-      (control.after effect12.main) previous2 a2 B2 result2.stored den2 one2
+    run_previous s0 n k i previous a B b den denBits denBitsCap hk hi pc0 control0
+      (previousStored.frame (keep0 _)) (aStored.frame (keep0 _)) (BStored.frame (keep0 _))
+      (bStored.frame (keep0 _)) (denStored.frame (keep0 _)) (prepared.frame (keep0 _) (keep0 _))
+      (oneStored.frame (keep0 _))
       previousBound aBound BBound bBound denBound positive previousQuotientBound previousDivisible
-  have effect123 := effect12.trans effect3
   have next3 : StoresInt s3 (workSlot (192+(k+1))) next :=
-    effect123.frame _ (by omega) (by simp [destination]; omega) nextStored
-  have b3 : StoresInt s3 (workSlot 276) b :=
-    effect3.frame _ (by decide) (by simp) result2.stored
-  have a3 : StoresInt s3 (workSlot 275) a :=
-    effect3.frame _ (by decide) (by simp) a2
+    effect3.frame _ (by omega) (by simp; omega) (nextStored.frame (keep0 _))
+  have b3 : StoresInt s3 (workSlot (64+8*i+(k-1))) b :=
+    effect3.frame _ (by omega) (by simp; omega) (bStored.frame (keep0 _))
+  have a3 : StoresInt s3 (workSlot (64+8*i+k)) a :=
+    effect3.frame _ (by omega) (by simp; omega) (aStored.frame (keep0 _))
   have B3 : StoresInt s3 (workSlot 274) B :=
-    effect3.frame _ (by decide) (by simp) B2
+    effect3.frame _ (by decide) (by simp) (BStored.frame (keep0 _))
   have den3 : StoresInt s3 (workSlot 273) den :=
-    effect3.frame _ (by decide) (by simp) den2
+    effect3.frame _ (by decide) (by simp) (denStored.frame (keep0 _))
   have one3 : StoresInt s3 (workSlot 282) 1 :=
-    effect3.frame _ (by decide) (by simp) one2
+    effect3.frame _ (by decide) (by simp) (oneStored.frame (keep0 _))
   obtain ⟨s4,t4,c4,run4,budget4,pc4,control4,current4,effect4⟩ :=
-    run_current s3 n k i next b B a den denBits denBitsCap hk hi pc3 control3 next3 b3 B3 a3 den3 one3
+    run_current s3 n k i next b B a den denBits denBitsCap hk hi pc3 control3 next3 b3 B3 a3 den3
+      (((prepared.frame (keep0 _) (keep0 _))).frame (effect3.memory 273 (by decide) (by simp))
+        (effect3.memory 281 (by decide) (by simp))) one3
       nextBound bBound BBound aBound denBound positive currentQuotientBound currentDivisible
   have previous4 : StoresInt s4 (workSlot 277) ((previous*a+B*b)/den) :=
-    effect4.frame _ (by decide) (by simp) previous3
+    effect4.frame _ (by decide) (by simp; omega) previous3
   obtain ⟨s5,t5,run5,budget5,result5⟩ :=
     run_copyCall .storePrevious s4 n k i ((previous*a+B*b)/den) (swapCoefficientBits k denBits (k-1)) (by simp [IsCopy])
       hk hi pc4 control4 previous4 previousQuotientBound
-  have current5 : StoresInt s5 (workSlot 259) ((next*b-B*a)/den) :=
-    result5.effect.frame _ (by decide) (by simp [destination]; omega) current4
-  obtain ⟨s6,t6,run6,budget6,result6⟩ :=
-    run_copyCall .storeCurrent s5 n k i ((next*b-B*a)/den) (swapCoefficientBits k denBits k) (by simp [IsCopy])
-      hk hi result5.pc (control4.after result5.effect.main) current5 currentQuotientBound
-  have previous6 : StoresInt s6 (workSlot (64+8*i+(k-1))) ((previous*a+B*b)/den) :=
-    result6.effect.frame _ (by omega) (by simp [destination]; omega) result5.stored
-  have effect := (((effect123.trans effect4).trans result5.effect).trans result6.effect)
-  refine ⟨s6,t1+t2+t3+t4+t5+t6,t1+t2+c3+c4+t5+t6,
-    ((((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5).thenDo run6,
-    by unfold swapLaterCopyBudget; omega,result6.pc,control.after effect.main,previous6,result6.stored,?_⟩
+  have current5 : StoresInt s5 (workSlot (64+8*i+k)) ((next*b-B*a)/den) :=
+    result5.effect.frame _ (by omega) (by simp [destination]; omega) current4
+  have effect0 : WorkEffect state s0 [] := by
+    apply WorkEffect.of_memory
+    · intro reg _; exact f0.2.1 reg
+    · intro address; exact f0.2.2 address
+  have effect := (((effect0.trans effect3).trans effect4).trans result5.effect)
+  refine ⟨s5,1+t3+t4+t5,1+c3+c4+t5,
+    (((run0.thenDo run3).thenDo run4).thenDo run5),
+    by unfold swapLaterCopyBudget; omega,result5.pc,control.after effect.main,result5.stored,current5,?_⟩
   simpa [rowWritten,destination,List.append_assoc] using effect
 
 end HermiteSVP.RiscvCandidate.MainSwapLater
