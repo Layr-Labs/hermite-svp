@@ -24,6 +24,12 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
     (laterQuotientBounds : ∀ r, k < r → r < n →
       (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits (k-1) ∧
       (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits k)
+    (pivotDivisible : values.determinant k ∣ numerator values k)
+    (laterDivisible : ∀ r, k < r → r < n →
+      values.determinant k ∣ values.determinant (k-1)*values.coefficient r k+
+        values.coefficient k (k-1)*values.coefficient r (k-1) ∧
+      values.determinant k ∣ values.determinant (k+1)*values.coefficient r (k-1)-
+        values.coefficient k (k-1)*values.coefficient r k)
     (basisSmall : ∀ c, c<n →
       (values.basis k c).natAbs ≤ 2^19 ∧ (values.basis (k-1) c).natAbs ≤ 2^19)
     (prefixSmall : ∀ c, c<k-1 →
@@ -34,7 +40,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
   have bound : k<8 := by omega
   obtain ⟨middle,frontSteps,frontCycles,frontRun,frontBudget,front⟩ :=
     run_front state n k values denBits denBitsCap positiveIndex hk hn pc control dimension input numStored oneStored
-      numeratorBound denWidth pivotPositive pivotCoefficientBound pivotQuotientBound basisSmall prefixSmall
+      numeratorBound denWidth pivotPositive pivotCoefficientBound pivotQuotientBound pivotDivisible basisSmall prefixSmall
   obtain ⟨finish,steps,cycles,run,budget,finishPc,finishControl,main,stable,later,memory⟩ :=
     MainSwapLater.run_loop middle n k (k-1) (values.determinant (k-1))
       (values.determinant (k+1)) (values.coefficient k (k-1)) (values.determinant k)
@@ -45,6 +51,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
       (fun r hr lower => coefficientBound r hr lower k lower)
       (fun r hr lower => coefficientBound r hr lower (k-1) (by omega))
       (fun r hr lower => laterQuotientBounds r lower hr)
+      (fun r hr lower => laterDivisible r lower hr)
   refine ⟨finish,frontSteps+steps,frontCycles+cycles,frontRun.thenDo run,?_,finishPc,
     finishControl,front.main.trans main,⟨?_,?_,?_,?_,?_,?_⟩⟩
   · omega

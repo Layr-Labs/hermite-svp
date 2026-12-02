@@ -17,7 +17,7 @@ theorem run_pivotUpdate (state : State) (k : Nat) (num den coefficient : Int) (d
     (oneStored : StoresInt state (workSlot 282) 1)
     (numBound : num.natAbs ≤ 2 ^ (2*denBits)) (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0 < den)
     (coefficientBound : coefficient.natAbs ≤ 2^(denBits-1))
-    (quotientBound : (num/den).natAbs ≤ 2 ^ denBits) :
+    (quotientBound : (num/den).natAbs ≤ 2 ^ denBits) (divisible : den ∣ num) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 360) ∧ Control finish k ∧
       StoresInt finish (workSlot (192+k)) (num/den) ∧
@@ -39,7 +39,7 @@ theorem run_pivotUpdate (state : State) (k : Nat) (num den coefficient : Int) (d
     effect12.frame _ (by decide) (by simp [destination]) oneStored
   obtain ⟨s3,t3,c3,run3,budget3,pc3,result3,effect3⟩ :=
     run_pivotDivideCall s2 k num den denBits denBitsCap bound result2.pc (control.after effect12.main)
-      num2 den2 one2 numBound denBound positive quotientBound
+      num2 den2 one2 numBound denBound positive quotientBound divisible
   have effect123 := effect12.trans effect3
   obtain ⟨s4,t4,run4,budget4,result4⟩ :=
     run_pivotCopyCall .pivotCopy s3 k (num/den) denBits (by simp [IsPivotCopy]) bound

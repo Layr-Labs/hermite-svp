@@ -21,7 +21,7 @@ def callIndex : CallBlock → Nat
 def callTarget : CallBlock → Nat
   | .adjacent | .coefficientSquare | .timesDeltaDenominator | .pivotSquare => 707
   | .sum => 586 | .compare => 566 | .savePivot | .saveCoefficient | .pivotCopy => 520
-  | .pivotDivide => 836
+  | .pivotDivide => 1377
 
 def callInstructions : CallBlock → List Instr
   | .adjacent =>
@@ -43,7 +43,7 @@ def callInstructions : CallBlock → List Instr
   | .saveCoefficient =>
     [.LUI .x10 530, .SLLI .x11 .x19 3, .ADD .x11 .x11 .x20, .SLLI .x11 .x11 12,
      .LUI .x15 320, .ADD .x11 .x11 .x15, .JAL .x1 680]
-  | .pivotDivide => [.LUI .x10 512, .LUI .x11 534, .LUI .x12 529, .JAL .x1 1928]
+  | .pivotDivide => [.LUI .x10 512, .LUI .x11 534, .LUI .x12 529, .JAL .x1 4092]
   | .pivotCopy =>
     [.SLLI .x10 .x19 12, .LUI .x15 448, .ADD .x10 .x10 .x15,
      .LUI .x11 512, .JAL .x1 644]

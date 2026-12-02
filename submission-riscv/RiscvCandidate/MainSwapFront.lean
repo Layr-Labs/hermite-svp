@@ -41,6 +41,7 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
     (pivotPositive : 0<values.determinant k)
     (coefficientBound : (values.coefficient k (k-1)).natAbs ≤ 2 ^ (denBits-1))
     (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ denBits)
+    (pivotDivisible : values.determinant k ∣ numerator values k)
     (basisSmall : ∀ c, c<n →
       (values.basis k c).natAbs ≤ 2^19 ∧ (values.basis (k-1) c).natAbs ≤ 2^19)
     (prefixSmall : ∀ c, c<k-1 →
@@ -52,7 +53,7 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
     MainLovasz.run_pivotUpdate state k (numerator values k) (values.determinant k)
       (values.coefficient k (k-1)) denBits denBitsCap bound control pc numStored (input.determinant _ (by omega))
       (input.coefficient k hk (k-1) (by omega)) oneStored numeratorBound
-      denWidth pivotPositive coefficientBound pivotQuotientBound
+      denWidth pivotPositive coefficientBound pivotQuotientBound pivotDivisible
   have dimension1 : s1.getReg .x18=BitVec.ofNat 64 n := by
     rw [effect1.main .x18 (by simp [MainRegister]),dimension]
   have basis1 : ∀c,c<n →

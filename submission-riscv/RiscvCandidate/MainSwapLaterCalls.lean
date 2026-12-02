@@ -115,12 +115,12 @@ theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int
     (oneStored : StoresInt state (workSlot 282) 1)
     (numBound : num.natAbs ≤ 2 ^ numeratorBits) (denBound : den.natAbs ≤ 2 ^ divisorBits)
     (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506) (positive : 0<den)
-    (quotientBound : (num/den).natAbs ≤ 2^quotientBits) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ ProgramDiv.divisionCallBudgetWithQuotient numeratorBits divisorBits quotientBits + 4 ∧
+    (quotientBound : (num/den).natAbs ≤ 2^quotientBits) (divisible : den ∣ num) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ ExactDiv.exactDivBudget divisorBits quotientBits + 4 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*returnIndex block) ∧
       StoresInt finish (workSlot (destination block k i)) (num/den) ∧
       WorkEffect state finish [destination block k i,280,281] := by
-  have target : callTarget block=836 ∧ ¬IsCopy block ∧ (instructions block).length≤4 := by
+  have target : callTarget block=1377 ∧ ¬IsCopy block ∧ (instructions block).length≤4 := by
     rcases divide with rfl|rfl <;> simp [callTarget,IsCopy,instructions]
   have ids:=indices block k i hk hi
   have args:=callEnd_arguments block state n k i control
@@ -130,14 +130,13 @@ theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int
     rw [Int.natAbs_ediv] at quotientBound
     exact (Nat.le_add_right _ _).trans quotientBound
   obtain ⟨finish,steps,cycles,run,budget,result⟩ :=
-    run_workDivWithQuotient (callEnd block state) (destination block k i) (leftIndex block k i)
-      (rightIndex block) num den numeratorBits divisorBits quotientBits (by simpa only [target.1] using fields.1)
+    ExactDiv.run_workExactDiv (callEnd block state) (destination block k i) (leftIndex block k i)
+      (rightIndex block) num den divisorBits quotientBits (by simpa only [target.1] using fields.1)
       args.1 args.2.1 (args.2.2 target.2.1)
       (prepare.frame _ (by omega) (by simp) numeratorStored)
       (prepare.frame _ (by omega) (by simp) denominatorStored)
-      (prepare.frame _ (by decide) (by simp) oneStored)
       ids.1 ids.2.1 ids.2.2.1 (Ne.symm ids.2.2.2.1) (Ne.symm ids.2.2.2.2)
-      numBound denBound absBound numRoom denRoom positive (control.after prepare.main).stack
+      denBound absBound positive divisible
   refine ⟨finish,(instructions block).length+steps,(instructions block).length+cycles,(run_setup block state pc).thenDo run,
     by have h:=target.2.2; omega,?_,result.stored,?_⟩
   · rw [result.pc,fields.2]; exact return_aligned block

@@ -1,6 +1,7 @@
 import RiscvCandidate.ProgramDivCall
 import RiscvCandidate.ProgramMulCall
 import RiscvCandidate.MainPrimitives
+import RiscvCandidate.ExactDivWork
 
 /-! Operand widths and cycle allowances by active swap index. -/
 namespace HermiteSVP.RiscvCandidate
@@ -22,7 +23,7 @@ def swapCurrentNumeratorBits (k denBits : Nat) : Nat :=
     (denBits-1) (swapCoefficientBits k denBits k)
 
 def swapPivotDivisionBudget (k denBits : Nat) : Nat :=
-  ProgramDiv.divisionCallBudgetWithQuotient (2*denBits) denBits denBits
+  ExactDiv.exactDivBudget denBits denBits
 
 def swapProductBudget (firstBits secondBits : Nat) : Nat :=
   ProgramMul.multiplicationCallBudget (firstBits / 32 + 1) (secondBits / 32 + 1)
@@ -30,13 +31,13 @@ def swapProductBudget (firstBits secondBits : Nat) : Nat :=
 def swapLaterPreviousBudget (k denBits : Nat) : Nat :=
   swapProductBudget (gramDetBits (k - 1)) (swapCoefficientBits k denBits k) +
     swapProductBudget (denBits-1) (swapCoefficientBits k denBits (k- 1)) +
-    ProgramDiv.divisionCallBudgetWithQuotient (swapPreviousNumeratorBits k denBits) denBits (swapCoefficientBits k denBits (k-1)) +
+    ExactDiv.exactDivBudget denBits (swapCoefficientBits k denBits (k-1)) +
     MainExecution.addSubCallBudget (swapPreviousNumeratorBits k denBits) + 22
 
 def swapLaterCurrentBudget (k denBits : Nat) : Nat :=
   swapProductBudget (gramDetBits (k + 1)) (swapCoefficientBits k denBits (k- 1)) +
     swapProductBudget (denBits-1) (swapCoefficientBits k denBits k) +
-    ProgramDiv.divisionCallBudgetWithQuotient (swapCurrentNumeratorBits k denBits) denBits (swapCoefficientBits k denBits k) +
+    ExactDiv.exactDivBudget denBits (swapCoefficientBits k denBits k) +
     MainExecution.addSubCallBudget (swapCurrentNumeratorBits k denBits) + 22
 
 def swapLaterCopyBudget (k denBits : Nat) : Nat :=

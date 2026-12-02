@@ -20,7 +20,7 @@ def callIndex : Block → Nat
 def callTarget : Block → Nat
   | .saveCurrent | .savePrevious | .storePrevious | .storeCurrent => 520
   | .mulPrevious | .mulCoefficient | .mulNext | .mulCoefficientCurrent => 707
-  | .sum => 586 | .difference => 588 | .dividePrevious | .divideCurrent => 836
+  | .sum => 586 | .difference => 588 | .dividePrevious | .divideCurrent => 1377
 def instructions : Block → List Instr
   | .saveCurrent =>
     [.LUI .x10 531,.SLLI .x11 .x21 3,.ADD .x11 .x11 .x19,.SLLI .x11 .x11 12,
@@ -33,13 +33,13 @@ def instructions : Block → List Instr
      .LUI .x12 531,.JAL .x1 1076]
   | .mulCoefficient => [.LUI .x10 513,.LUI .x11 530,.LUI .x12 532,.JAL .x1 1060]
   | .sum => [.LUI .x10 514,.LUI .x11 512,.LUI .x12 513,.JAL .x1 560]
-  | .dividePrevious => [.LUI .x10 533,.LUI .x11 514,.LUI .x12 529,.JAL .x1 1544]
+  | .dividePrevious => [.LUI .x10 533,.LUI .x11 514,.LUI .x12 529,.JAL .x1 3708]
   | .mulNext =>
     [.LUI .x10 512,.SLLI .x11 .x24 12,.LUI .x15 448,.ADD .x11 .x11 .x15,
      .LUI .x12 532,.JAL .x1 1004]
   | .mulCoefficientCurrent => [.LUI .x10 513,.LUI .x11 530,.LUI .x12 531,.JAL .x1 988]
   | .difference => [.LUI .x10 514,.LUI .x11 512,.LUI .x12 513,.JAL .x1 496]
-  | .divideCurrent => [.LUI .x10 515,.LUI .x11 514,.LUI .x12 529,.JAL .x1 1472]
+  | .divideCurrent => [.LUI .x10 515,.LUI .x11 514,.LUI .x12 529,.JAL .x1 3636]
   | .storePrevious =>
     [.SLLI .x10 .x21 3,.ADD .x10 .x10 .x20,.SLLI .x10 .x10 12,
      .LUI .x15 320,.ADD .x10 .x10 .x15,.LUI .x11 533,.JAL .x1 180]

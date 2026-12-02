@@ -1,6 +1,7 @@
 import RiscvCandidate.MainOuterAdvance
 import RiscvCandidate.MainSwapRaw
 import RiscvCandidate.MainOuterSwapState
+import RiscvCandidate.NativeSwapDivisible
 
 /-! One complete concrete LLL iteration agrees with the native successor. -/
 namespace HermiteSVP.RiscvCandidate.MainExecution
@@ -52,6 +53,8 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
     obtain ⟨determinantBound,pivotPositive,coefficientBound,pivotCoefficientBound⟩ :=
       outerReduced_bounds basis hn nle fits independent processed running denBits cap
     have quotientBounds := outer_swap_quotient_caps basis hn nle fits independent processed running denBits cap fails
+    have goodNow := nativeOuter_good basis hn independent processed
+    have divisible := NativeSwap.reduced_swap_divisible position.state goodNow.1 goodNow.2 k kpos
     have rowBounds := native_swap_row_bounds hn nle basis fits independent processed k rfl
     have basisSmall : ∀ c, c<n →
         ((NativeSwap.valuesOf reduced).basis k.val c).natAbs ≤ 2^19 ∧
@@ -86,7 +89,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
           rw [NativeSwap.numerator_values]
           exact testResult.numerator)
         (constants_one testResult.constants) determinantBound quotientBounds.1 denCap pivotPositive coefficientBound pivotCoefficientBound
-        quotientBounds.2.1 quotientBounds.2.2 basisSmall prefixSmall
+        quotientBounds.2.1 quotientBounds.2.2 divisible.1 divisible.2 basisSmall prefixSmall
     have next := nativeNext_swap position running fails
     have successor := nativeOuter_succ basis hn processed _ next
     have good := nativeOuter_good basis hn independent processed

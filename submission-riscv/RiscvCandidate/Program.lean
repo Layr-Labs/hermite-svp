@@ -406,7 +406,7 @@ def code : List (BitVec 32) := [
   0x00200537, -- lui x10,512
   0x002165b7, -- lui x11,534
   0x00211637, -- lui x12,529
-  0x788000ef, -- jal x1,div
+  0x7fd000ef, -- jal x1,exact_div
   0x00c99513, -- slli x10,x19,12
   0x001c07b7, -- lui x15,448
   0x00f50533, -- add x10,x10,x15
@@ -506,7 +506,7 @@ def code : List (BitVec 32) := [
   0x00215537, -- lui x10,533
   0x002025b7, -- lui x11,514
   0x00211637, -- lui x12,529
-  0x608000ef, -- jal x1,div
+  0x67d000ef, -- jal x1,exact_div
   0x00200537, -- lui x10,512
   0x00cc1593, -- slli x11,x24,12
   0x001c07b7, -- lui x15,448
@@ -524,7 +524,7 @@ def code : List (BitVec 32) := [
   0x00203537, -- lui x10,515
   0x002025b7, -- lui x11,514
   0x00211637, -- lui x12,529
-  0x5c0000ef, -- jal x1,div
+  0x635000ef, -- jal x1,exact_div
   0x003a9513, -- slli x10,x21,3
   0x01450533, -- add x10,x10,x20
   0x00c51513, -- slli x10,x10,12
@@ -1504,7 +1504,147 @@ def code : List (BitVec 32) := [
   0x409605b3, -- .SUB .x11 .x12 .x9
   0x000010b7, -- .LUI .x1 1
   0x3b808093, -- .ADDI .x1 .x1 952
-  0xad8ff06f -- .JAL .x0 (BitVec.ofInt 21 (-3368))
+  0xad8ff06f, -- .JAL .x0 (BitVec.ofInt 21 (-3368))
+  0x0085b683, -- .LD .x13 .x11 8
+  0x1c068c63, -- .BEQ .x13 .x0 472
+  0x0005b283, -- .LD .x5 .x11 0
+  0x00553023, -- .SD .x10 .x5 0
+  0xfff00193, -- .ADDI .x3 .x0 (BitVec.ofInt 12 (-1))
+  0x0201d193, -- .SRLI .x3 .x3 32
+  0x00863703, -- .LD .x14 .x12 8
+  0x40e687b3, -- .SUB .x15 .x13 .x14
+  0x00178793, -- .ADDI .x15 .x15 1
+  0x01060313, -- .ADDI .x6 .x12 16
+  0x00033383, -- .LD .x7 .x6 0
+  0x00039663, -- .BNE .x7 .x0 12
+  0x00830313, -- .ADDI .x6 .x6 8
+  0xff5ff06f, -- .JAL .x0 (BitVec.ofInt 21 (-12))
+  0x00000213, -- .ADDI .x4 .x0 0
+  0x03039493, -- .SLLI .x9 .x7 48
+  0x0014b493, -- .SLTIU .x9 .x9 1
+  0x00449493, -- .SLLI .x9 .x9 4
+  0x0093d3b3, -- .SRL .x7 .x7 .x9
+  0x00920233, -- .ADD .x4 .x4 .x9
+  0x03839493, -- .SLLI .x9 .x7 56
+  0x0014b493, -- .SLTIU .x9 .x9 1
+  0x00349493, -- .SLLI .x9 .x9 3
+  0x0093d3b3, -- .SRL .x7 .x7 .x9
+  0x00920233, -- .ADD .x4 .x4 .x9
+  0x03c39493, -- .SLLI .x9 .x7 60
+  0x0014b493, -- .SLTIU .x9 .x9 1
+  0x00249493, -- .SLLI .x9 .x9 2
+  0x0093d3b3, -- .SRL .x7 .x7 .x9
+  0x00920233, -- .ADD .x4 .x4 .x9
+  0x03e39493, -- .SLLI .x9 .x7 62
+  0x0014b493, -- .SLTIU .x9 .x9 1
+  0x00149493, -- .SLLI .x9 .x9 1
+  0x0093d3b3, -- .SRL .x7 .x7 .x9
+  0x00920233, -- .ADD .x4 .x4 .x9
+  0x03f39493, -- .SLLI .x9 .x7 63
+  0x0014b493, -- .SLTIU .x9 .x9 1
+  0x0093d3b3, -- .SRL .x7 .x7 .x9
+  0x00920233, -- .ADD .x4 .x4 .x9
+  0x40c30433, -- .SUB .x8 .x6 .x12
+  0x00371713, -- .SLLI .x14 .x14 3
+  0x00c70733, -- .ADD .x14 .x14 .x12
+  0x01070713, -- .ADDI .x14 .x14 16
+  0x00369693, -- .SLLI .x13 .x13 3
+  0x00b686b3, -- .ADD .x13 .x13 .x11
+  0x01068693, -- .ADDI .x13 .x13 16
+  0x00379793, -- .SLLI .x15 .x15 3
+  0x00860633, -- .ADD .x12 .x12 .x8
+  0x00858333, -- .ADD .x6 .x11 .x8
+  0x00068393, -- .ADDI .x7 .x13 0
+  0x002184b7, -- .LUI .x9 536
+  0x01048493, -- .ADDI .x9 .x9 16
+  0x00f485b3, -- .ADD .x11 .x9 .x15
+  0x114002ef, -- .JAL .x5 276
+  0x00060313, -- .ADDI .x6 .x12 0
+  0x00070393, -- .ADDI .x7 .x14 0
+  0x002194b7, -- .LUI .x9 537
+  0x01048493, -- .ADDI .x9 .x9 16
+  0x000016b7, -- .LUI .x13 1
+  0x00d585b3, -- .ADD .x11 .x11 .x13
+  0x0f8002ef, -- .JAL .x5 248
+  0x002194b7, -- .LUI .x9 537
+  0x0104b303, -- .LD .x6 .x9 16
+  0x00030393, -- .ADDI .x7 .x6 0
+  0x02730433, -- .MUL .x8 .x6 .x7
+  0x40800433, -- .SUB .x8 .x0 .x8
+  0x00240413, -- .ADDI .x8 .x8 2
+  0x028383b3, -- .MUL .x7 .x7 .x8
+  0x02730433, -- .MUL .x8 .x6 .x7
+  0x40800433, -- .SUB .x8 .x0 .x8
+  0x00240413, -- .ADDI .x8 .x8 2
+  0x028383b3, -- .MUL .x7 .x7 .x8
+  0x02730433, -- .MUL .x8 .x6 .x7
+  0x40800433, -- .SUB .x8 .x0 .x8
+  0x00240413, -- .ADDI .x8 .x8 2
+  0x028383b3, -- .MUL .x7 .x7 .x8
+  0x02730433, -- .MUL .x8 .x6 .x7
+  0x40800433, -- .SUB .x8 .x0 .x8
+  0x00240413, -- .ADDI .x8 .x8 2
+  0x028383b3, -- .MUL .x7 .x7 .x8
+  0x000016b7, -- .LUI .x13 1
+  0x40d585b3, -- .SUB .x11 .x11 .x13
+  0x00218637, -- .LUI .x12 536
+  0x01060613, -- .ADDI .x12 .x12 16
+  0x01050713, -- .ADDI .x14 .x10 16
+  0x00063683, -- .LD .x13 .x12 0
+  0x027682b3, -- .MUL .x5 .x13 .x7
+  0x0032f2b3, -- .AND .x5 .x5 .x3
+  0x00573023, -- .SD .x14 .x5 0
+  0x00870713, -- .ADDI .x14 .x14 8
+  0x00060313, -- .ADDI .x6 .x12 0
+  0x00219437, -- .LUI .x8 537
+  0x01040413, -- .ADDI .x8 .x8 16
+  0x00000213, -- .ADDI .x4 .x0 0
+  0x00043683, -- .LD .x13 .x8 0
+  0x02d286b3, -- .MUL .x13 .x5 .x13
+  0x004686b3, -- .ADD .x13 .x13 .x4
+  0x0036f7b3, -- .AND .x15 .x13 .x3
+  0x0206d213, -- .SRLI .x4 .x13 32
+  0x00033683, -- .LD .x13 .x6 0
+  0x00f6b4b3, -- .SLTU .x9 .x13 .x15
+  0x00920233, -- .ADD .x4 .x4 .x9
+  0x40f686b3, -- .SUB .x13 .x13 .x15
+  0x0036f6b3, -- .AND .x13 .x13 .x3
+  0x00d33023, -- .SD .x6 .x13 0
+  0x00830313, -- .ADDI .x6 .x6 8
+  0x00840413, -- .ADDI .x8 .x8 8
+  0xfcb316e3, -- .BNE .x6 .x11 (BitVec.ofInt 13 (-52))
+  0x00860613, -- .ADDI .x12 .x12 8
+  0xfab610e3, -- .BNE .x12 .x11 (BitVec.ofInt 13 (-96))
+  0xff873683, -- .LD .x13 .x14 (BitVec.ofInt 12 (-8))
+  0x00069663, -- .BNE .x13 .x0 12
+  0xff870713, -- .ADDI .x14 .x14 (BitVec.ofInt 12 (-8))
+  0xff5ff06f, -- .JAL .x0 (BitVec.ofInt 21 (-12))
+  0x40a706b3, -- .SUB .x13 .x14 .x10
+  0xff068693, -- .ADDI .x13 .x13 (BitVec.ofInt 12 (-16))
+  0x0036d693, -- .SRLI .x13 .x13 3
+  0x00d53423, -- .SD .x10 .x13 8
+  0x00008067, -- .JALR .x0 .x1 0
+  0x00053023, -- .SD .x10 .x0 0
+  0x00053423, -- .SD .x10 .x0 8
+  0x00008067, -- .JALR .x0 .x1 0
+  0x00033403, -- .LD .x8 .x6 0
+  0x007336b3, -- .SLTU .x13 .x6 .x7
+  0x40d006b3, -- .SUB .x13 .x0 .x13
+  0x00d47433, -- .AND .x8 .x8 .x13
+  0x00830793, -- .ADDI .x15 .x6 8
+  0x00833683, -- .LD .x13 .x6 8
+  0x0077b7b3, -- .SLTU .x15 .x15 .x7
+  0x40f007b3, -- .SUB .x15 .x0 .x15
+  0x00f6f6b3, -- .AND .x13 .x13 .x15
+  0x02069693, -- .SLLI .x13 .x13 32
+  0x00d40433, -- .ADD .x8 .x8 .x13
+  0x00445433, -- .SRL .x8 .x8 .x4
+  0x00347433, -- .AND .x8 .x8 .x3
+  0x0084b023, -- .SD .x9 .x8 0
+  0x00830313, -- .ADDI .x6 .x6 8
+  0x00848493, -- .ADDI .x9 .x9 8
+  0xfcb490e3, -- .BNE .x9 .x11 (BitVec.ofInt 13 (-64))
+  0x00028067 -- .JALR .x0 .x5 0
 ]
 
 def image : Image := ⟨code, []⟩

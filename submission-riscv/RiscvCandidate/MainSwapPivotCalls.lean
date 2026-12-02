@@ -43,7 +43,7 @@ theorem run_pivotDivideCall (state : State) (k : Nat) (num den : Int) (denBits :
     (denominatorStored : StoresInt state (workSlot 273) den)
     (oneStored : StoresInt state (workSlot 282) 1)
     (numBound : num.natAbs ≤ 2 ^ (2*denBits)) (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0 < den)
-    (quotientBound : (num/den).natAbs ≤ 2 ^ denBits) :
+    (quotientBound : (num/den).natAbs ≤ 2 ^ denBits) (divisible : den ∣ num) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + 4 ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 355) ∧
       StoresInt finish (workSlot 256) (num/den) ∧
@@ -55,13 +55,12 @@ theorem run_pivotDivideCall (state : State) (k : Nat) (num den : Int) (denBits :
     rw [Int.natAbs_ediv] at quotientBound
     exact (Nat.le_add_right _ _).trans quotientBound
   obtain ⟨finish,steps,cycles,run,budget,result⟩ :=
-    run_workDivWithQuotient (callEnd .pivotDivide state) 256 278 273 num den (2*denBits) denBits denBits fields.1
+    ExactDiv.run_workExactDiv (callEnd .pivotDivide state) 256 278 273 num den denBits denBits fields.1
       (args.1 (by decide)) args.2.1 (args.2.2 (by decide) (by decide) (by decide))
       (prepare.frame _ (by decide) (by simp) numeratorStored)
       (prepare.frame _ (by decide) (by simp) denominatorStored)
-      (prepare.frame _ (by decide) (by simp) oneStored)
       (by decide) (by decide) (by decide) (by decide) (by decide)
-      numBound denBound absBound (by unfold gramDetBits at denBitsCap; omega) (by unfold gramDetBits at denBitsCap; omega) positive (control.after prepare.main).stack
+      denBound absBound positive divisible
   change cycles ≤ swapPivotDivisionBudget k denBits at budget
   refine ⟨finish,4+steps,4+cycles,(run_callSetup .pivotDivide state pc).thenDo run,by omega,
     ?_,result.stored,?_⟩
