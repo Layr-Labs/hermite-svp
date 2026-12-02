@@ -63,7 +63,7 @@ private theorem counter_zero (index : Nat) (inside : index < 8) :
   · rintro rfl; rfl
 
 theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
-    (nle : n ≤ 8) (bounds : PrefixBounds initial k)
+    (nle : n ≤ 8) (bounds : PrefixBounds initial k) (skip : Bool)
     (count : Nat) (state : State) (visited : List (Fin k.val))
     (positive : 0 < count) (inside : count ≤ k.val) (budget : visited.length+count ≤ k.val)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*176))
@@ -71,10 +71,11 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
     (rk : state.getReg .x19 = BitVec.ofNat 64 k.val)
     (rj : state.getReg .x20 = BitVec.ofNat 64 (count-1))
     (before : NativeStored state (visited.foldl (reduceColumn k) initial))
+    (already : skip = true → RowNoops (visited.foldl (reduceColumn k) initial) k)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ reductionSweepBudget k.val count ∧
+      cycles ≤ pricedReductionSweep k.val count skip ∧
       ReduceSweepResult state finish
         (reductionFold k count inside (visited.foldl (reduceColumn k) initial)) k := by
   induction count generalizing state visited with
@@ -85,10 +86,21 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
     let native := visited.foldl (reduceColumn k) initial
     have countBound : count < 8 := by have := k.isLt; omega
     have indexReg : state.getReg .x20 = BitVec.ofNat 64 count := by simpa using rj
-    obtain ⟨columnEnd,columnSteps,columnCycles,columnRun,columnCost,columnResult⟩ :=
+    obtain ⟨columnEnd,columnSteps,columnCycles,columnRun,columnCost,noopCost,columnResult⟩ :=
       run_reduceColumn state native j k index.isLt nle pc rn rk indexReg before
         (bounds visited index (by change visited.length+count+1 ≤ k.val; omega)) oneStored sp
     change columnCycles ≤ reductionColumnCycleBudget k.val count - 3 at columnCost
+    have columnPrice : columnCycles+3 ≤ pricedReductionColumn k.val count skip := by
+      cases skip with
+      | false =>
+        simp only [pricedReductionColumn,Bool.false_eq_true,if_false]
+        unfold reductionColumnCycleBudget at columnCost ⊢
+        omega
+      | true =>
+        have cheap := noopCost (already rfl j index.isLt)
+        change columnCycles ≤ reductionProbeBudget k.val (count+1) + 1 at cheap
+        simp only [pricedReductionColumn,if_true]
+        omega
     have columnCounter := (columnResult.registers .x20 (by simp [MainRegister])
       (by decide) (by decide)).trans indexReg
     let tailEnd := columnTail columnEnd (decide (count=0))
@@ -105,7 +117,7 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
       (columnResult.memory.widen (by omega)).trans (ColumnMemory.of_memory k.val 7 tailFields.2.2.2)
     by_cases empty : count = 0
     · subst count
-      refine ⟨tailEnd,columnSteps+1,columnCycles+1,?_,by simp only [reductionSweepBudget]; unfold reductionColumnCycleBudget at *; omega,?_,?_,?_,tailRegs,tailMemory⟩
+      refine ⟨tailEnd,columnSteps+1,columnCycles+1,?_,by rw [pricedReductionSweep_succ]; omega,?_,?_,?_,tailRegs,tailMemory⟩
       · simpa only [tailEnd,decide_true,ite_true] using columnRun.thenDo tailRun
       · simpa only [tailEnd,decide_true,ite_true] using tailFields.1
       · rw [reductionFold_succ]
@@ -118,15 +130,20 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
         rwa [nextState]
       have nextOne := tailMemory.frame (by decide)
         (columnOutside_constant k.val 7 282 (by have := k.isLt; omega) (by decide) (by decide)) oneStored
+      have nextAlready (enabled : skip = true) : RowNoops (nextVisited.foldl (reduceColumn k) initial) k := by
+        rw [nextState]
+        change RowNoops (native.sizeReduceColumn j k index.isLt) k
+        rw [column_noop native j k index.isLt (already enabled j index.isLt)]
+        exact already enabled
       obtain ⟨finish,restSteps,restCycles,restRun,restCost,restResult⟩ :=
         ih tailEnd nextVisited (by omega) (by omega)
           (by simp only [nextVisited,List.length_append,List.length_singleton]; omega)
           (by simpa only [tailEnd,empty,decide_false,ite_false] using tailFields.1)
           ((tailRegs .x18 (by simp [MainRegister]) (by decide) (by decide) (by decide)).trans rn)
           ((tailRegs .x19 (by simp [MainRegister]) (by decide) (by decide) (by decide)).trans rk)
-          tailFields.2.1 nextStored nextOne
+          tailFields.2.1 nextStored nextAlready nextOne
           ((tailRegs .x2 (by simp [MainRegister]) (by decide) (by decide) (by decide)).trans sp)
-      refine ⟨finish,columnSteps+3+restSteps,columnCycles+3+restCycles,?_,by rw [reductionSweepBudget]; unfold reductionColumnCycleBudget at *; omega,
+      refine ⟨finish,columnSteps+3+restSteps,columnCycles+3+restCycles,?_,by rw [pricedReductionSweep_succ]; omega,
         restResult.pc,?_,restResult.counter,tailRegs.trans restResult.registers,
         tailMemory.trans restResult.memory⟩
       · have runTail : Runs Program.image columnEnd tailEnd 3 3 := by
@@ -151,6 +168,7 @@ theorem run_sizeReduce {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent) (fuel : Nat) (k : Fin n) (kpos : 0 < k.val)
     (index : k.val = (nativeOuter basis hn fuel).index)
+    (skip : Bool) (already : skip = true → RowNoops (nativeOuter basis hn fuel).state k)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*176))
     (rn : state.getReg .x18 = BitVec.ofNat 64 n)
     (rk : state.getReg .x19 = BitVec.ofNat 64 k.val)
@@ -158,13 +176,13 @@ theorem run_sizeReduce {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (before : NativeStored state (nativeOuter basis hn fuel).state)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionSweepBudget k.val k.val ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ pricedReductionSweep k.val k.val skip ∧
       ReduceSweepResult state finish ((nativeOuter basis hn fuel).state.sizeReduce k.val) k := by
   obtain ⟨finish,steps,cycles,run,cost,result⟩ :=
     run_reduceRemaining (nativeOuter basis hn fuel).state k nle
       (native_prefixBounds hn nle basis fits independent fuel k index)
-      k.val state [] kpos (by omega) (by simp)
-      pc rn rk rj before oneStored sp
+      skip k.val state [] kpos (by omega) (by simp)
+      pc rn rk rj before (by simpa using already) oneStored sp
   exact ⟨finish,steps,cycles,run,cost,
     by simpa only [List.foldl_nil,reductionFold_all] using result⟩
 

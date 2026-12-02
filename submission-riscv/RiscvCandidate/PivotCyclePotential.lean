@@ -73,12 +73,12 @@ private theorem pivotFuel_initial {k d : Nat} (positive : 0 < k) (small : k ≤ 
 open Hex Hex.Internal
 
 def swapAllowanceAt (k denBits : Nat) : Nat :=
-  reductionSweepBudget k k + outerLovaszBudget k + swapContinuationBudget 8 k denBits +
-    (advancePrefixCost k - advancePrefixCost (max (k - 1) 1))
+  (reductionSweepBudget k k + outerLovaszBudget k + swapContinuationBudget 8 k denBits +
+    (advancePrefixCost k - advancePrefixCost (max (k - 1) 1))) - guaranteedRetreatCredit k
 
 theorem swap_cost_with_prefix {n k : Nat} (denBits : Nat) (positive : 0 < k) (inside : k < n) (dim : n ≤ 8) :
     reductionSweepBudget k k + outerLovaszBudget k + swapContinuationBudget n k denBits + advancePrefixCost k ≤
-      swapAllowanceAt k denBits + advancePrefixCost (max (k - 1) 1) := by
+      swapAllowanceAt k denBits + advancePrefixCost (max (k - 1) 1) + guaranteedRetreatCredit k := by
   have small : k ≤ 7 := by omega
   have prefixOrder : advancePrefixCost (max (k - 1) 1) ≤ advancePrefixCost k := by
     interval_cases k <;> decide
@@ -179,7 +179,7 @@ theorem pivotPotential_swap {n m : Nat} (a b : LLLState n m) (k : Nat)
 set_option maxHeartbeats 1200000 in
 theorem pivotPotential_initial {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 1362414923 := by
+    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 1146736173 := by
   have stored (i : Fin 7) :
       pivotCharge (LLLState.ofBasis basis) i ≤ chargeSum (i.val + 1) (110 * (i.val + 1) - 5) := by
     unfold pivotCharge

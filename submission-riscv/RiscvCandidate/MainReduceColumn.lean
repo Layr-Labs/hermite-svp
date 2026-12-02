@@ -142,6 +142,7 @@ theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionColumnCycleBudget k.val j.val - 3 ∧
+      (¬columnReduces s j k → cycles ≤ reductionProbeBudget k.val (j.val+1) + 1) ∧
       ReduceColumnResult state finish s j k hjk := by
   let headerEnd := probeHeader state
   have header := probeHeader_fields state j.val pc rj
@@ -182,10 +183,10 @@ theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
         ((probeRegs .x2 (by simp [MainRegister]) (by decide) (by decide)).trans sp)
     exact ⟨finish,1+probeSteps+bodySteps,1+probeSteps+bodyCycles,
       ((run_probeHeader state pc).thenDo probeRun).thenDo bodyRun,by unfold reductionColumnCycleBudget; omega,
-      bodyResult.pc,bodyResult.native,probeRegs.trans bodyResult.registers,
+      (fun no => False.elim (no reduce)),bodyResult.pc,bodyResult.native,probeRegs.trans bodyResult.registers,
       probeMemory.trans bodyResult.memory⟩
   · refine ⟨probeEnd,1+probeSteps,1+probeSteps,(run_probeHeader state pc).thenDo probeRun,
-      by unfold reductionColumnCycleBudget; omega,?_,?_,probeRegs,probeMemory⟩
+      by unfold reductionColumnCycleBudget; omega,(fun _ => by omega),?_,?_,probeRegs,probeMemory⟩
     · have raw : ¬s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩ <
           2*((s.ν.getRow k).get j).natAbs := reduce
       simpa only [raw,ite_false] using probeResult.pc

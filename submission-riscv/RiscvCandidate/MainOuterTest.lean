@@ -66,7 +66,7 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
     (running : (nativeOuter basis hn processed).index<n)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles ≤ reductionSweepBudget (nativeOuter basis hn processed).index (nativeOuter basis hn processed).index + outerLovaszBudget (nativeOuter basis hn processed).index ∧ OuterTestResult finish basis hn processed running := by
+      cycles + nativeReductionCredit (nativeOuter basis hn processed) ≤ reductionSweepBudget (nativeOuter basis hn processed).index (nativeOuter basis hn processed).index + outerLovaszBudget (nativeOuter basis hn processed).index ∧ OuterTestResult finish basis hn processed running := by
   let position := nativeOuter basis hn processed
   let k : Fin n := currentRow position running
   have kpos : 0<k.val := position.index_pos
@@ -85,8 +85,24 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
   have guardStack := (guard.2.2.2.2.main .x2 (by simp [MainRegister]) (by simp)).trans stored.stack
   have guardFuel : guardEnd.getReg .x23 = BitVec.ofNat 64 (16808-(processed+1)) := by
     convert guard.2.2.2.1 using 1 <;> congr 1 <;> omega
+  classical
+  let skip := decide (RowNoops position.state k)
+  have already (enabled : skip = true) : RowNoops position.state k := of_decide_eq_true enabled
+  have price : pricedReductionSweep k.val k.val skip + nativeReductionCredit position ≤
+      reductionSweepBudget k.val k.val := by
+    by_cases inert : RowNoops position.state k
+    · have enabled : skip = true := decide_eq_true inert
+      rw [enabled,nativeReductionCredit_of_noops position running inert]
+      simp only [pricedReductionSweep,if_true,reductionCredit]
+      have le := reductionNoopBudget_le k.val k.val
+      change reductionNoopBudget k.val k.val +
+        (reductionSweepBudget k.val k.val - reductionNoopBudget k.val k.val) ≤ reductionSweepBudget k.val k.val
+      omega
+    · have disabled : skip = false := decide_eq_false inert
+      rw [disabled,nativeReductionCredit_of_active position running inert]
+      simp [pricedReductionSweep]
   obtain ⟨reducedEnd,reduceSteps,reduceCycles,reduceRun,reduceCost,reduceResult⟩ :=
-    run_sizeReduce guardEnd basis hn nle fits independent processed k kpos rfl guard.2.1
+    run_sizeReduce guardEnd basis hn nle fits independent processed k kpos rfl skip already guard.2.1
       guardDimension guardIndex guard.2.2.1 guardNative (constants_one guardConstants) guardStack
   have reducedIndex := (reduceResult.registers .x19 (by simp [MainRegister])
     (by decide) (by decide) (by decide)).trans guardIndex
@@ -116,7 +132,11 @@ theorem run_outerIterationTest {n : Nat} (state : State) (basis : Hex.Matrix Int
     rw [temporarySlot_work] at atInitial ⊢
     apply testEffect.frame _ (by have := index.isLt; omega) _ atInitial
     simp; omega
-  change reduceCycles ≤ reductionSweepBudget (nativeOuter basis hn processed).index (nativeOuter basis hn processed).index at reduceCost
+  change reduceCycles ≤ pricedReductionSweep (nativeOuter basis hn processed).index
+    (nativeOuter basis hn processed).index skip at reduceCost
+  change pricedReductionSweep (nativeOuter basis hn processed).index (nativeOuter basis hn processed).index skip +
+    nativeReductionCredit (nativeOuter basis hn processed) ≤
+    reductionSweepBudget (nativeOuter basis hn processed).index (nativeOuter basis hn processed).index at price
   change testCycles ≤ outerLovaszBudget (nativeOuter basis hn processed).index - 4 at testCost
   have enough : 4 ≤ outerLovaszBudget (nativeOuter basis hn processed).index := by unfold outerLovaszBudget; omega
   exact ⟨finish,4+reduceSteps+testSteps,4+reduceCycles+testCycles,

@@ -11,7 +11,7 @@ theorem run_outerLoop {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent) (stored : OuterStored state basis hn 0) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles≤1362955717 ∧ OuterFinished finish basis hn := by
+      cycles≤1147276967 ∧ OuterFinished finish basis hn := by
   obtain ⟨finish, instructions, cycles, run, cost, terminal⟩ :=
     run_outerRemaining_of_step basis hn nle fits independent
       (fun state processed within running stored =>
@@ -19,7 +19,8 @@ theorem run_outerLoop {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
       16808 state 0 (by decide) stored
   have initial := pivotPotential_initial nle basis fits independent
   have advanceBudget := advancePrefixCost_le nle
-  change cycles + 0 ≤ advancePrefixCost n + pivotPotential (LLLState.ofBasis basis) + 1 at cost
+  change cycles + nativeReductionCredit (nativeOuter basis hn 0) + 0 ≤
+    advancePrefixCost n + pivotPotential (LLLState.ofBasis basis) + 1 at cost
   exact ⟨finish,instructions,cycles,run,by omega,terminal⟩
 
 theorem run_outerLoop_of_initial {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
@@ -33,7 +34,7 @@ theorem run_outerLoop_of_initial {n : Nat} (state : State) (basis : Hex.Matrix I
     (stack : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop)
     (native : NativeStored state (LLLState.ofBasis basis)) (constants : ProgramConstants state) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles≤1362955717 ∧ OuterFinished finish basis hn := by
+      cycles≤1147276967 ∧ OuterFinished finish basis hn := by
   apply run_outerLoop state basis hn nle fits independent
   exact ⟨pc,dimension,index,fuel,native,constants,stack⟩
 

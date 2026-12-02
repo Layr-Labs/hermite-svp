@@ -15,10 +15,12 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
     (running : (nativeOuter basis hn processed).index<n)
     (stored : OuterStored state basis hn processed) :
     ∃ finish instructions cycles, Runs Program.image state finish instructions cycles ∧
-      cycles + advancePrefixCost (nativeOuter basis hn processed).index +
+      cycles + nativeReductionCredit (nativeOuter basis hn processed) +
+        advancePrefixCost (nativeOuter basis hn processed).index +
           pivotPotential (nativeOuter basis hn (processed + 1)).state ≤
         advancePrefixCost (nativeOuter basis hn (processed + 1)).index +
-          pivotPotential (nativeOuter basis hn processed).state ∧
+          pivotPotential (nativeOuter basis hn processed).state +
+          nativeReductionCredit (nativeOuter basis hn (processed+1)) ∧
       OuterStored finish basis hn (processed+1) := by
   let position := nativeOuter basis hn processed
   let k : Fin n := currentRow position running
@@ -26,7 +28,8 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
   have kpos : 0<k.val := position.index_pos
   obtain ⟨tested,testSteps,testCycles,testRun,testCost,testResult⟩ :=
     run_outerIterationTest state basis hn nle fits independent processed within running stored
-  change testCycles ≤ reductionSweepBudget k.val k.val + outerLovaszBudget k.val at testCost
+  change testCycles + nativeReductionCredit position ≤
+    reductionSweepBudget k.val k.val + outerLovaszBudget k.val at testCost
   by_cases fails : leftValue reduced k < rightValue reduced k
   · have pc : tested.pc = BitVec.ofNat 64 (4096+4*339) := by
       have condition : leftValue ((nativeOuter basis hn processed).state.sizeReduce
@@ -77,9 +80,29 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
     refine ⟨finish,testSteps+swapSteps,testCycles+swapCycles,testRun.thenDo swapRun,?_,
       outer_swapStored tested finish basis hn nle processed running testResult fails
         swapPc swapIndex swapRegs swapOutput⟩
-    rw [successor]
-    change testCycles + swapCycles + advancePrefixCost k.val + pivotPotential after ≤
-      advancePrefixCost (max (k.val - 1) 1) + pivotPotential position.state
+    have nextCredit : guaranteedRetreatCredit k.val ≤
+        nativeReductionCredit (nativeOuter basis hn (processed+1)) := by
+      by_cases moves : 1 < k.val
+      · let following := nativeOuter basis hn (processed+1)
+        have nextIndex : following.index = (previousRow k).val := by
+          change (nativeOuter basis hn (processed+1)).index = _
+          rw [successor]
+          change max (k.val-1) 1 = k.val-1
+          omega
+        have nextRunning : following.index < n := by rw [nextIndex]; exact (previousRow k).isLt
+        have rowEq : currentRow following nextRunning = previousRow k := Fin.ext nextIndex
+        have stateEq : following.state = after := congrArg NativePosition.state successor
+        have ready : RowNoops following.state (currentRow following nextRunning) := by
+          rw [rowEq,stateEq]
+          exact movedRowNoops position.state k kpos good.1 good.2
+        rw [nativeReductionCredit_of_noops following nextRunning ready,nextIndex]
+        simp [guaranteedRetreatCredit,moves,previousRow]
+      · simp [guaranteedRetreatCredit,moves]
+    rw [successor] at nextCredit ⊢
+    change testCycles + swapCycles + nativeReductionCredit position +
+      advancePrefixCost k.val + pivotPotential after ≤
+      advancePrefixCost (max (k.val - 1) 1) + pivotPotential position.state +
+        nativeReductionCredit _
     have indexCost := swap_cost_with_prefix denBits kpos k.isLt nle
     omega
   · obtain ⟨run,stored⟩ := run_outerAdvance tested basis hn nle processed running testResult fails
@@ -87,8 +110,8 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
     have successor := nativeOuter_succ basis hn processed _ next
     refine ⟨advanceEnd tested,testSteps+2,testCycles+2,testRun.thenDo run,?_,stored⟩
     rw [successor]
-    change testCycles + 2 + advancePrefixCost k.val + pivotPotential reduced ≤
-      advancePrefixCost (k.val + 1) + pivotPotential position.state
+    change testCycles + 2 + nativeReductionCredit position + advancePrefixCost k.val + pivotPotential reduced ≤
+      advancePrefixCost (k.val + 1) + pivotPotential position.state + nativeReductionCredit _
     rw [advancePrefixCost_succ _ kpos,
       pivotPotential_eq_of_d_eq (LLLState.sizeReduce_d position.state k.val)]
     omega
