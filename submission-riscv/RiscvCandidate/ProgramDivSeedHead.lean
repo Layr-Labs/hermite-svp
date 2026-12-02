@@ -1,4 +1,3 @@
-import RiscvCandidate.ProgramDivSeedMath
 import RiscvCandidate.ProgramNormalize
 
 /-! Select and store the number of initial dividend limbs in the remainder. -/

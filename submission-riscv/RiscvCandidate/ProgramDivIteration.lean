@@ -73,6 +73,8 @@ theorem run_iteration (state : State) (negative : Bool)
     ∃ finish steps outputQ outputR, Runs Program.image state finish steps steps ∧
       steps ≤ 12 * remainder.length + 12 * quotient.length +
         (if (headDigits state remainder).length < divisor.length then 81
+         else if limbValue (headDigits state remainder) < limbValue divisor then
+           81 + 10 * max (headDigits state remainder).length divisor.length
          else 193 + 53 * max (headDigits state remainder).length divisor.length) ∧
       IterationResult state finish negative numerator quotient remainder divisor outputQ outputR bit := by
   have frameSafe := smallFrame_safe state layout.stackSafe
@@ -137,7 +139,11 @@ theorem run_iteration (state : State) (negative : Bool)
   refine ⟨finish, headCycles state remainder + bodySteps, outputQ, outputR,
     headRun.thenDo bodyRun, ?_, finalPC, ?_, finalR, ?_, ?_, ?_, ?_, ?_, memory⟩
   · have headCost := headCycles_bound state remainder
-    split at bodyCost <;> split <;> omega
+    by_cases smaller : (headDigits state remainder).length < divisor.length
+    · simp only [if_pos smaller] at bodyCost ⊢
+      omega
+    · by_cases less : limbValue (headDigits state remainder) < limbValue divisor <;>
+        simp [smaller,less] at bodyCost ⊢ <;> omega
   · simpa only [headRegs .x16 (by simp)] using finalQ
   · apply stores_of_slot_memory state finish _ negative numerator numeratorStored
     intro offset offsetBound

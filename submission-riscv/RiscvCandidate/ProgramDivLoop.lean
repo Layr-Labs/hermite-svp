@@ -99,14 +99,44 @@ theorem run_remaining (state : State) (negative : Bool)
       apply max_le _ (Nat.le_max_left _ _)
       exact (le_min shiftedLength shifted).trans (Nat.le_max_right _ _)
     let cutoff := phaseCutoff numerator.length divisor.length numeratorBits quotientBits
+    have newPrefix := prefix_next_bit (limbValue numerator) bit
+    have shiftedBelow : limbValue (headDigits state remainder) ≤ limbValue numerator / 2^bit := by
+      rw [shiftedValue]
+      have equation := invariant.1
+      omega
+    have quotientEmpty (below : limbValue numerator / 2^bit < limbValue divisor) :
+        quotient.length ≤ 0 := by
+      have noQuotient : limbValue quotient = 0 := by
+        by_contra! nonzero
+        have prod : limbValue divisor ≤ limbValue divisor * limbValue quotient :=
+          Nat.le_mul_of_pos_right _ (Nat.pos_of_ne_zero nonzero)
+        have equation := invariant.1
+        omega
+      apply LimbCapacity.length_le_of_lt_capacity quotient 0 quotientStored.2.2.2.2.2.1
+      simp [noQuotient]
     have bitCost : firstSteps ≤ (if bit < cutoff then
-        expensiveBitBudget numerator.length divisor.length divisorBits quotientBits
+        if bit < quotientBits+1 then expensiveBitBudget numerator.length divisor.length divisorBits quotientBits
+        else 81+22*divisor.length
         else 81 + 12 * divisor.length) := by
-      by_cases late : bit < cutoff
-      · rw [if_pos late]
-        have cap := le_min qLength quotientCap
-        unfold expensiveBitBudget
-        split at firstBudget <;> omega
+      by_cases reachesWidth : bit < cutoff
+      · rw [if_pos reachesWidth]
+        by_cases needsSubtract : bit < quotientBits+1
+        · rw [if_pos needsSubtract]
+          have cap := le_min qLength quotientCap
+          unfold expensiveBitBudget
+          split at firstBudget
+          · omega
+          · split at firstBudget <;> omega
+        · rw [if_neg needsSubtract]
+          have below := prefix_lt_divisor_of_quotient_bits denominatorPositive quotientBound
+            (by omega : quotientBits+1 ≤ bit)
+          have shiftedLess := shiftedBelow.trans_lt below
+          have noQuotient := quotientEmpty below
+          have shiftedWidth := LimbCapacity.length_le_of_lt_capacity (headDigits state remainder)
+            divisor.length shiftedCanonical (shiftedLess.trans divisorFits)
+          have compareWidth := max_le shiftedWidth (le_rfl : divisor.length ≤ divisor.length)
+          by_cases shorter : (headDigits state remainder).length < divisor.length <;>
+            simp [shorter, shiftedLess] at firstBudget <;> omega
       · have early : cutoff ≤ bit := by omega
         have after : limbValue numerator / 2^bit < 2^(32*(divisor.length-1)) := by
           change min (widthCutoff numerator.length divisor.length)
@@ -116,26 +146,12 @@ theorem run_remaining (state : State) (negative : Bool)
           rcases min_le_iff.mp other with bits | q
           · exact prefix_lt_of_num_bits numeratorBound bits
           · exact prefix_lt_of_quotient_bits divisorFits denominatorPositive quotientBound q
-        have splitNext := prefix_next_bit (limbValue numerator) bit
-        have shiftedSmall : limbValue (headDigits state remainder) <
-            2 ^ (32 * (divisor.length - 1)) := by
-          rw [shiftedValue]
-          have equation := invariant.1
-          omega
         have short := LimbCapacity.length_le_of_lt_capacity (headDigits state remainder)
-          _ shiftedCanonical shiftedSmall
+          _ shiftedCanonical (shiftedBelow.trans_lt after)
         have divisorHasLimb : 0 < divisor.length := List.length_pos_of_ne_nil divisorNonempty
         have shiftShorter : (headDigits state remainder).length < divisor.length := by omega
-        have noQuotient : limbValue quotient = 0 := by
-          by_contra! nonzero
-          have prod : limbValue divisor ≤ limbValue divisor * limbValue quotient :=
-            Nat.le_mul_of_pos_right _ (Nat.pos_of_ne_zero nonzero)
-          have equation := invariant.1
-          omega
-        have qEmpty : quotient.length ≤ 0 := by
-          apply LimbCapacity.length_le_of_lt_capacity quotient 0 quotientStored.2.2.2.2.2.1
-          simp [noQuotient]
-        rw [if_neg late]
+        have noQuotient := quotientEmpty (after.trans_le divisorLow)
+        rw [if_neg reachesWidth]
         simp only [if_pos shiftShorter] at firstBudget
         omega
     have qValue := congrArg Prod.fst firstResult.values

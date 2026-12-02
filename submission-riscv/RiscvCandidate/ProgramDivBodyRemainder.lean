@@ -30,6 +30,7 @@ theorem run_remainderStage (state : State) (remainder divisor : List Nat)
       (ProgramFrame144.frameBase state) 144) :
     ∃ finish steps output, Runs Program.image state finish steps steps ∧
       steps ≤ (if remainder.length < divisor.length then 12
+        else if limbValue remainder < limbValue divisor then 10 * max remainder.length divisor.length + 12
         else 53 * max remainder.length divisor.length + 124) ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 892) ∧
       Stores finish remainderAddress false output ∧
@@ -52,7 +53,7 @@ theorem run_remainderStage (state : State) (remainder divisor : List Nat)
       by simpa [less] using comparePC, comparedR, ?_, le_rfl, ?_, compareRegs, ?_⟩
     · split <;> rename_i lengthOrder
       · simpa [Nat.ne_of_lt lengthOrder] using compareBudget
-      · omega
+      · simpa only [if_pos less] using compareFull
     · simp [reducedRemainder, notle]
     · simp [compareBit, quotientBit, notle]
     · intro address _ _ _
@@ -81,7 +82,7 @@ theorem run_remainderStage (state : State) (remainder divisor : List Nat)
         intro shorter
         exact less (ProgramCompare.value_lt_of_length_lt remainder divisor
           remainderStored.2.2.2.1 divisorStored.2.2.2.2.2.1 shorter)
-      simp only [if_neg notShorter]
+      simp only [if_neg notShorter, if_neg less]
       have := Nat.le_max_left remainder.length divisor.length
       omega
     · simpa [reducedRemainder, ordered] using subValue

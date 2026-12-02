@@ -116,27 +116,60 @@ def expensiveBitBudget (dividend divisor divisorBits quotientBits : Nat) : Nat :
   193 + 12 * divisor + 12 * min (dividend + 1 - divisor) (quotientBits / 32 + 1) +
     53 * max divisor (min (divisor + 1) (divisorBits / 32 + 1))
 
+def threePhase (cheap compare expensive cut qCut remaining : Nat) : Nat :=
+  cheap * (remaining-cut) + compare * (min remaining cut-qCut) +
+    expensive * min (min remaining cut) qCut
+
+theorem threePhase_step (cheap compare expensive cut qCut bit : Nat) :
+    threePhase cheap compare expensive cut qCut (bit+1) =
+      threePhase cheap compare expensive cut qCut bit +
+        (if bit<cut then if bit<qCut then expensive else compare else cheap) := by
+  unfold threePhase
+  by_cases reachesWidth : bit < cut
+  · have remains : bit+1 ≤ cut := by omega
+    simp only [if_pos reachesWidth, Nat.min_eq_left reachesWidth.le, Nat.min_eq_left remains,
+      Nat.sub_eq_zero_of_le reachesWidth.le, Nat.sub_eq_zero_of_le remains,
+      Nat.mul_zero, Nat.zero_add]
+    by_cases needsSubtract : bit < qCut
+    · have below : bit+1 ≤ qCut := by omega
+      simp only [if_pos needsSubtract, Nat.min_eq_left needsSubtract.le, Nat.min_eq_left below,
+        Nat.sub_eq_zero_of_le needsSubtract.le, Nat.sub_eq_zero_of_le below,
+        Nat.mul_zero, Nat.zero_add, Nat.mul_succ]
+    · have before : qCut ≤ bit := by omega
+      have after : qCut ≤ bit+1 := by omega
+      have plus : bit+1-qCut = bit-qCut+1 := by omega
+      simp only [if_neg needsSubtract, Nat.min_eq_right before, Nat.min_eq_right after, plus, Nat.mul_succ]
+      omega
+  · have before : cut ≤ bit := by omega
+    have after : cut ≤ bit+1 := by omega
+    have plus : bit+1-cut = bit-cut+1 := by omega
+    simp only [if_neg reachesWidth, Nat.min_eq_right before, Nat.min_eq_right after, plus, Nat.mul_succ]
+    omega
+
+theorem threePhase_mono {cheap compare exp₁ exp₂ cut₁ cut₂ qCut rem₁ rem₂ : Nat}
+    (cheapOrder : rem₁-cut₁ ≤ rem₂-cut₂)
+    (cutOrder : cut₁ ≤ cut₂) (remainingOrder : rem₁ ≤ rem₂)
+    (expOrder : exp₁ ≤ exp₂) :
+    threePhase cheap compare exp₁ cut₁ qCut rem₁ ≤
+      threePhase cheap compare exp₂ cut₂ qCut rem₂ := by
+  have mid := min_le_min remainingOrder cutOrder
+  apply Nat.add_le_add _ (Nat.mul_le_mul expOrder (min_le_min mid le_rfl))
+  exact Nat.add_le_add (Nat.mul_le_mul_left _ cheapOrder)
+    (Nat.mul_le_mul_left _ (Nat.sub_le_sub_right mid _))
+
 def phaseBudget (dividend divisor numeratorBits divisorBits quotientBits remaining : Nat) : Nat :=
-  let cutoff := phaseCutoff dividend divisor numeratorBits quotientBits
-  (81 + 12 * divisor) * (remaining - cutoff) +
-    expensiveBitBudget dividend divisor divisorBits quotientBits * min remaining cutoff
+  threePhase (81+12*divisor) (81+22*divisor)
+    (expensiveBitBudget dividend divisor divisorBits quotientBits)
+    (phaseCutoff dividend divisor numeratorBits quotientBits) (quotientBits+1) remaining
 
 theorem phaseBudget_step (dividend divisor numeratorBits divisorBits quotientBits bit : Nat) :
     phaseBudget dividend divisor numeratorBits divisorBits quotientBits (bit+1) =
       phaseBudget dividend divisor numeratorBits divisorBits quotientBits bit +
       (if bit < phaseCutoff dividend divisor numeratorBits quotientBits then
-        expensiveBitBudget dividend divisor divisorBits quotientBits else 81 + 12 * divisor) := by
-  unfold phaseBudget
-  generalize phaseCutoff dividend divisor numeratorBits quotientBits = cutoff
-  by_cases h : bit < cutoff
-  · have a : bit + 1 ≤ cutoff := by omega
-    simp [h, Nat.min_eq_left h.le, Nat.sub_eq_zero_of_le h.le,
-      Nat.sub_eq_zero_of_le a, Nat.mul_add]
-  · have a : cutoff ≤ bit := by omega
-    have b : cutoff ≤ bit + 1 := by omega
-    have succSub : bit + 1 - cutoff = bit - cutoff + 1 := by omega
-    simp [h, Nat.min_eq_right a, Nat.min_eq_right b, succSub, Nat.mul_add]
-    omega
+        if bit < quotientBits+1 then expensiveBitBudget dividend divisor divisorBits quotientBits
+        else 81+22*divisor
+       else 81+12*divisor) :=
+  threePhase_step _ _ _ _ _ _
 
 theorem prefix_lt_of_bit_ge_cutoff {num bit left right : Nat}
     (numBound : num < 2 ^ (32 * left)) (late : widthCutoff left right ≤ bit) :
@@ -219,8 +252,7 @@ theorem phaseBudget_mono_left {first second divisor numeratorBits divisorBits qu
       min_le_min (by omega) le_rfl
     unfold expensiveBitBudget
     omega
-  exact Nat.add_le_add (Nat.mul_le_mul_left _ cheap_mono)
-    (Nat.mul_le_mul expensive_mono (min_le_min width_mono cutoff_mono))
+  exact threePhase_mono cheap_mono cutoff_mono width_mono expensive_mono
 
 theorem numerator_length_from_quotient (numerator divisor : List Nat) (qBits : Nat)
     (numCanonical : numerator ≠ [] → numerator.getLast! ≠ 0)
@@ -264,5 +296,20 @@ theorem phaseBudget_le_sup {numerator divisor numeratorBits divisorBits quotient
       numeratorBits divisorBits quotientBits
       (widthCutoff (phaseNumeratorCap numeratorBits quotientBits (j+1)) (j+1)))
   exact Finset.mem_range.mpr (by omega)
+
+theorem prefix_lt_divisor_of_quotient_bits {num den qBits bit : Nat}
+    (positive : 0 < den) (bounded : num / den ≤ 2 ^ qBits) (h : qBits+1 ≤ bit) :
+    num / 2^bit < den := by
+  have full : num < (2^qBits+1)*den :=
+    (Nat.div_lt_iff_lt_mul positive).mp (Nat.lt_succ_of_le bounded)
+  have factor : 2^qBits+1 ≤ 2^bit := by
+    apply Nat.le_trans _ (Nat.pow_le_pow_right (by decide) h)
+    rw [pow_succ]
+    have powPos := Nat.two_pow_pos qBits
+    omega
+  apply (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos bit)).mpr
+  rw [Nat.mul_comm]
+  exact full.trans_le (Nat.mul_le_mul_right den factor)
+
 
 end HermiteSVP.RiscvCandidate.ProgramDiv

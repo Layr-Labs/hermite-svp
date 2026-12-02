@@ -63,6 +63,7 @@ theorem run_body (state : State) (quotient remainder divisor : List Nat)
     ∃ finish steps outputQ outputR,
       Runs Program.image state finish steps steps ∧
       steps ≤ 12 * quotient.length + (if remainder.length < divisor.length then 43
+        else if limbValue remainder < limbValue divisor then 43 + 10 * max remainder.length divisor.length
         else 53 * max remainder.length divisor.length + 155) ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 868) ∧
       Stores finish (state.getReg .x16) false outputQ ∧
@@ -113,7 +114,12 @@ theorem run_body (state : State) (quotient remainder divisor : List Nat)
       rw [rRegs.frame]
       exact outsideFrame
   refine ⟨finish, rSteps + qSteps, outputQ, outputR, rRun.thenDo qRun,
-    by split at rCost <;> split <;> omega, qPC, ?_, ?_, ?_, ?_, rValue, qLength, rLength, rRegs.trans qRegs, memory⟩
+    by
+      by_cases smaller : remainder.length < divisor.length
+      · simp only [if_pos smaller] at rCost ⊢
+        omega
+      · by_cases less : limbValue remainder < limbValue divisor <;>
+          simp [smaller,less] at rCost ⊢ <;> omega, qPC, ?_, ?_, ?_, ?_, rValue, qLength, rLength, rRegs.trans qRegs, memory⟩
   · rw [← rRegs.q]
     exact qStored
   · apply stores_of_slot_memory reduced finish _ false outputR rStored
