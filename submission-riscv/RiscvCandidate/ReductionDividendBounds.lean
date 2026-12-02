@@ -64,7 +64,7 @@ theorem nativeOuter_prefixReduced {n : Nat} (basis : Hex.Matrix Int n n)
 open MainExecution
 
 private theorem nearestQuotient_residue_le (a : Int) (d : Nat) (positive : 0 < d) :
-    (a - LLLState.nearestQuotient a d * (d : Int)).natAbs ≤ d := by
+    2 * (a - LLLState.nearestQuotient a d * (d : Int)).natAbs ≤ d := by
   let q := LLLState.nearestQuotient a d
   let t : Int := 2 * a + d
   let v : Int := 2 * d
@@ -81,22 +81,27 @@ private theorem nearestQuotient_residue_le (a : Int) (d : Nat) (positive : 0 < d
     dsimp [t, v]
     ring
   rw [← Nat.cast_le (α := Int)]
-  change ((a - q * (d : Int)).natAbs : Int) ≤ (d : Int)
-  rw [Int.natCast_natAbs, abs_le]
+  change (2 : Int) * ((a - q * (d : Int)).natAbs : Int) ≤ (d : Int)
+  rw [Int.natCast_natAbs, ← (show |(2 : Int)| = 2 by decide), ← abs_mul, abs_le]
   rw [form] at lower upper
   constructor <;> omega
 
 private theorem nearestQuotient_scaled_bound (a : Int) (d cap : Nat) (positive : 0 < d)
-    (bound : a.natAbs ≤ d * cap) : (LLLState.nearestQuotient a d).natAbs ≤ cap + 1 := by
+    (bound : a.natAbs ≤ d * cap) : (LLLState.nearestQuotient a d).natAbs ≤ cap := by
   let q := LLLState.nearestQuotient a d
   have triangle := Int.natAbs_sub_le a (a - q * (d : Int))
   rw [show a - (a - q * (d : Int)) = q * (d : Int) by ring,
     Int.natAbs_mul, Int.natAbs_natCast] at triangle
   have remBound := nearestQuotient_residue_le a d positive
-  change (a - q * (d : Int)).natAbs ≤ d at remBound
-  have product : q.natAbs * d ≤ (cap + 1) * d :=
-    triangle.trans ((Nat.add_le_add bound remBound).trans_eq (by ring))
-  exact Nat.le_of_mul_le_mul_right product positive
+  have doubled := Nat.mul_le_mul_left 2 triangle
+  have budget : 2 * (q.natAbs * d) ≤ 2 * (d * cap) + d := by
+    change 2 * (a - q * (d : Int)).natAbs ≤ d at remBound
+    omega
+  by_contra! tooLarge
+  change cap < q.natAbs at tooLarge
+  have larger := Nat.mul_le_mul_right d (Nat.succ_le_of_lt tooLarge)
+  rw [Nat.succ_eq_add_one, Nat.add_mul, Nat.one_mul, Nat.mul_comm cap d] at larger
+  omega
 
 def reductionDivisor {n m : Nat} (s : LLLState n m) (j : Fin n) : Nat :=
   s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
@@ -150,7 +155,10 @@ private theorem scaled_column {n m : Nat} (s : LLLState n m) (j k : Fin n)
         rw [if_pos rfl]
         have residue := nearestQuotient_residue_le ((s.ν.getRow k).get j)
           (reductionDivisor s j) positive
-        exact residue.trans (Nat.le_mul_of_pos_right _ (by omega))
+        have coarse : (((s.ν.getRow k).get j) -
+            nearestQuotient ((s.ν.getRow k).get j) (reductionDivisor s j) *
+              (reductionDivisor s j : Int)).natAbs ≤ reductionDivisor s j := by omega
+        exact coarse.trans (Nat.le_mul_of_pos_right _ (by omega))
       · rw [if_neg pivot]
         split
         · rename_i before
@@ -160,7 +168,7 @@ private theorem scaled_column {n m : Nat} (s : LLLState n m) (j k : Fin n)
           let coeff := ((s.ν.getRow j).get l).natAbs
           have magnitude := sub_mul_abs_le ((s.ν.getRow k).get l) (columnQuotient s j k)
             ((s.ν.getRow j).get l) (reductionDivisor s l * cap) (cap + 1)
-            coeff (bounded l hl) q le_rfl
+            coeff (bounded l hl) (q.trans (by omega)) le_rfl
           have update := Nat.mul_le_mul_left 2 magnitude
           have sourceProduct := Nat.mul_le_mul_left (cap + 1) source
           change (cap + 1) * (2 * coeff) ≤ _ at sourceProduct
@@ -266,8 +274,10 @@ private theorem reducedPrefix_gso_lower {n m : Nat} (s : LLLState n m) (k : Fin 
   exact h.trans (by simpa only [mul_comm] using cap)
 
 def reductionInitialBits (k : Nat) : Nat := (38 + (k - 1) + 1) / 2
-def reductionPrefixBits (k : Nat) : Nat := reductionInitialBits k + (k - 1)
-def reductionCoefficientBits (rank index : Nat) : Nat := 35 * index + reductionPrefixBits rank
+def reductionPrefixBits (rank index : Nat) : Nat :=
+  reductionInitialBits rank + (rank - index)
+def reductionCoefficientBits (rank index : Nat) : Nat :=
+  35 * index + reductionPrefixBits rank index
 
 private theorem initial_scaled_bound {n m : Nat} (s : LLLState n m) (k : Fin n)
     (valid : s.Valid) (independent : s.b.independent)
@@ -315,11 +325,11 @@ theorem native_reduction_scaled_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent) (fuel : Nat) (k : Fin n)
     (index : k.val = (nativeOuter basis hn fuel).index)
-    (visited : List (Fin k.val)) (length : visited.length < k.val) (j : Fin k.val) :
+    (visited : List (Fin k.val)) (maxVisited : Nat) (length : visited.length ≤ maxVisited) (j : Fin k.val) :
     let state := visited.foldl (reduceColumn k) (nativeOuter basis hn fuel).state
     let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
-    ((state.ν.getRow k).get col).natAbs ≤ 2 ^ reductionCoefficientBits k.val (j.val+1) ∧
-      (columnQuotient state col k).natAbs ≤ 2 ^ 29 ∧
+    ((state.ν.getRow k).get col).natAbs ≤ 2 ^ (35*(j.val+1) + (reductionInitialBits k.val + maxVisited)) ∧
+      (columnQuotient state col k).natAbs ≤ 2 ^ (reductionInitialBits k.val + maxVisited) ∧
       reductionDivisor state col ≤ 2 ^ (35 * (j.val+1)) := by
   let outer := nativeOuter basis hn fuel
   let col : Fin n := ⟨j.val, Nat.lt_trans j.isLt k.isLt⟩
@@ -336,10 +346,9 @@ theorem native_reduction_scaled_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     active earlier col j.isLt
   let state := visited.foldl (reduceColumn k) outer.state
   have cap : 2 ^ reductionInitialBits k.val * (2 : Nat) ^ visited.length ≤
-      2 ^ reductionPrefixBits k.val := by
+      2 ^ (reductionInitialBits k.val + maxVisited) := by
     rw [← pow_add]
     apply Nat.pow_le_pow_right (by decide)
-    unfold reductionPrefixBits
     omega
   have normalized := bound.trans (Nat.mul_le_mul_left (reductionDivisor state col) cap)
   have dBound : reductionDivisor state col ≤ 2 ^ (35 * (j.val+1)) := by
@@ -349,20 +358,9 @@ theorem native_reduction_scaled_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     rw [reductionDivisor_foldl k visited outer.state col]
     exact stored_gram_positive _ good.1 good.2 _
   have qBound := nearestQuotient_scaled_bound ((state.ν.getRow k).get col)
-    (reductionDivisor state col) (2 ^ reductionPrefixBits k.val) dPositive normalized
-  refine ⟨normalized.trans ((Nat.mul_le_mul_right _ dBound).trans_eq (by rw [reductionCoefficientBits, pow_add])),
-    qBound.trans ?_, dBound⟩
-  have exponent : reductionPrefixBits k.val + 1 ≤ 29 := by
-    unfold reductionPrefixBits reductionInitialBits
-    have := k.isLt
-    omega
-  calc
-    _ ≤ 2 ^ (reductionPrefixBits k.val) + 2 ^ (reductionPrefixBits k.val) := by
-      have : 0 < (2 : Nat) ^ reductionPrefixBits k.val := by positivity
-      omega
-    _ = 2 ^ (reductionPrefixBits k.val + 1) := by rw [pow_succ]; omega
-    _ ≤ _ := Nat.pow_le_pow_right (by decide) exponent
-
+    (reductionDivisor state col) (2 ^ (reductionInitialBits k.val + maxVisited)) dPositive normalized
+  exact ⟨normalized.trans ((Nat.mul_le_mul_right _ dBound).trans_eq (by simp only [pow_add])),
+    qBound, dBound⟩
 
 /-- Earlier rows are unchanged by every partial sweep of the active row. -/
 private theorem reduction_basis_other {n m : Nat} (k : Fin n)
@@ -416,7 +414,13 @@ theorem native_reduction_tight_rows {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     | append_singleton columns pivot ih =>
       have prefixSmall : columns.length < k.val := by simpa using small
       have previous := ih (by omega)
-      have q := (native_reduction_scaled_bounds hn nle basis fits independent fuel k index columns prefixSmall pivot).2.1
+      have qSmall := (native_reduction_scaled_bounds hn nle basis fits independent fuel k index columns
+        (k.val-1) (by omega) pivot).2.1
+      have q := qSmall.trans (Nat.pow_le_pow_right (by decide : 0 < 2)
+        (show reductionInitialBits k.val + (k.val-1) ≤ 29 by
+          unfold reductionInitialBits
+          have := k.isLt
+          omega))
       let col : Fin n := ⟨pivot.val, Nat.lt_trans pivot.isLt k.isLt⟩
       let s := columns.foldl (reduceColumn k) initial
       have other : col ≠ k := by
@@ -471,10 +475,10 @@ theorem native_reduction_tight_rows {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
       (d.trans (Nat.pow_le_pow_right (by decide) hs))
   · intro c before
     let cj : Fin k.val := ⟨c.val, Nat.lt_trans before j.isLt⟩
-    have h := (native_reduction_scaled_bounds hn nle basis fits independent fuel k index visited length cj).1
+    have h := (native_reduction_scaled_bounds hn nle basis fits independent fuel k index visited (k.val-1) (by omega) cj).1
     apply h.trans
     apply Nat.pow_le_pow_right (by decide)
-    unfold reductionCoefficientBits reductionPrefixBits reductionInitialBits
+    unfold reductionInitialBits
     have := j.isLt
     have := k.isLt
     change 35*cj.val + 35 + ((38 + (k.val - 1) + 1) / 2 + (k.val - 1)) ≤ 238

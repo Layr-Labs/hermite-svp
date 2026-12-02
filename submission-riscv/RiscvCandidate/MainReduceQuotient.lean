@@ -31,7 +31,7 @@ theorem run_nearestQuotient (state : State) (index rank : Nat) (a : Int) (d : Na
     (oneStored : StoresInt state (workSlot 282) 1)
     (doubleBound : (2*a).natAbs ≤ 2^(reductionCoefficientBits rank index+1))
     (numeratorBound : (2*a+(d:Int)).natAbs ≤ 2 ^ reductionDividendBits rank index)
-    (quotientBound : (LLLState.nearestQuotient a d).natAbs ≤ 2^29)
+    (quotientBound : (LLLState.nearestQuotient a d).natAbs ≤ 2 ^ reductionPrefixBits rank index)
     (dBound : d ≤ 2 ^ (35 * index)) (positive : 0 < d)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ reductionDivisionBudget rank index + reductionQuotientPrepBudget rank index ∧
@@ -95,12 +95,12 @@ theorem run_nearestQuotient (state : State) (index rank : Nat) (a : Int) (d : Na
   have divisor3 := divSetup.frame 258 (by decide) (by simp) denResult.stored
   have one3 := divSetup.frame 282 (by decide) (by simp)
     (denEffect.frame 282 (by decide) (by simp) oneStored)
-  have absQuotientBound : (2*a+(d:Int)).natAbs / ((d:Int)+(d:Int)).natAbs ≤ 2^29 := by
+  have absQuotientBound : (2*a+(d:Int)).natAbs / ((d:Int)+(d:Int)).natAbs ≤ 2 ^ reductionPrefixBits rank index := by
     have doubleDen : (2 : Int)*(d:Int) = (d:Int)+(d:Int) := two_mul _
     rw [nearestQuotient_ediv, doubleDen, Int.natAbs_ediv] at quotientBound
     exact (Nat.le_add_right _ _).trans quotientBound
   obtain ⟨finish,divSteps,divRun,divCost,divResult⟩ :=
-    run_workDivWithQuotient divStart 272 257 258 (2*a+(d:Int)) ((d:Int)+(d:Int)) (reductionDividendBits rank index) (reductionDivisorBits index) 29 divFields.1
+    run_workDivWithQuotient divStart 272 257 258 (2*a+(d:Int)) ((d:Int)+(d:Int)) (reductionDividendBits rank index) (reductionDivisorBits index) (reductionPrefixBits rank index) divFields.1
       divFields.2.2.1 divFields.2.2.2.1 divFields.2.2.2.2
       numerator3 divisor3 one3 (by decide) (by decide) (by decide) (by decide) (by decide)
       numeratorBound doubleDivisorBound absQuotientBound (reductionDividendBits_le rankBound indexBound) (by unfold reductionDivisorBits; omega) (by exact_mod_cast Nat.add_pos_left positive d)

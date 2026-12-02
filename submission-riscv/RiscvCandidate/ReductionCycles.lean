@@ -9,7 +9,7 @@ def reductionDividendBits (rank index : Nat) : Nat := reductionCoefficientBits r
 def reductionDivisorBits (index : Nat) : Nat := 35 * index + 1
 
 def reductionDivisionBudget (rank index : Nat) : Nat :=
-  ProgramDiv.divisionCallBudgetWithQuotient (reductionDividendBits rank index) (reductionDivisorBits index) 29
+  ProgramDiv.divisionCallBudgetWithQuotient (reductionDividendBits rank index) (reductionDivisorBits index) (reductionPrefixBits rank index)
 
 def coordinateSourceBits (coefficients : Bool) : Nat := if coefficients then 210 else 19
 

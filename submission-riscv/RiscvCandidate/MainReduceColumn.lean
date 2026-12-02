@@ -14,7 +14,7 @@ structure ColumnBounds {n : Nat} (s : LLLState n n) (j k : Fin n) : Prop where
   sourceCoeff : ∀ c : Fin n, c.val < j.val → ((s.ν.getRow j).get c).natAbs ≤ 2^210
   targetCoeff : ∀ c : Fin n, c.val < j.val → ((s.ν.getRow k).get c).natAbs ≤ 2^238
   pivot : ((s.ν.getRow k).get j).natAbs ≤ 2 ^ reductionCoefficientBits k.val (j.val+1)
-  quotient : (columnQuotient s j k).natAbs ≤ 2^29
+  quotient : (columnQuotient s j k).natAbs ≤ 2 ^ reductionPrefixBits k.val (j.val+1)
   positive : 0 < s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
   determinant : s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩ ≤ 2 ^ (35 * (j.val+1))
 
@@ -51,7 +51,10 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     have := k.isLt
     omega)
   have dBound : d ≤ 2 ^ (35 * (j.val+1)) := bounds.determinant
-  have qBound : q.natAbs ≤ 2^29 := bounds.quotient
+  have qBound : q.natAbs ≤ 2^29 := grow_bound bounds.quotient (by
+    unfold reductionPrefixBits reductionInitialBits
+    have := k.isLt
+    omega)
   have doubleBound : (2*a).natAbs ≤ 2^(reductionCoefficientBits k.val (j.val+1)+1) := by
     simpa only [Nat.add_comm 1] using
       mul_abs_pow_bound 2 a 1 (reductionCoefficientBits k.val (j.val+1)) (by decide) bounds.pivot
@@ -64,7 +67,7 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
   obtain ⟨quotientEnd,quotientSteps,quotientRun,quotientCost,quotientResult⟩ :=
     run_nearestQuotient state (j.val+1) k.val a d pc rnext (by have := j.isLt; omega) (by have := k.isLt; omega)
       doubleStored (by simpa only [determinantSlot_work] using before.determinants ⟨j.val+1,by omega⟩)
-      oneStored doubleBound numeratorBound qBound dBound bounds.positive sp
+      oneStored doubleBound numeratorBound bounds.quotient dBound bounds.positive sp
   have lowFrame : ∀ index, index < 256 → SlotMemoryEq state quotientEnd (workSlot index) := by
     intro index hi
     apply quotientResult.effect.memory index (by omega)

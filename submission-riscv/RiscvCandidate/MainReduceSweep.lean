@@ -41,7 +41,7 @@ theorem ColumnRegisters.sweep {a b : State} (registers : ColumnRegisters a b) : 
   fun reg h _ n21 n24 => registers reg h n21 n24
 
 def PrefixBounds {n : Nat} (initial : LLLState n n) (k : Fin n) : Prop :=
-  ∀ visited : List (Fin k.val), visited.length < k.val → ∀ j : Fin k.val,
+  ∀ (visited : List (Fin k.val)) (j : Fin k.val), visited.length+j.val+1 ≤ k.val →
     ColumnBounds (visited.foldl (reduceColumn k) initial)
       ⟨j.val,Nat.lt_trans j.isLt k.isLt⟩ k
 
@@ -87,7 +87,7 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
     have indexReg : state.getReg .x20 = BitVec.ofNat 64 count := by simpa using rj
     obtain ⟨columnEnd,columnSteps,columnCycles,columnRun,columnCost,columnResult⟩ :=
       run_reduceColumn state native j k index.isLt nle pc rn rk indexReg before
-        (bounds visited (by omega) index) oneStored sp
+        (bounds visited index (by change visited.length+count+1 ≤ k.val; omega)) oneStored sp
     change columnCycles ≤ reductionColumnCycleBudget k.val count - 3 at columnCost
     have columnCounter := (columnResult.registers .x20 (by simp [MainRegister])
       (by decide) (by decide)).trans indexReg
@@ -140,10 +140,10 @@ theorem native_prefixBounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (independent : basis.independent) (fuel : Nat) (k : Fin n)
     (index : k.val = (nativeOuter basis hn fuel).index) : PrefixBounds (nativeOuter basis hn fuel).state k := by
-  intro visited length j
+  intro visited j length
   obtain ⟨ds,_active,_earlier⟩ := native_reduction_prefix_bounds hn nle basis fits independent fuel k visited (by have := k.isLt; omega)
-  have pivot := native_reduction_scaled_bounds hn nle basis fits independent fuel k index visited length j
-  have rows := native_reduction_tight_rows hn nle basis fits independent fuel k index visited length j
+  have pivot := native_reduction_scaled_bounds hn nle basis fits independent fuel k index visited (k.val-(j.val+1)) (by omega) j
+  have rows := native_reduction_tight_rows hn nle basis fits independent fuel k index visited (by omega) j
   exact ⟨rows.1,rows.2.1,rows.2.2.1,rows.2.2.2,pivot.1,pivot.2.1,(ds _).1,pivot.2.2⟩
 
 theorem run_sizeReduce {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
