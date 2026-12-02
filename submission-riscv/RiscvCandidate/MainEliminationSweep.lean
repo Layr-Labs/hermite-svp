@@ -125,7 +125,7 @@ structure SweepResult {n : Nat} (start finish : State) (values : Fin n→Fin n�
 rows. Completed rows need no new arithmetic bound to continue the sweep. -/
 theorem run_sweepLoop {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (k : Fin n) (previous : Int) (bounds : LiveBound values k)
-    (previousBound : previous.natAbs≤2^304) (positive : 0<previous)
+    (previousBound : previous.natAbs≤2^cellDivisorBits k.val) (positive : 0<previous)
     (remaining : Nat) (state : State) (row : Nat) (total : row+remaining=n) (after : k.val<row)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*(if row<n then 115 else 167)))
     (dimension : state.getReg .x18=BitVec.ofNat 64 n)
@@ -136,7 +136,7 @@ theorem run_sweepLoop {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (previousStored : StoresInt state (workSlot (determinantIndex k.val)) previous)
     (oneStored : StoresInt state (workSlot 282) 1) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles≤(385488*(n-(k.val+1))+12)*remaining ∧ SweepResult state finish values k previous := by
+      cycles≤((cellCycleBudget k.val+2)*(n-(k.val+1))+12)*remaining ∧ SweepResult state finish values k previous := by
   induction remaining generalizing state row with
   | zero =>
     have equal : row=n := by omega
@@ -170,7 +170,7 @@ theorem run_sweepLoop {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
 /-- The complete concrete sweep, from its first remaining row to PC167. -/
 theorem run_sweep {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (k : Fin n) (hasRows : k.val+1<n) (previous : Int) (bounds : LiveBound values k)
-    (previousBound : previous.natAbs≤2^304) (positive : 0<previous)
+    (previousBound : previous.natAbs≤2^cellDivisorBits k.val) (positive : 0<previous)
     (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*115))
     (dimension : state.getReg .x18=BitVec.ofNat 64 n)
     (kreg : state.getReg .x19=BitVec.ofNat 64 k.val)
@@ -180,7 +180,7 @@ theorem run_sweep {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (previousStored : StoresInt state (workSlot (determinantIndex k.val)) previous)
     (oneStored : StoresInt state (workSlot 282) 1) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles≤(385488*(n-(k.val+1))+12)*(n-(k.val+1)) ∧ SweepResult state finish values k previous := by
+      cycles≤((cellCycleBudget k.val+2)*(n-(k.val+1))+12)*(n-(k.val+1)) ∧ SweepResult state finish values k previous := by
   exact run_sweepLoop hn values k previous bounds previousBound positive (n-(k.val+1)) state (k.val+1)
     (by omega) (by omega) (by simpa [hasRows] using pc) dimension kreg rowreg sp
     (by simpa only [sweepPrefix_start] using stored) previousStored oneStored

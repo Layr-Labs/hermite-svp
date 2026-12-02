@@ -17,10 +17,10 @@ def rowWrites (n row : Nat) : List Nat :=
   [256,257,258,259,280,281]++(List.range n).map (fun col=>gramIndex row col)
 
 def LiveBound {n : Nat} (values : Fin n→Fin n→Int) (k : Fin n) : Prop :=
-  ∀ i j : Fin n, k.val ≤ i.val → k.val ≤ j.val → (values i j).natAbs ≤ 2^304
+  ∀ i j : Fin n, k.val ≤ i.val → k.val ≤ j.val → (values i j).natAbs ≤ 2^cellOperandBits k.val
 
 def RowBound {n : Nat} (values : Fin n→Fin n→Int) (k row : Fin n) : Prop :=
-  ∀ j : Fin n,k.val ≤ j.val → (values k j).natAbs ≤ 2^304 ∧ (values row j).natAbs ≤ 2^304
+  ∀ j : Fin n,k.val ≤ j.val → (values k j).natAbs ≤ 2^cellOperandBits k.val ∧ (values row j).natAbs ≤ 2^cellOperandBits k.val
 
 theorem LiveBound.row {n : Nat} {values : Fin n→Fin n→Int} {k row : Fin n}
     (bounds : LiveBound values k) (after : k.val ≤ row.val) : RowBound values k row := by
@@ -102,7 +102,7 @@ private theorem loop_join {a b c : State} {regs : List Reg} {slots : List Nat}
 tracks the original Gram entries through the already updated prefix. -/
 theorem run_rowLoop {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (k row : Fin n) (hkr : k.val<row.val) (previous : Int)
-    (bounds : RowBound values k row) (previousBound : previous.natAbs≤2^304) (positive : 0<previous)
+    (bounds : RowBound values k row) (previousBound : previous.natAbs≤2^cellDivisorBits k.val) (positive : 0<previous)
     (remaining : Nat) (state : State) (col : Nat) (total : col+remaining=n) (hkc : k.val<col)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*(if col<n then 116 else 159)))
     (dimension : state.getReg .x18=BitVec.ofNat 64 n)
@@ -113,7 +113,7 @@ theorem run_rowLoop {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (stored : GramValuesStored state (rowPrefix values k row previous col))
     (previousStored : StoresInt state (workSlot (determinantIndex k.val)) previous)
     (oneStored : StoresInt state (workSlot 282) 1) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤385488*remaining ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤(cellCycleBudget k.val+2)*remaining ∧
       RowResult state finish values k row previous := by
   induction remaining generalizing state col with
   | zero =>
@@ -175,11 +175,12 @@ theorem run_rowLoop {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
       (toNext.frame 282 (by decide) (rowWrites_one hn row) oneStored)
     refine ⟨finish,t0+2+t1,c0+2+c1,(cellRun.thenDo (run_tail .cell cell cellPC)).thenDo restRun,?_,
       ⟨result.pc,result.counter,result.stored,result.previousStored,result.oneStored,loop_join toNext result.effect⟩⟩
+    rw [Nat.mul_succ]
     omega
 
 theorem run_row {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (k row : Fin n) (hkr : k.val<row.val) (previous : Int)
-    (bounds : RowBound values k row) (previousBound : previous.natAbs≤2^304) (positive : 0<previous)
+    (bounds : RowBound values k row) (previousBound : previous.natAbs≤2^cellDivisorBits k.val) (positive : 0<previous)
     (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*116))
     (dimension : state.getReg .x18=BitVec.ofNat 64 n)
     (kreg : state.getReg .x19=BitVec.ofNat 64 k.val)
@@ -189,7 +190,7 @@ theorem run_row {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (stored : GramValuesStored state values)
     (previousStored : StoresInt state (workSlot (determinantIndex k.val)) previous)
     (oneStored : StoresInt state (workSlot 282) 1) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤385488*(n-(k.val+1)) ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles≤(cellCycleBudget k.val+2)*(n-(k.val+1)) ∧
       RowResult state finish values k row previous := by
   apply run_rowLoop hn values k row hkr previous bounds previousBound positive (n-(k.val+1)) state (k.val+1)
     (by omega) (by omega) (by simpa [show k.val+1<n by omega] using pc)
@@ -234,7 +235,7 @@ structure CompleteRowResult {n : Nat} (start finish : State) (values : Fin n→F
 
 theorem run_completeRow {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (k row : Fin n) (hkr : k.val<row.val) (previous : Int)
-    (bounds : RowBound values k row) (previousBound : previous.natAbs≤2^304) (positive : 0<previous)
+    (bounds : RowBound values k row) (previousBound : previous.natAbs≤2^cellDivisorBits k.val) (positive : 0<previous)
     (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*116))
     (dimension : state.getReg .x18=BitVec.ofNat 64 n)
     (kreg : state.getReg .x19=BitVec.ofNat 64 k.val)
@@ -245,7 +246,7 @@ theorem run_completeRow {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (previousStored : StoresInt state (workSlot (determinantIndex k.val)) previous)
     (oneStored : StoresInt state (workSlot 282) 1) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles≤385488*(n-(k.val+1))+9 ∧ CompleteRowResult state finish values k row previous := by
+      cycles≤(cellCycleBudget k.val+2)*(n-(k.val+1))+9 ∧ CompleteRowResult state finish values k row previous := by
   obtain ⟨before,t,c,run,cost,result⟩:=run_row hn values k row hkr previous bounds previousBound positive state
     pc dimension kreg rowreg colreg sp stored previousStored oneStored
   obtain ⟨finish,clearRun,clearPC,clearStored,clearEffect⟩:=run_clear before k.val row.val n
@@ -310,7 +311,7 @@ structure SweepRowResult {n : Nat} (start finish : State) (values : Fin n→Fin 
 branch. This is the concrete unit used by the full Bareiss sweep induction. -/
 theorem run_sweepRow {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (k row : Fin n) (hkr : k.val<row.val) (previous : Int)
-    (bounds : RowBound values k row) (previousBound : previous.natAbs≤2^304) (positive : 0<previous)
+    (bounds : RowBound values k row) (previousBound : previous.natAbs≤2^cellDivisorBits k.val) (positive : 0<previous)
     (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*115))
     (dimension : state.getReg .x18=BitVec.ofNat 64 n)
     (kreg : state.getReg .x19=BitVec.ofNat 64 k.val)
@@ -320,7 +321,7 @@ theorem run_sweepRow {n : Nat} (hn : n≤8) (values : Fin n→Fin n→Int)
     (previousStored : StoresInt state (workSlot (determinantIndex k.val)) previous)
     (oneStored : StoresInt state (workSlot 282) 1) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles≤385488*(n-(k.val+1))+12 ∧ SweepRowResult state finish values k row previous := by
+      cycles≤(cellCycleBudget k.val+2)*(n-(k.val+1))+12 ∧ SweepRowResult state finish values k row previous := by
   have start:=run_rowStart state k.val pc kreg
   have effectStart:=start.2.2.2
   obtain ⟨before,t,c,run,cost,result⟩:=run_completeRow hn values k row hkr previous bounds previousBound positive

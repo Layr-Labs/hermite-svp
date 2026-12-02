@@ -140,7 +140,7 @@ theorem elimination_trailing_bound {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix
     (independent : basis.independent) (k : Nat) (hk : k < n) (i j : Fin n)
     (hki : k ≤ i.val) (hkj : k ≤ j.val) :
     ((Hex.Matrix.noPivotLoop k
-      (Hex.Matrix.noPivotInitialState (Hex.Matrix.gramMatrix basis))).matrix[i][j]).natAbs ≤ 2 ^ 304 := by
+      (Hex.Matrix.noPivotInitialState (Hex.Matrix.gramMatrix basis))).matrix[i][j]).natAbs ≤ 2 ^ (38*(k+1)) := by
   have invariant := elimination_gram_invariant basis independent k
   have step : (Hex.Matrix.noPivotLoop k
       (Hex.Matrix.noPivotInitialState (Hex.Matrix.gramMatrix basis))).step = k := by
@@ -157,10 +157,7 @@ theorem elimination_trailing_bound {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix
   rw [entry']
   apply Int.ofNat_le.mp
   rw [Int.natCast_natAbs]
-  exact (bordered_gram_det_bound nle basis fits k hk i j).trans
-    (by exact_mod_cast (Nat.pow_le_pow_right (n := 2) (by decide)
-      (show 38 * (k + 1) ≤ 304 by omega)))
-
+  exact_mod_cast bordered_gram_det_bound nle basis fits k hk i j
 
 /-- Before the final column is copied, the exact elimination counter equals
 its number of completed sweeps. -/
@@ -237,7 +234,8 @@ theorem elimination_array_bounds {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix I
     exact elimination_pivot_positive basis independent ⟨k, hk⟩
   · intro i j hki hkj
     rw [read i j]
-    exact elimination_trailing_bound nle basis fits independent k hk i j hki hkj
+    have width := elimination_trailing_bound nle basis fits independent k hk i j hki hkj
+    exact width.trans (Nat.pow_le_pow_right (by decide) (by omega))
 
 /-- Every big-integer expression in the image's initialization update has a
 uniform magnitude cap, derived from the allowed input domain. -/

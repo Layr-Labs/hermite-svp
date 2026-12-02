@@ -68,6 +68,20 @@ theorem run_copyStage (stage : Stage) (state : State) (k i j dest source : Nat) 
     omega
   · exact prep.trans result.effect
 
+/-- A Bareiss entry at rank k is a bordered Gram minor of order k+1. -/
+def cellOperandBits (k : Nat) : Nat := 38 * (k+1)
+def cellProductBits (k : Nat) : Nat := 2 * cellOperandBits k
+def cellNumeratorBits (k : Nat) : Nat := cellProductBits k + 1
+def cellDivisorBits (k : Nat) : Nat := 38 * k
+
+def mulStageBudget (k : Nat) : Nat :=
+  ProgramMul.multiplicationCallBudget (cellOperandBits k/32+1) (cellOperandBits k/32+1) + 13
+def subStageBudget (k : Nat) : Nat := addSubCallBudget (cellProductBits k) + 13
+def divStageBudget (k : Nat) : Nat :=
+  ProgramDiv.divisionCallBudget (cellNumeratorBits k) (cellDivisorBits k) + 13
+def cellCycleBudget (k : Nat) : Nat :=
+  2 * mulStageBudget k + subStageBudget k + divStageBudget k + 1557
+
 theorem run_mulStage (stage : Stage) (state : State)
     (k i j dest lhs rhs : Nat) (left right : Int)
     (kind : targetIndex stage=707) (notPivot : stage≠.pivot)
@@ -82,24 +96,25 @@ theorem run_mulStage (stage : Stage) (state : State)
     (rightStored : StoresInt state (workSlot rhs) right)
     (hd : dest<288) (hl : lhs<288) (hr : rhs<288)
     (leftApart : lhs≠dest) (rightApart : rhs≠dest)
-    (leftBound : left.natAbs≤2^304) (rightBound : right.natAbs≤2^304)
+    (rank : k < 8)
+    (leftBound : left.natAbs≤2^cellOperandBits k) (rightBound : right.natAbs≤2^cellOperandBits k)
     
     (sp : state.getReg .x2=BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles≤2148 ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles≤mulStageBudget k ∧
       StageCallResult stage state finish dest (left*right) [dest] := by
   have args:=setupEnd_arguments stage state k i j kreg ireg jreg
   have prep:=setupEnd_effect stage state notPivot
   have preSp : (setupEnd stage state).getReg .x2=BitVec.ofNat 64 Program.stackTop :=
     (prep.main .x2 (Or.inl rfl)).trans sp
-  obtain ⟨finish,steps,cycles,run,cost,result⟩:=run_workMul (setupEnd stage state) dest lhs rhs left right 304 304
+  obtain ⟨finish,steps,cycles,run,cost,result⟩:=run_workMul (setupEnd stage state) dest lhs rhs left right (cellOperandBits k) (cellOperandBits k)
     (by simpa only [kind,ProgramAddSub.entryIndex,ite_true] using setupEnd_pc stage state pc)
     (args.1.trans destEq) (args.2.1.trans leftEq) (args.2.2.1.trans rightEq)
     (setupEnd_stored stage state _ _ leftStored) (setupEnd_stored stage state _ _ rightStored)
-     hd hl hr leftApart rightApart leftBound rightBound (by decide) preSp
-  change cycles ≤ 2135 at cost
+     hd hl hr leftApart rightApart leftBound rightBound (by unfold cellOperandBits; omega) preSp
   refine ⟨finish,(setupInstructions stage).length+steps,(setupInstructions stage).length+cycles,(run_setup stage state pc).thenDo run,?_,
     ⟨result.stored,result.pc.trans (setupEnd_return_mask stage state pc),?_⟩⟩
   · have size : (setupInstructions stage).length≤13 := by cases stage <;> decide
+    unfold mulStageBudget
     omega
   · exact prep.trans result.effect
 
@@ -117,23 +132,25 @@ theorem run_subStage (stage : Stage) (state : State)
     (rightStored : StoresInt state (workSlot rhs) right)
     (hd : dest<288) (hl : lhs<288) (hr : rhs<288)
     (leftApart : lhs≠dest) (rightApart : rhs≠dest)
-    (leftBound : left.natAbs≤2^5506) (rightBound : right.natAbs≤2^5506)
+    (rank : k < 8)
+    (leftBound : left.natAbs≤2^cellProductBits k) (rightBound : right.natAbs≤2^cellProductBits k)
     
     (sp : state.getReg .x2=BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤6510 ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤subStageBudget k ∧
       StageCallResult stage state finish dest (left-right) [dest] := by
   have args:=setupEnd_arguments stage state k i j kreg ireg jreg
   have prep:=setupEnd_effect stage state notPivot
   have preSp : (setupEnd stage state).getReg .x2=BitVec.ofNat 64 Program.stackTop :=
     (prep.main .x2 (Or.inl rfl)).trans sp
-  obtain ⟨finish,steps,run,cost,result⟩:=run_workAddSub (setupEnd stage state) dest lhs rhs left right true
+  obtain ⟨finish,steps,run,cost,result⟩:=run_workAddSubBounded (setupEnd stage state) dest lhs rhs left right true (cellProductBits k)
     (by simpa only [kind,ProgramAddSub.entryIndex,ite_true] using setupEnd_pc stage state pc)
     (args.1.trans destEq) (args.2.1.trans leftEq) (args.2.2.1.trans rightEq)
     (setupEnd_stored stage state _ _ leftStored) (setupEnd_stored stage state _ _ rightStored)
-     hd hl hr leftApart rightApart leftBound rightBound  preSp
+     hd hl hr leftApart rightApart leftBound rightBound (by unfold cellProductBits cellOperandBits; omega) preSp
   refine ⟨finish,(setupInstructions stage).length+steps,(run_setup stage state pc).thenDo run,?_,
     ⟨result.stored,result.pc.trans (setupEnd_return_mask stage state pc),?_⟩⟩
   · have size : (setupInstructions stage).length≤13 := by cases stage <;> decide
+    unfold subStageBudget
     omega
   · exact prep.trans result.effect
 
@@ -151,24 +168,27 @@ theorem run_divStage (stage : Stage) (state : State)
     (rightStored : StoresInt state (workSlot rhs) right)
     (hd : dest<280) (hl : lhs<280) (hr : rhs<280)
     (leftApart : lhs≠dest) (rightApart : rhs≠dest)
-    (leftBound : left.natAbs≤2^609) (rightBound : right.natAbs≤2^304)
+    (rank : k < 8)
+    (leftBound : left.natAbs≤2^cellNumeratorBits k) (rightBound : right.natAbs≤2^cellDivisorBits k)
     (oneStored : StoresInt state (workSlot 282) 1) (positive : 0<right)
     (sp : state.getReg .x2=BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤373123 ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤divStageBudget k ∧
       StageCallResult stage state finish dest (left/right) [dest,280,281] := by
   have args:=setupEnd_arguments stage state k i j kreg ireg jreg
   have prep:=setupEnd_effect stage state notPivot
   have preSp : (setupEnd stage state).getReg .x2=BitVec.ofNat 64 Program.stackTop :=
     (prep.main .x2 (Or.inl rfl)).trans sp
-  obtain ⟨finish,steps,run,cost,result⟩:=run_workDiv (setupEnd stage state) dest lhs rhs left right 609 304
+  obtain ⟨finish,steps,run,cost,result⟩:=run_workDiv (setupEnd stage state) dest lhs rhs left right (cellNumeratorBits k) (cellDivisorBits k)
     (by simpa only [kind,ProgramAddSub.entryIndex,ite_true] using setupEnd_pc stage state pc)
     (args.1.trans destEq) (args.2.1.trans leftEq) (args.2.2.1.trans rightEq)
     (setupEnd_stored stage state _ _ leftStored) (setupEnd_stored stage state _ _ rightStored)
-    (setupEnd_stored stage state _ _ oneStored) hd hl hr (Ne.symm leftApart) (Ne.symm rightApart) leftBound rightBound (by decide) (by decide) positive preSp
-  change steps ≤ 373110 at cost
+    (setupEnd_stored stage state _ _ oneStored) hd hl hr (Ne.symm leftApart) (Ne.symm rightApart) leftBound rightBound
+      (by unfold cellNumeratorBits cellProductBits cellOperandBits; omega)
+      (by unfold cellDivisorBits; omega) positive preSp
   refine ⟨finish,(setupInstructions stage).length+steps,(run_setup stage state pc).thenDo run,?_,
     ⟨result.stored,result.pc.trans (setupEnd_return_mask stage state pc),?_⟩⟩
   · have size : (setupInstructions stage).length≤13 := by cases stage <;> decide
+    unfold divStageBudget
     omega
   · exact prep.trans result.effect
 

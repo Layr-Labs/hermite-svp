@@ -25,8 +25,9 @@ theorem previousValue_positive {n : Nat} (basis : Hex.Matrix Int n n)
 
 theorem previousValue_bound {n : Nat} (basis : Hex.Matrix Int n n)
     (nle : n ≤ 8) (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (k : Nat) (hk : k < n) : (previousValue basis k hk).natAbs ≤ 2^304 := by
-  exact initial_d_bound nle basis fits ⟨k,Nat.lt_succ_of_lt hk⟩
+    (k : Nat) (hk : k < n) : (previousValue basis k hk).natAbs ≤ 2^(38*k) := by
+  rw [previousValue_eq,Int.natAbs_natCast]
+  exact native_gramDet_bound nle basis fits k hk.le
 
 theorem currentMatrix_next {n : Nat} (basis : Hex.Matrix Int n n)
     (independent : basis.independent) (k : Nat) (hk : k < n) (next : k+1 < n) :

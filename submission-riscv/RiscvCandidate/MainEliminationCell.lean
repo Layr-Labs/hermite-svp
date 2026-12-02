@@ -14,24 +14,22 @@ theorem determinantSlot_index (k : Nat) : determinantSlot k=workSlot (determinan
 theorem gramIndex_bound (i j : Nat) (hi : i<8) (hj : j<8) : gramIndex i j<192 := by
   unfold gramIndex;omega
 
-theorem product_bound (a b : Int) (ha : a.natAbs≤2^304) (hb : b.natAbs≤2^304) :
-    (a*b).natAbs≤2^608 := by
-  rw [Int.natAbs_mul]
-  calc a.natAbs*b.natAbs≤2^304*2^304:=Nat.mul_le_mul ha hb
-       _ = 2^608 := by rw [←pow_add]
+theorem product_bound (k : Nat) (a b : Int)
+    (ha : a.natAbs≤2^cellOperandBits k) (hb : b.natAbs≤2^cellOperandBits k) :
+    (a*b).natAbs≤2^cellProductBits k := by
+  rw [Int.natAbs_mul, cellProductBits, two_mul, pow_add]
+  exact Nat.mul_le_mul ha hb
 
-theorem numerator_bound (a b c d : Int)
-    (ha : a.natAbs≤2^304) (hb : b.natAbs≤2^304)
-    (hc : c.natAbs≤2^304) (hd : d.natAbs≤2^304) :
-    (a*b-c*d).natAbs≤2^609 := by
-  have first:=product_bound a b ha hb
-  have second:=product_bound c d hc hd
-  have sum:=Int.natAbs_sub_le (a*b) (c*d)
-  have twice : 2^608+2^608=(2:Nat)^609 := by rw [pow_succ];omega
+theorem numerator_bound (k : Nat) (a b c d : Int)
+    (ha : a.natAbs≤2^cellOperandBits k) (hb : b.natAbs≤2^cellOperandBits k)
+    (hc : c.natAbs≤2^cellOperandBits k) (hd : d.natAbs≤2^cellOperandBits k) :
+    (a*b-c*d).natAbs≤2^cellNumeratorBits k := by
+  have first := product_bound k a b ha hb
+  have second := product_bound k c d hc hd
+  have triangle := Int.natAbs_sub_le (a*b) (c*d)
+  refine triangle.trans ((Nat.add_le_add first second).trans_eq ?_)
+  rw [cellNumeratorBits, pow_succ]
   omega
-
-private theorem widen {a b : Nat} (small : a≤b) {x : Int} (bound : x.natAbs≤2^a) :
-    x.natAbs≤2^b := bound.trans (Nat.pow_le_pow_right (by decide) small)
 
 private theorem reg_after {start finish : State} {written : List Nat}
     (effect : WorkEffect start finish written) (reg : Reg) (saved : MainRegister reg)
@@ -54,10 +52,10 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     (dStored : StoresInt state (workSlot (gramIndex k j)) d)
     (previousStored : StoresInt state (workSlot (determinantIndex k)) previous)
     (oneStored : StoresInt state (workSlot 282) 1)
-    (ha : a.natAbs≤2^304) (hb : b.natAbs≤2^304)
-    (hc : c.natAbs≤2^304) (hd : d.natAbs≤2^304)
-    (hp : previous.natAbs≤2^304) (positive : 0<previous) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles≤385486 ∧
+    (ha : a.natAbs≤2^cellOperandBits k) (hb : b.natAbs≤2^cellOperandBits k)
+    (hc : c.natAbs≤2^cellOperandBits k) (hd : d.natAbs≤2^cellOperandBits k)
+    (hp : previous.natAbs≤2^cellDivisorBits k) (positive : 0<previous) :
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles≤cellCycleBudget k ∧
       finish.pc=BitVec.ofNat 64 (4096+4*157) ∧
       StoresInt finish (workSlot (gramIndex i j)) ((a*b-c*d)/previous) ∧
       WorkEffect state finish [256,257,258,259,280,281,gramIndex i j] := by
@@ -70,7 +68,7 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     256 (gramIndex k k) (gramIndex i j) a b rfl (by decide) pc kreg ireg jreg
     (temporarySlot_work 0) (gramSlot_index k k) (gramSlot_index i j) aStored bStored
     (by decide) (by omega) (by omega) (by omega) (by omega)
-    ha hb sp
+    hk ha hb sp
   obtain ⟨s1,t1,c1,run1,cost1,result1⟩:=run_mulStage .productCross s0 k i j
     257 (gramIndex i k) (gramIndex k j) c d rfl (by decide) result0.pc
     (reg_after result0.effect .x19 (by simp [MainRegister]) _ kreg)
@@ -80,7 +78,7 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     (result0.effect.frame _ (by omega) (by simp;omega) cStored)
     (result0.effect.frame _ (by omega) (by simp;omega) dStored)
     (by decide) (by omega) (by omega) (by omega) (by omega)
-    hc hd
+    hk hc hd
     (reg_after result0.effect .x2 (by simp [MainRegister]) _ sp)
   have effect01:=result0.effect.trans result1.effect
   obtain ⟨s2,t2,run2,cost2,result2⟩:=run_subStage .subtract s1 k i j
@@ -91,8 +89,7 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     (temporarySlot_work 2) (temporarySlot_work 0) (temporarySlot_work 1)
     (result1.effect.frame 256 (by decide) (by simp) result0.stored) result1.stored
     (by decide) (by decide) (by decide) (by decide) (by decide)
-    (widen (by decide : 608≤5506) (product_bound a b ha hb))
-    (widen (by decide : 608≤5506) (product_bound c d hc hd))
+    hk (product_bound k a b ha hb) (product_bound k c d hc hd)
     (reg_after effect01 .x2 (by simp [MainRegister]) _ sp)
   have effect012:=effect01.trans result2.effect
   obtain ⟨s3,t3,run3,cost3,result3⟩:=run_divStage .divide s2 k i j
@@ -103,7 +100,7 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     (temporarySlot_work 3) (temporarySlot_work 2) (determinantSlot_index k)
     result2.stored (effect012.frame _ (by omega) (by simp;omega) previousStored)
     (by decide) (by decide) (by omega) (by decide) (by omega)
-    (numerator_bound a b c d ha hb hc hd)
+    hk (numerator_bound k a b c d ha hb hc hd)
     hp
     (effect012.frame 282 (by decide) (by simp) oneStored) positive
     (reg_after effect012 .x2 (by simp [MainRegister]) _ sp)
@@ -117,7 +114,7 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     (by omega) (by decide) (by omega)
     (reg_after effect0123 .x2 (by simp [MainRegister]) _ sp)
   refine ⟨finish,t0+t1+t2+t3+t4,c0+c1+t2+t3+t4,
-    (((run0.thenDo run1).thenDo run2).thenDo run3).thenDo run4,by omega,
+    (((run0.thenDo run1).thenDo run2).thenDo run3).thenDo run4,by unfold cellCycleBudget; omega,
     result4.pc,result4.stored,?_⟩
   exact effect0123.trans result4.effect
 

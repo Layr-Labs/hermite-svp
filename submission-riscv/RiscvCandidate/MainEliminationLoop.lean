@@ -18,13 +18,14 @@ theorem elimination_frame {n : Nat} {start finish : State} {registers : List Reg
     finalColumns.coefficients,finalColumns.determinants⟩
 
 /-- The next recorded pivot has one square trailing block to clear. -/
-def eliminationCycleBudget : Nat → Nat
+def eliminationCycleBudget (k : Nat) : Nat → Nat
   | 0 => 0
   | remaining + 1 =>
-    14039 + (385488 * remaining + 12) * remaining + eliminationCycleBudget remaining
+    14039 + ((cellCycleBudget k+2) * remaining + 12) * remaining +
+      eliminationCycleBudget (k+1) remaining
 
 theorem eliminationCycleBudget_le {n : Nat} (bound : n ≤ 8) :
-    eliminationCycleBudget n ≤ 54080968 := by
+    eliminationCycleBudget 0 n ≤ 11257212 := by
   interval_cases n <;> decide
 
 theorem run_suffix {n : Nat} (basis : Hex.Matrix Int n n) (nle : n ≤ 8)
@@ -37,7 +38,7 @@ theorem run_suffix {n : Nat} (basis : Hex.Matrix Int n n) (nle : n ≤ 8)
       state.getReg .x2 = BitVec.ofNat 64 Program.stackTop →
       EliminationStored state basis k → ProgramConstants state →
       ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-        cycles ≤ eliminationCycleBudget remaining ∧
+        cycles ≤ eliminationCycleBudget k remaining ∧
         finish.pc = BitVec.ofNat 64 (4096+4*172) ∧
         finish.getReg .x18 = BitVec.ofNat 64 n ∧ finish.getReg .x19 = 1#64 ∧
         finish.getReg .x23 = BitVec.ofNat 64 16808 ∧
