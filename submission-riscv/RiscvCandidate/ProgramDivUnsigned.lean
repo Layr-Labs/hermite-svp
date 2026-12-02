@@ -1,5 +1,6 @@
 import RiscvCandidate.ProgramDivSeededScan
 import RiscvCandidate.ProgramDivPacked
+import RiscvCandidate.ProgramDivOneLimb
 import RiscvCandidate.ProgramDivSelector
 import RiscvCandidate.ProgramDivDispatchBudget
 
@@ -54,42 +55,111 @@ theorem run_unsigned (entry : State) (negative : Bool) (numerator divisor : List
     intro empty
     simp [empty,limbValue] at positive
   have selected := selected_le_loop (numeratorBits:=numeratorBits) (quotientBits:=quotientBits) lenDen denPositive
-  have keepResult {finish : State} {outQ outR : List Nat}
-      (result : LoopResult ready finish negative numerator divisor outQ outR) :
+  have keepResult {before finish : State} {outQ outR : List Nat}
+      (stable : LoopPreserved entry before)
+      (mem : ∀ address, before.getMem address = entry.getMem address)
+      (result : LoopResult before finish negative numerator divisor outQ outR) :
       LoopResult entry finish negative numerator divisor outQ outR := by
     refine ⟨result.pc,?_,result.remainderStored,?_,?_,result.quotientValue,result.remainderValue,
-      kept.trans result.registers,result.counter,?_⟩
-    · simpa only [kept .x16 (by simp)] using result.quotientStored
-    · simpa only [kept .x17 (by simp)] using result.numeratorStored
-    · simpa only [kept .x18 (by simp)] using result.divisorStored
+      stable.trans result.registers,result.counter,?_⟩
+    · simpa only [stable .x16 (by simp)] using result.quotientStored
+    · simpa only [stable .x17 (by simp)] using result.numeratorStored
+    · simpa only [stable .x18 (by simp)] using result.divisorStored
     · intro address q r scratch frame
-      have qReady : OutsideSlot address (ready.getReg .x16) := by
-        simpa only [kept .x16 (by simp)] using q
-      have frameReady : OutsideStack ready address := by
-        change Outside address (ProgramFrame144.frameBase ready) 144
-        simpa only [kept.frame] using frame
-      exact (result.memory address qReady r scratch frameReady).trans (selector.memory address)
+      have qReady : OutsideSlot address (before.getReg .x16) := by
+        simpa only [stable .x16 (by simp)] using q
+      have frameReady : OutsideStack before address := by
+        change Outside address (ProgramFrame144.frameBase before) 144
+        simpa only [stable.frame] using frame
+      exact (result.memory address qReady r scratch frameReady).trans (mem address)
   by_cases short : divisor.length≤2 ∧ numerator.length≤2
   · obtain ⟨finish, steps, cycles, outQ, outR, run, cost, result⟩ :=
-      PackedDivision.run_packed ready negative numerator divisor (by simpa only [if_pos short] using selector.pc)
+      PackedDivision.run_packed ready negative numerator divisor (by simpa only [Nat.not_lt.mpr short.1,Nat.not_lt.mpr short.2,if_false] using selector.pc)
         readyCounter selector.denLengthReg selector.denLimit (selector.numLimit short) readyDest
         ns' ds' positive short.2 short.1 readyLayout
     have packedCost := selected_packed numeratorBits quotientBits divisor.length short.1
-    rw [if_pos short.1] at prefixCost
-    refine ⟨finish,prefixSteps+steps,prefixSteps+cycles,outQ,outR,prefixRun.thenDo run,?_,keepResult result⟩
+    simp only [Nat.not_lt.mpr short.1,Nat.not_lt.mpr short.2,if_false] at prefixCost
+    refine ⟨finish,prefixSteps+steps,prefixSteps+cycles,outQ,outR,prefixRun.thenDo run,?_,keepResult kept selector.memory result⟩
     unfold selectedLoopBudget
     omega
-  · obtain ⟨finish, steps, outQ, outR, run, cost, result⟩ :=
-      run_seededScan ready negative numerator divisor numeratorBits divisorBits quotientBits
-        (by simpa only [if_neg short] using selector.pc) readyReturn readyDest readyCounter ns' ds' qs'
-        numBound denBound quoBound numRoom denRoom positive readyLayout
-    have maxN : numerator.length ≤ phaseNumeratorCap numeratorBits quotientBits divisor.length :=
+  · have maxN : numerator.length ≤ phaseNumeratorCap numeratorBits quotientBits divisor.length :=
       le_min (LimbCapacity.length_le_of_le_pow numerator _ ns.2.2.2.2.2.1 numBound)
         (numerator_length_from_quotient numerator divisor _ ns.2.2.2.2.2.1 ds.2.2.2.1 positive quoBound)
-    have binaryCost := selected_fallback maxN (by omega : 2<divisor.length ∨ 2<numerator.length)
-    change prefixSteps ≤ fallbackDispatchBudget divisor.length at prefixCost
-    refine ⟨finish,prefixSteps+steps,prefixSteps+steps,outQ,outR,prefixRun.thenDo run,?_,keepResult result⟩
-    unfold selectedLoopBudget
-    omega
+    have wide : 2<divisor.length ∨ 2<numerator.length := by omega
+    by_cases single : divisor.length=1
+    · have wideN : 2<numerator.length := by omega
+      obtain ⟨digit,singleton⟩ : ∃ digit, divisor=[digit] := by
+        cases divisor with
+        | nil => simp at single
+        | cons digit rest =>
+          cases rest with
+          | nil => exact ⟨digit,rfl⟩
+          | cons _ _ => simp at single
+      subst divisor
+      have singleD : ¬2<([digit] : List Nat).length := by simp
+      have readyPC : ready.pc = BitVec.ofNat 64 (4096+4*1044) := by
+        simpa only [singleD,wideN,if_false,if_true] using selector.pc
+      have digitPositive : 0<digit := by simpa [limbValue] using positive
+      obtain ⟨finish,steps,cycles,outQ,outR,run,cost,result⟩ :=
+        OneLimbDivision.run_one_limb ready negative numerator digit readyPC selector.denLengthReg
+          readyCounter readyDest ns' ds' qs' digitPositive wideN readyLayout
+      have longCost := selected_long maxN wideN
+      change selectedWidthBudget numeratorBits quotientBits 1 ≤ _ at selected
+      simp only [singleD,wideN,if_false,if_true] at prefixCost
+      refine ⟨finish,prefixSteps+steps,prefixSteps+cycles,outQ,outR,prefixRun.thenDo run,?_,
+        keepResult kept selector.memory result⟩
+      unfold selectedLoopBudget longSingleLimbBudget at *
+      omega
+    · have branch : ∃ binary steps, Runs Program.image ready binary steps steps ∧
+          binary.pc = BitVec.ofNat 64 (4096+4*930) ∧
+          (∀ reg, reg≠.x6 → binary.getReg reg = ready.getReg reg) ∧
+          (∀ address, binary.getMem address = ready.getMem address) ∧
+          prefixSteps+steps ≤ fallbackDispatchBudget divisor.length := by
+        by_cases wideD : 2<divisor.length
+        · have atSeed : ready.pc = BitVec.ofNat 64 (4096+4*930) := by
+            simpa only [if_pos wideD] using selector.pc
+          refine ⟨ready,0,Runs.zero _ _,atSeed,fun _ _ => rfl,fun _ => rfl,?_⟩
+          simp only [if_pos wideD] at prefixCost
+          simpa [fallbackDispatchBudget,Nat.not_le.mpr wideD] using prefixCost
+        · have wideN : 2<numerator.length := by omega
+          have atCheck : ready.pc = BitVec.ofNat 64 (4096+4*1044) := by
+            simpa only [if_neg wideD,if_pos wideN] using selector.pc
+          have denNotOne : ready.getReg .x5 ≠ 1#64 := by
+            rw [selector.denLengthReg]
+            intro equal
+            have h := congrArg BitVec.toNat equal
+            have len : divisor.length ≤ 256 := ds.2.2.1
+            rw [ProgramDivSeed.wordNat (by omega : divisor.length < 2^64)] at h
+            exact single h
+          obtain ⟨binary,run,atSeed,reg,mem⟩ := PackedDivision.run_rejectSingleLimb ready atCheck denNotOne
+          refine ⟨binary,2,run,atSeed,reg,mem,?_⟩
+          simp only [if_neg wideD,if_pos wideN] at prefixCost
+          simp only [fallbackDispatchBudget,if_pos (Nat.not_lt.mp wideD)]
+          omega
+      obtain ⟨binary,branchSteps,branchRun,binaryPC,branchReg,branchMem,branchCost⟩ := branch
+      have binaryKept : LoopPreserved ready binary := by
+        intro reg member
+        simp only [List.mem_cons,List.not_mem_nil,or_false] at member
+        rcases member with rfl|rfl|rfl|rfl|rfl <;> exact branchReg _ (by decide)
+      have num : Stores binary (binary.getReg .x17) negative numerator := by
+        rw [binaryKept .x17 (by simp)]
+        exact ProgramAddSubFrame.stores_mem_eq _ _ _ _ _ ns' branchMem
+      have den : Stores binary (binary.getReg .x18) false divisor := by
+        rw [binaryKept .x18 (by simp)]
+        exact ProgramAddSubFrame.stores_mem_eq _ _ _ _ _ ds' branchMem
+      have quo : Stores binary (binary.getReg .x16) false [] := by
+        rw [binaryKept .x16 (by simp)]
+        exact ProgramAddSubFrame.stores_mem_eq _ _ _ _ _ qs' branchMem
+      obtain ⟨finish,steps,outQ,outR,run,cost,result⟩ :=
+        run_seededScan binary negative numerator divisor numeratorBits divisorBits quotientBits binaryPC
+          ((branchReg .x1 (by decide)).trans readyReturn) ((branchReg .x10 (by decide)).trans readyDest)
+          ((branchReg .x20 (by decide)).trans readyCounter) num den quo
+          numBound denBound quoBound numRoom denRoom positive (readyLayout.of_registers binaryKept)
+      have binaryCost := selected_fallback maxN wide single
+      refine ⟨finish,prefixSteps+branchSteps+steps,prefixSteps+branchSteps+steps,outQ,outR,
+        (prefixRun.thenDo branchRun).thenDo run,?_,
+        keepResult (kept.trans binaryKept) (fun address => (branchMem address).trans (selector.memory address)) result⟩
+      unfold selectedLoopBudget
+      omega
 
 end HermiteSVP.RiscvCandidate.ProgramDiv

@@ -5,11 +5,14 @@ namespace HermiteSVP.RiscvCandidate.ProgramDiv
 /-- The selector needs fewer instructions when the divisor length alone
 rules out packing. -/
 def fallbackDispatchBudget (divisorLength : Nat) : Nat :=
-  if divisorLength ≤ 2 then 6 else 4
+  if divisorLength ≤ 2 then 7 else 4
+
+def longSingleLimbBudget (length : Nat) : Nat := 25+25*length
 
 def selectedWidthBudget (numeratorBits quotientBits divisorLength : Nat) : Nat :=
   let numCap := phaseNumeratorCap numeratorBits quotientBits divisorLength
   if divisorLength ≤ 2 ∧ numCap ≤ 2 then 48
+  else if divisorLength=1 then longSingleLimbBudget numCap
   else max (if divisorLength ≤ 2 then 48 else 0)
     (fallbackDispatchBudget divisorLength +
       phaseBudget numCap divisorLength numeratorBits quotientBits (widthCutoff numCap divisorLength))
@@ -32,11 +35,26 @@ theorem selected_packed (numeratorBits quotientBits divisorLength : Nat) (short 
   dsimp only [selectedWidthBudget]
   split
   · exact le_rfl
-  · exact le_max_left _ _
+  · rename_i wide
+    split
+    · unfold longSingleLimbBudget
+      omega
+    · exact le_max_left _ _
+
+theorem selected_long {numerator numeratorBits quotientBits : Nat}
+    (bounded : numerator ≤ phaseNumeratorCap numeratorBits quotientBits 1)
+    (wide : 2 < numerator) :
+    longSingleLimbBudget numerator ≤ selectedWidthBudget numeratorBits quotientBits 1 := by
+  dsimp only [selectedWidthBudget]
+  have notShort : ¬ (1 ≤ 2 ∧ phaseNumeratorCap numeratorBits quotientBits 1 ≤ 2) := by omega
+  rw [if_neg notShort,if_pos rfl]
+  unfold longSingleLimbBudget
+  omega
+
 
 theorem selected_fallback {numerator divisor numeratorBits quotientBits : Nat}
     (bounded : numerator ≤ phaseNumeratorCap numeratorBits quotientBits divisor)
-    (wide : 2 < divisor ∨ 2 < numerator) :
+    (wide : 2 < divisor ∨ 2 < numerator) (notSingle : divisor ≠ 1) :
     fallbackDispatchBudget divisor +
       phaseBudget numerator divisor numeratorBits quotientBits (widthCutoff numerator divisor) ≤
       selectedWidthBudget numeratorBits quotientBits divisor := by
@@ -44,7 +62,7 @@ theorem selected_fallback {numerator divisor numeratorBits quotientBits : Nat}
   have exclude : ¬(divisor≤2 ∧ phaseNumeratorCap numeratorBits quotientBits divisor≤2) := by
     rintro ⟨d,n⟩
     omega
-  rw [if_neg exclude]
+  rw [if_neg exclude,if_neg notSingle]
   exact (Nat.add_le_add_left (phaseBudget_mono_left bounded) _).trans (le_max_right _ _)
 
 end HermiteSVP.RiscvCandidate.ProgramDiv

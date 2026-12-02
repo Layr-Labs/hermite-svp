@@ -17,19 +17,20 @@ private def dispatchInstructions (path : Dispatch) : List Instr :=
   [.LD .x5 .x18 8, .ADDI .x6 .x0 2, .BLTU .x6 .x5 16] ++
     match path with
     | .wideDivisor => [.JAL .x0 (-308)]
-    | .wideNumerator => [.ADDI .x7 .x0 64, .BLTU .x7 .x20 8, .JAL .x0 (-308)]
-    | .packed => [.ADDI .x7 .x0 64, .BLTU .x7 .x20 8, .JAL .x0 8]
+    | .wideNumerator => [.ADDI .x7 .x0 64, .BLTU .x7 .x20 156]
+    | .packed => [.ADDI .x7 .x0 64, .BLTU .x7 .x20 156, .JAL .x0 8]
 
 private def dispatchPositions (path : Dispatch) : List Nat :=
   match path with
   | .wideDivisor => [1001,1002,1003,1007]
-  | .wideNumerator => [1001,1002,1003,1004,1005,1007]
+  | .wideNumerator => [1001,1002,1003,1004,1005]
   | .packed => [1001,1002,1003,1004,1005,1006]
 
 private def dispatchTarget (path : Dispatch) : Nat :=
   match path with
   | .packed => 1008
-  | _ => 930
+  | .wideNumerator => 1044
+  | .wideDivisor => 930
 
 private def dispatchD : Dispatch → Bool
   | .wideDivisor => true
@@ -112,7 +113,7 @@ private theorem run_dispatch (s : State) (path : Dispatch)
   · intro i; cases path <;> fin_cases i <;> rfl
 
 structure DispatchResult (entry ready : State) (numLength denLength : Nat) : Prop where
-  pc : ready.pc = BitVec.ofNat 64 (4096+4*(if denLength≤2 ∧ numLength≤2 then 1008 else 930))
+  pc : ready.pc = BitVec.ofNat 64 (4096+4*(if 2<denLength then 930 else if 2<numLength then 1044 else 1008))
   denLengthReg : ready.getReg .x5 = BitVec.ofNat 64 denLength
   denLimit : ready.getReg .x6 = 2#64
   numLimit : denLength≤2 ∧ numLength≤2 → ready.getReg .x7 = 64#64
@@ -125,7 +126,7 @@ theorem run_selector (entry : State) (numLength denLength : Nat)
     (denLengthMem : entry.getMem (entry.getReg .x18+8#64) = BitVec.ofNat 64 denLength)
     (numRoom : numLength≤256) (denRoom : denLength≤256)
     (safe : SlotSafe (entry.getReg .x18)) :
-    ∃ ready steps, Runs Program.image entry ready steps steps ∧ steps ≤ (if denLength≤2 then 6 else 4) ∧
+    ∃ ready steps, Runs Program.image entry ready steps steps ∧ steps ≤ (if 2<denLength then 4 else if 2<numLength then 5 else 6) ∧
       DispatchResult entry ready numLength denLength := by
   let path : Dispatch := if 2<denLength then .wideDivisor
     else if 2<numLength then .wideNumerator else .packed
@@ -137,7 +138,7 @@ theorem run_selector (entry : State) (numLength denLength : Nat)
     rw [counter,compare.2]
     by_cases wideD : 2<denLength <;> by_cases wideN : 2<numLength <;> simp [path,wideD,wideN,dispatchN]
   obtain ⟨nextPc,nextD,nextLimitD,nextLimitN,regs,mem⟩ := dispatch_fields entry path pc cmpD cmpN
-  have equal : dispatchTarget path = if denLength≤2 ∧ numLength≤2 then 1008 else 930 := by
+  have equal : dispatchTarget path = if 2<denLength then 930 else if 2<numLength then 1044 else 1008 := by
     by_cases wideD : 2<denLength <;> by_cases wideN : 2<numLength <;>
       simp [path,wideD,wideN,dispatchTarget,not_le.mpr,not_lt.mp]
   have packed : denLength≤2 ∧ numLength≤2 → path=.packed := by
@@ -148,5 +149,29 @@ theorem run_selector (entry : State) (numLength denLength : Nat)
   · by_cases wideD : 2<denLength <;> by_cases wideN : 2<numLength <;>
       simp [path,wideD,wideN,dispatchInstructions,not_le.mpr,not_lt.mp]
   · rwa [equal] at nextPc
+
+/-- A two-limb divisor with a longer numerator uses the binary seed. -/
+theorem run_rejectSingleLimb (state : State)
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*1044)) (notSingle : state.getReg .x5 ≠ 1#64) :
+    ∃ ready, Runs Program.image state ready 2 2 ∧
+      ready.pc = BitVec.ofNat 64 (4096+4*930) ∧
+      (∀ reg, reg≠.x6 → ready.getReg reg = state.getReg reg) ∧
+      (∀ address, ready.getMem address=state.getMem address) := by
+  let instrs := [Instr.ADDI .x6 .x0 1,.BNE .x5 .x6 (-460)]
+  have run : Runs Program.image state (instrs.foldl execInstrBr state) 2 2 := by
+    apply run_path instrs [1044,1045] state rfl
+    · intro i; fin_cases i <;> rfl
+    · intro i; fin_cases i <;> simp [instrs,execInstrBr,pcSet,pc]
+    · intro i; fin_cases i <;> decide
+    · intro i; fin_cases i <;> rfl
+    · intro i; fin_cases i <;> rfl
+  refine ⟨_,run,?_,?_,?_⟩
+  · simp [instrs,execInstrBr,regSetReg,regZero,pcSet,pc,MachineState.getReg_setPC,signExtend12,
+      signExtend13,bne_iff_ne,notSingle]
+  · intro reg h6
+    simp [instrs,execInstrBr,regSetReg,regZero,MachineState.getReg_setPC,h6,bne_iff_ne,signExtend12,notSingle]
+  · intro address
+    simp [instrs,execInstrBr,regSetReg,regZero,MachineState.getReg_setPC,
+      MachineState.getMem_setPC,MachineState.getMem_setReg,bne_iff_ne,signExtend12,notSingle]
 
 end HermiteSVP.RiscvCandidate.PackedDivision
