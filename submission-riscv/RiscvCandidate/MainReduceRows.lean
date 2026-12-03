@@ -6,7 +6,7 @@ import RiscvCandidate.BRow
 
 /-! Full basis-row, coefficient-prefix, and pivot updates after quotient selection. -/
 namespace HermiteSVP.RiscvCandidate.MainExecution
-open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout
+open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout ExactDiv
 set_option maxRecDepth 10000
 set_option maxHeartbeats 2000000
 
@@ -101,62 +101,79 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
       simpa only [coefficientSlot_work] using ctStored col hc
     simpa only [reduceRowSlot_work,reduceRowWork,ite_true] using stored.frame
       (coeffOther _ (by omega) (by omega) (by omega) (by omega))
-  have coeffRunExists :
-      ∃ coeffEnd coeffSteps coeffCycles, Runs Program.image coeffStart coeffEnd coeffSteps coeffCycles ∧
-        coeffCycles ≤ rowPrefixCost true j ∧ ReduceRowProgress coeffStart coeffEnd true k j j j q cs ct := by
+  have q272 : StoresInt coeffStart (workSlot 272) q := by
+    simpa only [temporarySlot_work] using coeffQ
+  have dStart : StoresInt coeffStart (workSlot (192 + (j+1))) d := by
+    have := dStored.frame (by rw [determinantSlot_work]; exact coeffOther _ (by omega) (by omega) (by omega) (by omega))
+    simpa only [determinantSlot_work] using this
+  have pivotStart : StoresInt coeffStart (workSlot (64 + 8 * k + j)) pivot := by
+    have := pivotStored.frame (by rw [coefficientSlot_work]; exact coeffOther _ (by omega) (by omega) (by omega) (by omega))
+    simpa only [coefficientSlot_work] using this
+  have rowPivot : ∃ coeffEnd finish coeffSteps coeffCycles pivotSteps pivotCycles,
+      Runs Program.image coeffStart coeffEnd coeffSteps coeffCycles ∧
+      Runs Program.image coeffEnd finish pivotSteps pivotCycles ∧
+      coeffCycles + pivotCycles ≤ coefRowCost j + pivotCycleBudget (35*(j+1)) (35*(j+1)+27) ∧
+      RowRegisters coeffStart coeffEnd ∧ RowMemory coeffStart coeffEnd true k j ∧
+      (∀ col, col < j → StoresInt coeffEnd (reduceRowSlot true k col) (ct col - q*cs col)) ∧
+      PivotResult coeffEnd finish k j (pivot-q*d) := by
     by_cases empty : j = 0
     · subst j
-      refine ⟨coeffStart,0,0,Runs.zero _ _,by omega,?_,headPc.2.1,coeffQ,?_,?_,?_,?_⟩
-      · simpa only [lt_self_iff_false,ite_false,reduceRowTailIndex,↓reduceIte] using headPc.1
-      · intro col hc; omega
-      · intro col hc; omega
-      · intro reg _ _; rfl
-      · intro index _ _ _ _; exact SlotMemoryEq.refl _ _
-    · apply run_reduceRowPrefix true coeffStart k j j j q cs ct (by omega) (by omega) (by omega)
-        (by omega) (by omega) (by omega)
-      · simpa only [empty,ite_false,reduceRowIndex,↓reduceIte] using headPc.1
-      · exact headPc.2.1
-      · exact (headRegs .x19 (by simp [MainRegister]) (by decide)).trans rk
-      · exact (headRegs .x20 (by simp [MainRegister]) (by decide)).trans rj
-      · exact (headRegs .x20 (by simp [MainRegister]) (by decide)).trans rj
-      · exact coeffQ
-      · exact coeffSource
-      · exact coeffTarget
-      · exact qBound
-      · simpa [coordinateSourceBits] using csBound
-      · simpa [coordinateUpdateBits] using ctBound
-      · simpa [coordinateUpdateBits] using qcsBound
-      · exact (headRegs .x2 (by simp [MainRegister]) (by decide)).trans sp
-      · rfl
-  obtain ⟨coeffEnd,coeffSteps,coeffCycles,coeffRun,coeffCost,coeffResult⟩ := coeffRunExists
-  have coeffPc : coeffEnd.pc = BitVec.ofNat 64 (4096+4*267) := by
-    simpa only [lt_self_iff_false,ite_false,reduceRowTailIndex,↓reduceIte] using coeffResult.pc
+      obtain ⟨finish,pivotSteps,pivotCycles,pivotRun,pivotCost,pivotResult⟩ :=
+        run_pivot coeffStart k 0 (0+1) q d pivot (35*(0+1)) (35*(0+1)+27) (by omega) (by omega)
+          (by simpa only [lt_self_iff_false,ite_false,reduceRowTailIndex,↓reduceIte] using headPc.1)
+          ((headRegs .x19 (by simp [MainRegister]) (by decide)).trans rk)
+          ((headRegs .x20 (by simp [MainRegister]) (by decide)).trans rj)
+          ((headRegs .x24 (by simp [MainRegister]) (by decide)).trans rnext)
+          (by omega) (by omega) (by omega) q272
+          (by simpa only [determinantSlot_work] using dStart)
+          (by simpa only [coefficientSlot_work] using pivotStart) qBound dBound pivotBound qdBound
+          ((headRegs .x2 (by simp [MainRegister]) (by decide)).trans sp)
+      refine ⟨coeffStart,finish,0,0,pivotSteps,pivotCycles,Runs.zero _ _,pivotRun,
+        by simp only [coefRowCost,ite_true]; omega,fun _ _ _ => rfl,
+        fun _ _ _ _ _ => SlotMemoryEq.refl _ _,fun col hc => by omega,pivotResult⟩
+    · obtain ⟨coeffEnd,coeffSteps,coeffCycles,coeffRun,coeffCost,inv⟩ :=
+        run_coefRow coeffStart k j q cs ct (by omega) (by omega) (by omega) (by omega)
+          (by simpa only [empty,ite_false,reduceRowIndex,↓reduceIte] using headPc.1)
+          headPc.2.1
+          ((headRegs .x19 (by simp [MainRegister]) (by decide)).trans rk)
+          ((headRegs .x20 (by simp [MainRegister]) (by decide)).trans rj)
+          coeffQ coeffSource coeffTarget qBound
+          (by simpa [coordinateSourceBits] using csBound)
+          (by simpa [coordinateUpdateBits] using ctBound)
+      have memEnd : ∀ index, index < 288 → index ≠ 259 → index ≠ 260 →
+          (∀ col, col < j → index ≠ 64 + 8 * k + col) → SlotMemoryEq coeffStart coeffEnd (workSlot index) := by
+        intro index hi n9 n0 outside
+        exact inv.memory index hi n9 n0 (fun col hc => by simp [reduceRowWork]; exact outside col hc)
+      obtain ⟨finish,pivotSteps,pivotCycles,pivotRun,pivotCost,stored,fpc,main,frame⟩ :=
+        run_coefPivot coeffEnd k j (j+1) q d pivot (max (35*(j+1)) (35*(j+1)+27)) (by omega) (by omega)
+          (by omega) (by omega)
+          (by simpa only [lt_self_iff_false,ite_false] using inv.pc) inv.base
+          ((inv.registers .x24 (by simp [MainRegister]) (by decide)).trans
+            ((headRegs .x24 (by simp [MainRegister]) (by decide)).trans rnext))
+          inv.qWord
+          (dStart.frame (memEnd _ (by omega) (by omega) (by omega) (fun col hc => by omega)))
+          (pivotStart.frame (memEnd _ (by omega) (by omega) (by omega) (fun col hc => by omega)))
+          qBound (dBound.trans (Nat.pow_le_pow_right (by norm_num) (le_max_left _ _)))
+          (pivotBound.trans (Nat.pow_le_pow_right (by norm_num) (le_max_right _ _)))
+      refine ⟨coeffEnd,finish,coeffSteps,coeffCycles,pivotSteps,pivotCycles,coeffRun,pivotRun,?_,
+        inv.registers,inv.memory,?_,?_⟩
+      · unfold coefRowCost pivotCycleBudget; rw [if_neg empty]; omega
+      · intro col hc
+        simpa only [hc,ite_true] using inv.targetStored col hc
+      · refine ⟨by simpa only [coefficientSlot_work] using stored,fpc,main,?_⟩
+        intro index hi outside offset ho
+        apply frame
+        intro w hw o oo
+        simp only [List.mem_singleton] at hw
+        subst hw
+        simp only [List.mem_cons,List.not_mem_nil,or_false,not_or,reduceRowWork,ite_true] at outside
+        exact (ws_ne index _ offset o hi (by omega) ho oo (by omega))
+  obtain ⟨coeffEnd,finish,coeffSteps,coeffCycles,pivotSteps,pivotCycles,coeffRun,pivotRun,rowCost,
+    coeffRegsH,coeffMemH,coeffTargets,pivotResult⟩ := rowPivot
   have coeffRegs : RowRegisters state coeffEnd := fun reg h ne =>
-    (coeffResult.registers reg h ne).trans (headRegs reg h ne)
+    (coeffRegsH reg h ne).trans (headRegs reg h ne)
   have coeffMemory : ColumnMemory state coeffEnd k j :=
-    headMemory.trans (coeffResult.memory.columnMemory (by omega) (by omega))
-  have pivotFrame : SlotMemoryEq state coeffEnd (coefficientSlot k j) := by
-    rw [coefficientSlot_work]
-    apply (coeffOther _ (by omega) (by omega) (by omega) (by omega)).trans
-    apply coeffResult.memory _ (by omega) (by omega) (by omega)
-    intro col hc
-    simpa only [reduceRowWork,ite_true] using
-      reduceRowWork_ne true k j k col (by omega) (by omega) (Or.inr (by omega))
-  have dFrame : SlotMemoryEq state coeffEnd (determinantSlot (j+1)) := by
-    rw [determinantSlot_work]
-    apply (coeffOther _ (by omega) (by omega) (by omega) (by omega)).trans
-    apply coeffResult.memory _ (by omega) (by omega) (by omega)
-    intro col hc; simp only [reduceRowWork,ite_true]; omega
-  obtain ⟨finish,pivotSteps,pivotCycles,pivotRun,pivotCost,pivotResult⟩ :=
-    run_pivot coeffEnd k j (j+1) q d pivot (35*(j+1)) (35*(j+1)+27) (by omega) (by omega) coeffPc
-      ((coeffRegs .x19 (by simp [MainRegister]) (by decide)).trans rk)
-      ((coeffRegs .x20 (by simp [MainRegister]) (by decide)).trans rj)
-      ((coeffRegs .x24 (by simp [MainRegister]) (by decide)).trans rnext)
-      (by omega) (by omega) (by omega)
-      (by simpa only [temporarySlot_work] using coeffResult.quotientStored)
-      (by simpa only [determinantSlot_work] using dStored.frame dFrame)
-      (pivotStored.frame pivotFrame) qBound dBound pivotBound qdBound
-      ((coeffRegs .x2 (by simp [MainRegister]) (by decide)).trans sp)
+    headMemory.trans (coeffMemH.columnMemory (by omega) (by omega))
   refine ⟨finish,1+basisSteps+2+coeffSteps+pivotSteps,
     1+basisCycles+2+coeffCycles+pivotCycles,
     ((((run_reductionReset state pc).thenDo basisRun).thenDo
@@ -173,7 +190,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     have third : coeffEnd.getMem (workSlot (8*k+col)) = BitVec.ofInt 64 (bt col-q*bs col) := by
       rw [basisSlot_work] at second
       refine (shadow_of_frame ?_).trans second
-      apply coeffResult.memory _ (by omega) (by omega) (by omega)
+      apply coeffMemH _ (by omega) (by omega) (by omega)
       intro c h; simp only [reduceRowWork,ite_true]; omega
     rw [basisSlot_work]
     refine (shadow_of_frame ?_).trans third
@@ -182,7 +199,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     omega
   · intro col hc
     have first : StoresInt coeffEnd (workSlot (64+8*k+col)) (ct col-q*cs col) := by
-      simpa only [hc,ite_true,reduceRowSlot_work,reduceRowWork] using coeffResult.targetStored col hc
+      simpa only [reduceRowSlot_work,reduceRowWork,ite_true] using coeffTargets col hc
     rw [coefficientSlot_work]
     apply pivotResult.effect.frame _ (by omega) _ first
     simp only [List.mem_cons,List.not_mem_nil,or_false,not_or,reduceRowWork,ite_true]

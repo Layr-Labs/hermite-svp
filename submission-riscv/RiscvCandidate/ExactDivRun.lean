@@ -13,7 +13,7 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 4000000
 
 /-- Cycle bound of one exact division with divisor length `D` and quotient window `Q`. -/
-def exactDivCycles (D Q : Nat) : Nat := 170 + 14 * D + 12 * ((D + 1) / 2) + 14 * Q + hCycles D Q
+def exactDivCycles (D Q : Nat) : Nat := 174 + 14 * D + 12 * ((D + 1) / 2) + 10 * Q + hCycles D Q
 
 /-- Registers kept by every segment of the routine. -/
 def Keep (a b : State) : Prop :=
@@ -128,6 +128,17 @@ theorem shift_quotient (V Dv s : ℕ) (dvd : Dv ∣ V) (sdvd : 2 ^ s ∣ Dv) (po
   have hs : 0 < 2 ^ s := by positivity
   rw [Nat.mul_div_cancel_left _ pos, Nat.mul_div_cancel_left _ hs, mul_assoc,
     Nat.mul_div_cancel_left _ hs, mul_comm]
+
+/-- An exact quotient of an `N`-limb numerator by a `D`-limb divisor has at least `N - D` limbs,
+so the trim loop removes at most one zero digit of the `N - D + 1`-digit window. -/
+theorem quot_len_low (V Dv N D len : ℕ) (hVge : B ^ (N - 1) ≤ V) (hDlt : Dv < B ^ D) (hD0 : 0 < Dv)
+    (hDN : D ≤ N) (qlt : V / Dv < B ^ len) : N - D ≤ len := by
+  by_contra h
+  have h1 := (Nat.div_lt_iff_lt_mul hD0).mp qlt
+  have h2 : B ^ len * Dv ≤ B ^ len * B ^ D := Nat.mul_le_mul_left _ hDlt.le
+  have h3 : B ^ len * B ^ D ≤ B ^ (N - 1) := by
+    rw [← pow_add]; exact Nat.pow_le_pow_right B_pos (by omega)
+  omega
 
 /-- The nonzero-numerator path. -/
 theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool) (nd dd : List Nat)
@@ -620,7 +631,9 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
     runJ3.thenDo <| run10c.thenDo <| run11.thenDo <| run12.thenDo <|
     run13.thenDo run14
   refine ⟨s14, _, _, run, ?_, digitList out1 0 len, stored, value, ?_, keep, memFrame, ?_⟩
-  · unfold exactDivCycles
+  · have lenLow : N - D ≤ len := quot_len_low V Dv N D len hVge (limbValue_lt_pow dd dvalid)
+      (lt_of_lt_of_le (pow_pos B_pos _) hDge) hDN qlt
+    unfold exactDivCycles
     have : a < D := haD
     have := hCycles_monoE (show E ≤ D by omega) Q
     omega

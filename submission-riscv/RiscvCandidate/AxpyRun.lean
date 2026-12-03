@@ -77,23 +77,25 @@ theorem keepOf {a b : State} {regs : List Reg} (h : ∀ reg, reg ∉ regs → b.
   keep_scratch (fun reg hs => h reg (fun m => hs (scratch reg m)))
 
 theorem jal1556_fields (state : State) :
-    (execInstrBr state (.JAL .x0 1956)).pc = state.pc + signExtend21 1956 ∧
-    (∀ address, (execInstrBr state (.JAL .x0 1956)).getMem address = state.getMem address) ∧
-    (∀ reg, (execInstrBr state (.JAL .x0 1956)).getReg reg = state.getReg reg) := by
+    (execInstrBr state (.JAL .x0 1984)).pc = state.pc + signExtend21 1984 ∧
+    (∀ address, (execInstrBr state (.JAL .x0 1984)).getMem address = state.getMem address) ∧
+    (∀ reg, (execInstrBr state (.JAL .x0 1984)).getReg reg = state.getReg reg) := by
   simp only [execInstrBr, pc_set, reg_pc, reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq,
     ↓reduceIte]
   refine ⟨?_, fun _ => ?_, fun reg => ?_⟩
   all_goals try (first | rfl | trivial)
   cases reg <;> simp_all [reg_zero]
 
-theorem run_axpyCore (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : List Nat) (q : ℤ) (N : Nat)
+theorem run_axpyFrom (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : List Nat) (q : ℤ) (N : Nat)
     (hT : T < 288) (hS : S < 288) (TS : T ≠ S)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1548))
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2052))
     (r10 : state.getReg .x10 = workSlot T) (r11 : state.getReg .x11 = workSlot S)
-    (r9 : state.getReg .x9 = BitVec.ofInt 64 q)
+    (r9 : state.getReg .x9 = BitVec.ofInt 64 (effective q sigma rho))
+    (r5 : state.getReg .x5 = bitWord sigma)
+    (r12 : state.getReg .x12 = BitVec.ofNat 64 dT.length) (r13 : state.getReg .x13 = BitVec.ofNat 64 dS.length)
     (tStored : Stores state (workSlot T) sigma dT) (sStored : Stores state (workSlot S) rho dS)
     (hq : q.natAbs ≤ 2 ^ 30) (hN1 : 1 ≤ N) (hN : N ≤ 255) (hLT : dT.length ≤ N) (hLS : dS.length ≤ N) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 58 + 25 * N ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 42 + 25 * N ∧
       StoresInt finish (workSlot T) (signedLimbValue sigma dT - q * signedLimbValue rho dS) ∧
       finish.pc = state.getReg .x1 &&& ~~~(1#64) ∧ Keep state finish ∧ MemFrame state finish [T] := by
   set LT := dT.length with hLTdef
@@ -111,40 +113,18 @@ theorem run_axpyCore (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : Lis
   set G := fz sf LS with hG
   have hFl : ∀ x, F x < B := fz_lt tf LT ht
   have hGl : ∀ x, G x < B := fz_lt sf LS hs
-  -- setup
-  have mT : state.getMem (workSlot T) = bitWord sigma := by rw [tStored.1, bitWord_eq]
-  have mS : state.getMem (workSlot S) = bitWord rho := by rw [sStored.1, bitWord_eq]
-  have fA := setupA_fields state T S sigma rho LT LS q pc r10 r11 r9 mT mS tStored.2.1 sStored.2.1
-  have runA := run_setupA state T S hT hS pc r10 r11
-  set sA := setupA state with hsA
-  have kA : Keep state sA := keepOf (regs := [.x5, .x6, .x7, .x9, .x12, .x13])
-    (fun reg h => fA.2.2.2.2.2.2 reg (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide))
-      (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide))) (by simp [Scratch])
-  -- jump to the new core
-  set sJ := execInstrBr sA (.JAL .x0 1956) with hsJ
-  have runJ : Runs Program.image sA sJ 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image sA 1556 _ (by decide) fA.1 rfl) (by rfl)
-  obtain ⟨pJ, mJ, gJ⟩ := jal1556_fields sA
-  have pcJ : sJ.pc = BitVec.ofNat 64 (4096 + 4 * 2045) := by rw [pJ, fA.1]; decide
-  have kJ : Keep sA sJ := fun reg _ => gJ reg
-  have aReg : ∀ reg, reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x7 → reg ≠ .x9 → reg ≠ .x12 → reg ≠ .x13 →
-      sJ.getReg reg = state.getReg reg := by
-    intro reg a b c d f g; rw [gJ, fA.2.2.2.2.2.2 reg a b c d f g]
-  have f2 := setup2_fields sJ T S LT LS (by omega) (by omega) pcJ
-    (by rw [aReg .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r10])
-    (by rw [aReg .x11 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r11])
-    (by rw [gJ, fA.2.2.2.1]) (by rw [gJ, fA.2.2.2.2.1])
-  have run2 := run_setup2 sJ pcJ
-  set s2 := setup2 sJ with hs2
+  have f2 := setup2_fields state T S LT LS (by omega) (by omega) pc r10 r11 r12 r13
+  have run2 := run_setup2 state pc
+  set s2 := setup2 state with hs2
   obtain ⟨p2s, x12s, x13s, x14s, x15s, x6s, x7s, x4s, x3s, mem2s, regs2s⟩ := f2
-  have k2 : Keep sJ s2 := keepOf (regs := [.x3, .x4, .x6, .x7, .x12, .x13, .x14, .x15])
+  have k2 : Keep state s2 := keepOf (regs := [.x3, .x4, .x6, .x7, .x12, .x13, .x14, .x15])
     (fun reg h => regs2s reg (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide))
       (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide))) (by simp [Scratch])
   have memC : ∀ address, s2.getMem address = state.getMem address := by
-    intro address; rw [mem2s, mJ, fA.2.2.2.2.2.1]
+    intro address; rw [mem2s]
   have x9C : s2.getReg .x9 = BitVec.ofInt 64 e := by
     rw [regs2s .x9 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide), gJ, fA.2.2.1]
+      (by decide), r9]
   -- first pass
   obtain ⟨s1, st1, cy1, run1, cost1, pc1, x4_1, mem1, frame1, regs1⟩ :=
     pass1_all T S LT LS hT hS TS (by omega) (by omega) tf sf ht hs e (2 ^ 30) he1 he2 (by norm_num) s2
@@ -160,7 +140,7 @@ theorem run_axpyCore (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : Lis
   set W := (p1 F G e n).1 with hW
   obtain ⟨_, hWl, _, _⟩ := p1_spec F G e (2 ^ 30) hFl hGl he1 he2 n
   -- between the passes
-  have k01 : Keep state s1 := kA.trans (kJ.trans (k2.trans k1))
+  have k01 : Keep state s1 := k2.trans k1
   have x10_1 : s1.getReg .x10 = workSlot T := by rw [k01 .x10 (by simp), r10]
   have fM := mid2End_fields s1 T c (by omega) (by omega) pc1 x4_1 x10_1
   have runM := run_mid2 s1 pc1
@@ -274,7 +254,7 @@ theorem run_axpyCore (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : Lis
       regsM .x5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
       regs1 .x5 (by decide) (by decide) (by decide) (by decide) (by decide),
       regs2s .x5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide), gJ, fA.2.1]
+        (by decide), r5]
   have x15_3 : s3.getReg .x15 = BitVec.ofInt 64 (signMask c) := by
     rw [regs3 .x15 (by decide), regsP .x15 (by decide),
       regs2 .x15 (by decide) (by decide) (by decide) (by decide) (by decide), x15M0]
@@ -360,8 +340,8 @@ theorem run_axpyCore (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : Lis
         wordAddress_ne T (16 + 8 * i.val) 8 hT (by omega) (by decide) (by omega)
       rw [fL.2.1, if_neg n0, if_neg n8]
       exact memD i.val (by omega)
-  refine ⟨finish, _, _, runA.thenDo (runJ.thenDo (run2.thenDo (run1.thenDo (runM.thenDo
-    (run2'.thenDo (runP.thenDo (run3.thenDo runL))))))), by nlinarith, ?_, ?_, keep, memFrame⟩
+  refine ⟨finish, _, _, run2.thenDo (run1.thenDo (runM.thenDo
+    (run2'.thenDo (runP.thenDo (run3.thenDo runL))))), by nlinarith, ?_, ?_, keep, memFrame⟩
   · refine ⟨_, Dg, stored, ?_⟩
     have R := vfin
     rw [arrVal_stored dT tStored.2.2.2.1 n (by omega), arrVal_stored dS sStored.2.2.2.1 n (by omega)] at R
@@ -385,6 +365,45 @@ theorem stores_length {state : State} {address : BitVec 64} {negative : Bool} {d
   · subst h; simp
   · exact length_le_bits digits bits h (stored.2.2.2.2.2.1 h) (by rwa [signedLimbValue_natAbs] at bound)
 
+theorem run_axpyCore (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : List Nat) (q : ℤ) (N : Nat)
+    (hT : T < 288) (hS : S < 288) (TS : T ≠ S)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1548))
+    (r10 : state.getReg .x10 = workSlot T) (r11 : state.getReg .x11 = workSlot S)
+    (r9 : state.getReg .x9 = BitVec.ofInt 64 q)
+    (tStored : Stores state (workSlot T) sigma dT) (sStored : Stores state (workSlot S) rho dS)
+    (hq : q.natAbs ≤ 2 ^ 30) (hN1 : 1 ≤ N) (hN : N ≤ 255) (hLT : dT.length ≤ N) (hLS : dS.length ≤ N) :
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 51 + 25 * N ∧
+      StoresInt finish (workSlot T) (signedLimbValue sigma dT - q * signedLimbValue rho dS) ∧
+      finish.pc = state.getReg .x1 &&& ~~~(1#64) ∧ Keep state finish ∧ MemFrame state finish [T] := by
+  have mT : state.getMem (workSlot T) = bitWord sigma := by rw [tStored.1, bitWord_eq]
+  have mS : state.getMem (workSlot S) = bitWord rho := by rw [sStored.1, bitWord_eq]
+  have fA := setupA_fields state T S sigma rho dT.length dS.length q pc r10 r11 r9 mT mS tStored.2.1 sStored.2.1
+  have runA := run_setupA state T S hT hS pc r10 r11
+  set sA := setupA state with hsA
+  have kA : Keep state sA := keepOf (regs := [.x5, .x6, .x7, .x9, .x12, .x13])
+    (fun reg h => fA.2.2.2.2.2.2 reg (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide))
+      (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide))) (by simp [Scratch])
+  set sJ := execInstrBr sA (.JAL .x0 1984) with hsJ
+  have runJ : Runs Program.image sA sJ 1 1 :=
+    Runs.ordinary (fetch_of_code Program.image sA 1556 _ (by decide) fA.1 rfl) (by rfl)
+  obtain ⟨pJ, mJ, gJ⟩ := jal1556_fields sA
+  have pcJ : sJ.pc = BitVec.ofNat 64 (4096 + 4 * 2052) := by rw [pJ, fA.1]; decide
+  have kJ : Keep sA sJ := fun reg _ => gJ reg
+  have aReg : ∀ reg, reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x7 → reg ≠ .x9 → reg ≠ .x12 → reg ≠ .x13 →
+      sJ.getReg reg = state.getReg reg := by
+    intro reg a b c d f g; rw [gJ, fA.2.2.2.2.2.2 reg a b c d f g]
+  have memJ : ∀ address, sJ.getMem address = state.getMem address := by
+    intro address; rw [mJ, fA.2.2.2.2.2.1]
+  obtain ⟨finish, steps, cycles, run, cost, stored, fpc, keep, frame⟩ :=
+    run_axpyFrom sJ T S sigma rho dT dS q N hT hS TS pcJ
+      (by rw [aReg .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r10])
+      (by rw [aReg .x11 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r11])
+      (by rw [gJ, fA.2.2.1]) (by rw [gJ, fA.2.1]) (by rw [gJ, fA.2.2.2.1]) (by rw [gJ, fA.2.2.2.2.1])
+      (stores_of_mem memJ tStored) (stores_of_mem memJ sStored) hq hN1 hN hLT hLS
+  refine ⟨finish, _, _, runA.thenDo (runJ.thenDo run), by omega, stored, ?_, kA.trans (kJ.trans keep),
+    (MemFrame.of_eq memJ).trans frame⟩
+  rw [fpc, aReg .x1 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)]
+
 /-- The shared part from the quotient decode at index 1539. -/
 theorem run_axpyQ (state : State) (T S : Nat) (quotient source target : ℤ) (bits : Nat)
     (hT : T < 288) (hS : S < 288) (TS : T ≠ S)
@@ -396,7 +415,7 @@ theorem run_axpyQ (state : State) (T S : Nat) (quotient source target : ℤ) (bi
     (qBound : quotient.natAbs ≤ 2 ^ 29) (sourceBound : source.natAbs ≤ 2 ^ bits)
     (targetBound : target.natAbs ≤ 2 ^ bits) (bitsCap : bits ≤ 8000) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 67 + 25 * (bits / 32 + 1) ∧
+      cycles ≤ 60 + 25 * (bits / 32 + 1) ∧
       StoresInt finish (workSlot T) (target - quotient * source) ∧
       finish.pc = state.getReg .x1 &&& ~~~(1#64) ∧ MainPreserved state finish ∧
       MemFrame state finish [T] := by
@@ -435,51 +454,6 @@ theorem jal_fields (state : State) (off : BitVec 21) :
   all_goals try (first | rfl | trivial)
   cases reg <;> simp_all [reg_zero]
 
-/-- Coefficient coordinate update `ν[k][i] -= q·ν[j][i]`, entered at index 242. -/
-theorem run_axpyNu (state : State) (k j i : Nat) (quotient source target : ℤ) (bits : Nat)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 242))
-    (rk : state.getReg .x19 = BitVec.ofNat 64 k)
-    (rj : state.getReg .x20 = BitVec.ofNat 64 j)
-    (ri : state.getReg .x21 = BitVec.ofNat 64 i)
-    (hk : k < 8) (hj : j < 8) (hi : i < 8) (hjk : j ≠ k)
-    (qStored : StoresInt state (workSlot 272) quotient)
-    (sourceStored : StoresInt state (reduceRowSlot true j i) source)
-    (targetStored : StoresInt state (reduceRowSlot true k i) target)
-    (qBound : quotient.natAbs ≤ 2 ^ 29) (sourceBound : source.natAbs ≤ 2 ^ bits)
-    (targetBound : target.natAbs ≤ 2 ^ bits) (bitsCap : bits ≤ 8000) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 80 + 25 * (bits / 32 + 1) ∧
-      StoresInt finish (reduceRowSlot true k i) (target - quotient * source) ∧
-      finish.pc = BitVec.ofNat 64 (4096 + 4 * 265) ∧
-      WorkEffect state finish [reduceRowWork true k i] := by
-  set s0 := execInstrBr state (.JAL .x0 5100) with hs0
-  have run0 : Runs Program.image state s0 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image state 242 _ (by decide) pc (by rfl)) (by rfl)
-  have f0 := jal_fields state 5100
-  have pc0 : s0.pc = BitVec.ofNat 64 (4096 + 4 * 1517) := by rw [f0.1, pc]; decide
-  have fN := nuEnd_fields s0 k j i pc0 (by rw [f0.2.2, rk]) (by rw [f0.2.2, rj]) (by rw [f0.2.2, ri])
-  have runN := run_nu s0 pc0
-  have memN : ∀ x, (nuEnd s0).getMem x = state.getMem x := fun x => by rw [fN.2.2.2.2.1, f0.2.1]
-  have T8 := reduceRowWork_lt true k i hk hi
-  have S8 := reduceRowWork_lt true j i hj hi
-  obtain ⟨finish, steps, cycles, run, cost, stored, fpc, main, frame⟩ :=
-    run_axpyQ (nuEnd s0) (reduceRowWork true k i) (reduceRowWork true j i) quotient source target bits
-      (by omega) (by omega) (by simp [reduceRowWork]; omega) fN.1
-      (by rw [fN.2.1, reduceRowSlot_work]) (by rw [fN.2.2.1, reduceRowSlot_work])
-      (qStored.frame (fun _ _ => memN _))
-      ((by rw [← reduceRowSlot_work]; exact sourceStored.frame (fun _ _ => memN _)))
-      ((by rw [← reduceRowSlot_work]; exact targetStored.frame (fun _ _ => memN _)))
-      qBound sourceBound targetBound bitsCap
-  have main0 : MainPreserved state (nuEnd s0) := by
-    intro reg h
-    rw [fN.2.2.2.2.2 reg ?_ ?_ ?_ ?_, f0.2.2]
-    all_goals (rintro rfl; simp [MainRegister] at h)
-  refine ⟨finish, _, _, (run0.thenDo runN).thenDo run, by omega, ?_, ?_, ?_⟩
-  · rw [reduceRowSlot_work]; exact stored
-  · rw [fpc, fN.2.2.2.1]; decide
-  · exact ((MemFrame.of_eq memN).trans frame).workEffect (main0.trans main)
-      (by intro w hw; simp at hw; omega)
-
 /-- Final column update `ν[k][j] -= q·d_(index)`, entered at index 267. -/
 theorem run_axpyPivot (state : State) (k j index : Nat) (quotient divisor target : ℤ) (bits : Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 267))
@@ -493,7 +467,7 @@ theorem run_axpyPivot (state : State) (k j index : Nat) (quotient divisor target
     (qBound : quotient.natAbs ≤ 2 ^ 29) (dBound : divisor.natAbs ≤ 2 ^ bits)
     (targetBound : target.natAbs ≤ 2 ^ bits) (bitsCap : bits ≤ 8000) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 78 + 25 * (bits / 32 + 1) ∧
+      cycles ≤ 71 + 25 * (bits / 32 + 1) ∧
       StoresInt finish (coefficientSlot k j) (target - quotient * divisor) ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 288) ∧
       WorkEffect state finish [reduceRowWork true k j] := by

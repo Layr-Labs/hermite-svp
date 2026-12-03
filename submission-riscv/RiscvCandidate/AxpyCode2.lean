@@ -1,7 +1,7 @@
 import RiscvCandidate.AxpyCode
 
 /-!
-Machine segments of the second fused-update core at image indices 2045..2131 (entered by the
+Machine segments of the second fused-update core at image indices 2052..2131 (entered by the
 jump at 1556): unmasked first-pass loops over the common prefix and over the longer operand's
 tail, and a second pass that also tracks the end of the last nonzero digit.
 -/
@@ -21,19 +21,45 @@ theorem min_word (a b m : Nat) (ha : a < 2 ^ 20) (hb : b < 2 ^ 20) (hm : m = max
   · rw [max_eq_left (by omega), min_eq_right (by omega)]; bv_omega
 
 def setup2Instructions : List Instr :=
-  [.SUB .x14 .x12 .x13, .SLTU .x15 .x13 .x12, .SUB .x15 .x0 .x15, .AND .x14 .x14 .x15,
-   .ADD .x14 .x14 .x13, .SUB .x15 .x12 .x14, .ADD .x15 .x15 .x13,
-   .SLLI .x12 .x12 3, .ADD .x12 .x12 .x10, .ADDI .x12 .x12 16,
-   .SLLI .x13 .x13 3, .ADD .x13 .x13 .x11, .ADDI .x13 .x13 16,
-   .SLLI .x14 .x14 3, .ADD .x14 .x14 .x10, .ADDI .x14 .x14 16,
-   .SLLI .x15 .x15 3, .ADD .x15 .x15 .x10, .ADDI .x15 .x15 16,
-   .ADDI .x6 .x10 16, .ADDI .x7 .x11 16, .ADDI .x4 .x0 0, .ADDI .x3 .x0 (BitVec.ofInt 12 (-1)),
+  [.SLLI .x12 .x12 3, .SLLI .x13 .x13 3, .SUB .x14 .x12 .x13, .SLTU .x15 .x13 .x12, .SUB .x15 .x0 .x15,
+   .AND .x14 .x14 .x15, .SUB .x15 .x12 .x14, .ADD .x14 .x14 .x13,
+   .ADDI .x6 .x10 16, .ADDI .x7 .x11 16, .ADD .x12 .x12 .x6, .ADD .x13 .x13 .x7,
+   .ADD .x14 .x14 .x6, .ADD .x15 .x15 .x6, .ADDI .x4 .x0 0, .ADDI .x3 .x0 (BitVec.ofInt 12 (-1)),
    .SRLI .x3 .x3 32]
 def setup2 (state : State) : State := setup2Instructions.foldl execInstrBr state
 
+/-- The shifted-length difference mask: `d = 8·(LT - LS)` when `LS < LT`, else `0`. -/
+theorem setup_dmax (a b : Nat) (ha : a ≤ 256) (hb : b ≤ 256) (base : BitVec 64) :
+    ((BitVec.ofNat 64 a * 8#64 - BitVec.ofNat 64 b * 8#64) &&&
+        (0#64 - if BitVec.ult (BitVec.ofNat 64 b * 8#64) (BitVec.ofNat 64 a * 8#64) then (1 : BitVec 64) else 0)) +
+      BitVec.ofNat 64 b * 8#64 + base = BitVec.ofNat 64 (8 * max a b) + base := by
+  have e1 : BitVec.ofNat 64 a * 8#64 = BitVec.ofNat 64 (8 * a) := by bv_omega
+  have e2 : BitVec.ofNat 64 b * 8#64 = BitVec.ofNat 64 (8 * b) := by bv_omega
+  rw [e1, e2, max_word (8 * a) (8 * b) (by omega) (by omega)]
+  congr 2; omega
+
+theorem setup_dmin (a b : Nat) (ha : a ≤ 256) (hb : b ≤ 256) (base : BitVec 64) :
+    BitVec.ofNat 64 a * 8#64 - ((BitVec.ofNat 64 a * 8#64 - BitVec.ofNat 64 b * 8#64) &&&
+        (0#64 - if BitVec.ult (BitVec.ofNat 64 b * 8#64) (BitVec.ofNat 64 a * 8#64) then (1 : BitVec 64) else 0)) +
+      base = BitVec.ofNat 64 (8 * min a b) + base := by
+  have e1 : BitVec.ofNat 64 a * 8#64 = BitVec.ofNat 64 (8 * a) := by bv_omega
+  have e2 : BitVec.ofNat 64 b * 8#64 = BitVec.ofNat 64 (8 * b) := by bv_omega
+  have m := max_word (8 * a) (8 * b) (by omega) (by omega)
+  rw [e1, e2]
+  generalize hd : ((BitVec.ofNat 64 (8 * a) - BitVec.ofNat 64 (8 * b)) &&&
+    (0#64 - if BitVec.ult (BitVec.ofNat 64 (8 * b)) (BitVec.ofNat 64 (8 * a)) then (1 : BitVec 64) else 0)) = d at m
+  have hmx : d = BitVec.ofNat 64 (max (8 * a) (8 * b)) - BitVec.ofNat 64 (8 * b) := by rw [← m]; bv_omega
+  rw [hmx]
+  by_cases h : a ≤ b
+  · rw [max_eq_right (by omega), min_eq_left h]; bv_omega
+  · rw [max_eq_left (by omega), min_eq_right (by omega)]; bv_omega
+
+theorem setup_addr (T L : Nat) : BitVec.ofNat 64 (8 * L) + (workSlot T + 16#64) = tAddr T L := by
+  unfold tAddr wordAddress; bv_omega
+
 set_option maxRecDepth 100000 in
 theorem setup2_fields (state : State) (T S LT LS : Nat) (hT : LT ≤ 256) (hS : LS ≤ 256)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2045))
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2052))
     (r10 : state.getReg .x10 = workSlot T) (r11 : state.getReg .x11 = workSlot S)
     (r12 : state.getReg .x12 = BitVec.ofNat 64 LT) (r13 : state.getReg .x13 = BitVec.ofNat 64 LS) :
     (setup2 state).pc = BitVec.ofNat 64 (4096 + 4 * 2069) ∧
@@ -50,18 +76,20 @@ theorem setup2_fields (state : State) (T S LT LS : Nat) (hT : LT ≤ 256) (hS : 
       reg ≠ .x15 → (setup2 state).getReg reg = state.getReg reg) := by
   simp only [setup2, setup2Instructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
     reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, r10, r11, r12, r13,
-    ext16, reg_zero, max_word LT LS (by omega) (by omega)]
-  rw [min_word LT LS _ (by omega) (by omega) rfl]
-  refine ⟨by bv_omega, addr_word T LT, addr_word S LS, addr_word T _, addr_word T _, ?_, ?_, rfl,
-    by decide, fun _ => trivial, ?_⟩
+    ext16, reg_zero, shl3]
+  refine ⟨by bv_omega, ?_, ?_, ?_, ?_, ?_, ?_, rfl, by decide, fun _ => trivial, ?_⟩
+  · rw [← setup_addr T LT]; bv_omega
+  · rw [← setup_addr S LS]; bv_omega
+  · rw [← setup_addr T (max LT LS), ← setup_dmax LT LS hT hS]
+  · rw [← setup_addr T (min LT LS), ← setup_dmin LT LS hT hS]
   · unfold tAddr wordAddress; rfl
   · unfold tAddr wordAddress; rfl
   · intro reg h3 h4 h6 h7 h12 h13 h14 h15; cases reg <;> simp_all [reg_zero]
 
-theorem run_setup2 (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2045)) :
-    Runs Program.image state (setup2 state) 24 24 := by
-  apply run_path setup2Instructions [2045,2046,2047,2048,2049,2050,2051,2052,2053,2054,2055,2056,
-    2057,2058,2059,2060,2061,2062,2063,2064,2065,2066,2067,2068] state rfl
+theorem run_setup2 (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2052)) :
+    Runs Program.image state (setup2 state) 17 17 := by
+  apply run_path setup2Instructions [2052,2053,2054,2055,2056,2057,2058,2059,2060,2061,2062,2063,
+    2064,2065,2066,2067,2068] state rfl
   · intro i; fin_cases i <;> rfl
   · intro i; fin_cases i <;>
       simp [setup2Instructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega

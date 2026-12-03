@@ -12,7 +12,7 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 4000000
 
 /-- Cycle bound of one prepared exact division with divisor length `D` and quotient window `Q`. -/
-def exactDivPreCycles (D Q : Nat) : Nat := 59 + 14 * Q + hCycles D Q
+def exactDivPreCycles (D Q : Nat) : Nat := 63 + 10 * Q + hCycles D Q
 
 theorem run_exactDivPre_main (state : State) (dest num den : Nat) (negative : Bool) (nd dd : List Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2363))
@@ -334,7 +334,9 @@ theorem run_exactDivPre_main (state : State) (dest num den : Nat) (negative : Bo
   have run := run1.thenDo <| run2.thenDo <| run3.thenDo <| run7.thenDo <| run10.thenDo <| run11.thenDo <|
     run12.thenDo <| run13.thenDo run14
   refine ⟨s14, _, _, run, ?_, digitList out1 0 len, stored, value, ?_, keep, memFrame⟩
-  · unfold exactDivPreCycles
+  · have lenLow : N - D ≤ len := quot_len_low V Dv N D len hVge (limbValue_lt_pow dd dvalid)
+      (lt_of_lt_of_le (pow_pos B_pos _) hDge) hDN qlt
+    unfold exactDivPreCycles
     have : a < D := haD
     have := hCycles_monoE (show E ≤ D by omega) Q
     omega

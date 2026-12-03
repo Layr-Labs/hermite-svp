@@ -243,21 +243,21 @@ def code : List (BitVec 32) := [
   0x00100293, -- addi x5,x0,1
   0x16551a63, -- bne x10,x5,reduce_next
   0x26d0106f, -- jal x0,nq_1887
-  0x002005b7, -- lui x11,512
-  0x00cc1613, -- slli x12,x24,12
-  0x001c07b7, -- lui x15,448
-  0x00f60633, -- add x12,x12,x15
-  0x604000ef, -- jal x1,add
-  0x00202537, -- lui x10,514
-  0x00cc1593, -- slli x11,x24,12
-  0x001c07b7, -- lui x15,448
-  0x00f585b3, -- add x11,x11,x15
-  0x00cc1613, -- slli x12,x24,12
-  0x001c07b7, -- lui x15,448
-  0x00f60633, -- add x12,x12,x15
-  0x5e4000ef, -- jal x1,add
-  0x00210537, -- lui x10,528
-  0x002015b7, -- lui x11,513
+  0x00cc1593, -- slli 11 24 12
+  0x001c07b7, -- lui 15 448
+  0x00f585b3, -- add 11 11 15
+  0x00053283, -- ld 5 10 0
+  0x0005b303, -- ld 6 11 0
+  0x0062c3b3, -- xor 7 5 6
+  0xfff38393, -- addi 7 7 -1
+  0x002034b7, -- lui 9 515
+  0x0004b483, -- ld 9 9 0
+  0x0074c4b3, -- xor 9 9 7
+  0x407484b3, -- sub 9 9 7
+  0x00853603, -- ld 12 10 8
+  0x0085b683, -- ld 13 11 8
+  0x4c9010ef, -- jal 1 2052
+  0x1340006f, -- jal 0 288
   0x00202637, -- lui x12,514
   0x1bd000ef, -- jal x1,div
   0x00000a93, -- addi x21,x0,0
@@ -290,53 +290,53 @@ def code : List (BitVec 32) := [
   0x00000a93, -- addi x21,x0,0
   0x060a0463, -- beq x20,x0,reduce_pivot
   -- reduce_nu:
-  0x3ec0106f, -- jal x0,axpy_nu
-  0x002105b7, -- lui x11,528
-  0x003a1613, -- slli x12,x20,3
-  0x01560633, -- add x12,x12,x21
-  0x00c61613, -- slli x12,x12,12
-  0x001407b7, -- lui x15,320
-  0x00f60633, -- add x12,x12,x15
-  0x728000ef, -- jal x1,mul
-  0x00204537, -- lui x10,516
-  0x00399593, -- slli x11,x19,3
-  0x015585b3, -- add x11,x11,x21
-  0x00c59593, -- slli x11,x11,12
-  0x001407b7, -- lui x15,320
-  0x00f585b3, -- add x11,x11,x15
-  0x00203637, -- lui x12,515
-  0x52c000ef, -- jal x1,sub
-  0x00399513, -- slli x10,x19,3
-  0x01550533, -- add x10,x10,x21
-  0x00c51513, -- slli x10,x10,12
-  0x001407b7, -- lui x15,320
-  0x00f50533, -- add x10,x10,x15
-  0x002045b7, -- lui x11,516
-  0x400000ef, -- jal x1,copy
+  0x002102b7, -- lui 5 528
+  0x0002b303, -- ld 6 5 0
+  0x0082b383, -- ld 7 5 8
+  0x0102b483, -- ld 9 5 16
+  0x407003b3, -- sub 7 0 7
+  0x0074f4b3, -- and 9 9 7
+  0x40600333, -- sub 6 0 6
+  0x0064c4b3, -- xor 9 9 6
+  0x406484b3, -- sub 9 9 6
+  0x002032b7, -- lui 5 515
+  0x0092b023, -- sd 5 9 0
+  0x00f99513, -- slli 10 19 15
+  0x001407b7, -- lui 15 320
+  0x00f50533, -- add 10 10 15
+  0x0300006f, -- jal 0 268
+  0x00000013, -- nop
+  0x00000013, -- nop
+  0x00000013, -- nop
+  0x00000013, -- nop
+  0x00000013, -- nop
+  0x00000013, -- nop
+  0x00000013, -- nop
+  0x00000013, -- nop
   0x001a8a93, -- addi x21,x21,1
   0xfb4ae0e3, -- bltu x21,x20,reduce_nu
   -- reduce_pivot:
   0x3b80106f, -- jal x0,axpy_pivot
-  0x002105b7, -- lui x11,528
-  0x00cc1613, -- slli x12,x24,12
-  0x001c07b7, -- lui x15,448
-  0x00f60633, -- add x12,x12,x15
-  0x6cc000ef, -- jal x1,mul
-  0x00204537, -- lui x10,516
-  0x00399593, -- slli x11,x19,3
-  0x014585b3, -- add x11,x11,x20
-  0x00c59593, -- slli x11,x11,12
-  0x001407b7, -- lui x15,320
-  0x00f585b3, -- add x11,x11,x15
-  0x00203637, -- lui x12,515
-  0x4d0000ef, -- jal x1,sub
-  0x00399513, -- slli x10,x19,3
-  0x01450533, -- add x10,x10,x20
-  0x00c51513, -- slli x10,x10,12
-  0x001407b7, -- lui x15,320
-  0x00f50533, -- add x10,x10,x15
-  0x002045b7, -- lui x11,516
-  0x3a4000ef, -- jal x1,copy
+  0x413a05b3, -- sub 11 20 19
+  0x00f59593, -- slli 11 11 15
+  0x00b505b3, -- add 11 10 11
+  0x00053283, -- ld 5 10 0
+  0x0005b303, -- ld 6 11 0
+  0x0062c3b3, -- xor 7 5 6
+  0xfff38393, -- addi 7 7 -1
+  0x002034b7, -- lui 9 515
+  0x0004b483, -- ld 9 9 0
+  0x0074c4b3, -- xor 9 9 7
+  0x407484b3, -- sub 9 9 7
+  0x00853603, -- ld 12 10 8
+  0x0085b683, -- ld 13 11 8
+  0x3ad010ef, -- jal 1 2052
+  0x000012b7, -- lui 5 1
+  0x00550533, -- add 10 10 5
+  0x001a8a93, -- addi 21 21 1
+  0xfb4aeee3, -- bltu 21 20 l
+  0xe9dff06f, -- jal 0 197
+  0x00000013, -- nop
   -- reduce_next:
   0x000a0663, -- beq x20,x0,lovasz
   0xfffa0a13, -- addi x20,x20,-1
@@ -1688,7 +1688,7 @@ def code : List (BitVec 32) := [
   0x407484b3, -- sub 9 9 7
   0x00853603, -- ld 12 10 8
   0x0085b683, -- ld 13 11 8
-  0x7a40006f, -- jal x0,ax2_2045
+  0x7c00006f, -- jal x0,ax2s_2052
   0x00c6b7b3, -- sltu 15 13 12
   0x40f007b3, -- sub 15 0 15
   0x00f77733, -- and 14 14 15
@@ -2218,27 +2218,27 @@ def code : List (BitVec 32) := [
   0x00090a93, -- .addi .x21 .x18 0
   0xbd0fe06f, -- .jal .x0 (bitvec.ofint 21 (-7216))
   -- ax2 (axpy core v2: unmasked common, T-only and S-only first-pass loops; second pass tracks the last nonzero limb):
+  0x00000013, -- nop
+  0x00000013, -- nop
+  0x00000013, -- nop
+  0x00000013, -- nop
+  0x00000013, -- nop
+  0x00000013, -- nop
+  0x00000013, -- nop
+  0x00361613, -- slli 12 12 3
+  0x00369693, -- slli 13 13 3
   0x40d60733, -- sub 14 12 13
   0x00c6b7b3, -- sltu 15 13 12
   0x40f007b3, -- sub 15 0 15
   0x00f77733, -- and 14 14 15
-  0x00d70733, -- add 14 14 13
   0x40e607b3, -- sub 15 12 14
-  0x00d787b3, -- add 15 15 13
-  0x00361613, -- slli 12 12 3
-  0x00a60633, -- add 12 12 10
-  0x01060613, -- addi 12 12 16
-  0x00369693, -- slli 13 13 3
-  0x00b686b3, -- add 13 13 11
-  0x01068693, -- addi 13 13 16
-  0x00371713, -- slli 14 14 3
-  0x00a70733, -- add 14 14 10
-  0x01070713, -- addi 14 14 16
-  0x00379793, -- slli 15 15 3
-  0x00a787b3, -- add 15 15 10
-  0x01078793, -- addi 15 15 16
+  0x00d70733, -- add 14 14 13
   0x01050313, -- addi 6 10 16
   0x01058393, -- addi 7 11 16
+  0x00660633, -- add 12 12 6
+  0x007686b3, -- add 13 13 7
+  0x00670733, -- add 14 14 6
+  0x006787b3, -- add 15 15 6
   0x00000213, -- addi 4 0 0
   0xfff00193, -- addi 3 0 -1
   0x0201d193, -- srli 3 3 32
