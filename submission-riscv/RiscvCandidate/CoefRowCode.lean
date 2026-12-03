@@ -78,6 +78,19 @@ def zpInstructions : List Instr :=
   [.SLLI .x10 .x19 15, .LUI .x15 320, .ADD .x10 .x10 .x15, .JAL .x0 (BitVec.ofInt 21 (-264))]
 def zpEnd (state : State) : State := zpInstructions.foldl execInstrBr state
 
+def zp3Instructions : List Instr := [.SLLI .x10 .x19 15, .LUI .x15 320, .ADD .x10 .x10 .x15]
+
+theorem zpEnd_split (state : State) :
+    zpEnd state = execInstrBr (zp3Instructions.foldl execInstrBr state) (.JAL .x0 (BitVec.ofInt 21 (-264))) := rfl
+
+theorem zjal_regs (state : State) (offset : BitVec 21) (reg : Reg) :
+    (execInstrBr state (.JAL .x0 offset)).getReg reg = state.getReg reg := by
+  cases reg <;> simp [execInstrBr, MachineState.setPC, MachineState.setReg, MachineState.getReg]
+
+theorem zjal_pc (state : State) (offset : BitVec 21) :
+    (execInstrBr state (.JAL .x0 offset)).pc = state.pc + signExtend21 offset := by
+  simp [execInstrBr, MachineState.setPC, MachineState.setReg]
+
 theorem zpEnd_fields (state : State) (k : Nat) (hk : k < 8)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 260))
     (rk : state.getReg .x19 = BitVec.ofNat 64 k) :
@@ -85,12 +98,22 @@ theorem zpEnd_fields (state : State) (k : Nat) (hk : k < 8)
     (zpEnd state).getReg .x10 = workSlot (64 + 8 * k) ∧
     (∀ address, (zpEnd state).getMem address = state.getMem address) ∧
     (∀ reg, reg ≠ .x10 → reg ≠ .x15 → (zpEnd state).getReg reg = state.getReg reg) := by
-  simp only [zpEnd, zpInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
-    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq,
-    ↓reduceIte, pc, rk, lui320, reg_zero, ext0, BitVec.add_zero, shl15]
-  refine ⟨by first | (simp [signExtend21]; done) | (simp [signExtend21]; rfl) | decide | bv_omega,
-    rowBase_word k hk, fun _ => trivial, ?_⟩
-  intro reg h10 h15; cases reg <;> simp_all [reg_zero]
+  have p3 : (zp3Instructions.foldl execInstrBr state).pc = BitVec.ofNat 64 (4096 + 4 * 263) := by
+    simp only [zp3Instructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc, pc]
+    bv_omega
+  have x10 : (zp3Instructions.foldl execInstrBr state).getReg .x10 = workSlot (64 + 8 * k) := by
+    simp only [zp3Instructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
+      reg_set, reduceCtorEq, ↓reduceIte, rk, lui320, shl15]
+    exact rowBase_word k hk
+  have regs3 : ∀ reg, reg ≠ .x10 → reg ≠ .x15 →
+      (zp3Instructions.foldl execInstrBr state).getReg reg = state.getReg reg := by
+    intro reg h10 h15
+    simp only [zp3Instructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc]
+    cases reg <;> simp_all [reg_zero, reg_set]
+  rw [zpEnd_split]
+  refine ⟨?_, by rw [zjal_regs, x10], fun _ => rfl, fun reg h10 h15 => by rw [zjal_regs, regs3 reg h10 h15]⟩
+  rw [zjal_pc, p3]
+  decide
 
 set_option maxRecDepth 100000 in
 theorem run_zp (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 260)) :

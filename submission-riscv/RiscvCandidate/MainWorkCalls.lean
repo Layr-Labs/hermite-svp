@@ -7,27 +7,6 @@ open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout ProgramFrame144
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
-structure WorkEffect (start finish : State) (written : List Nat) : Prop where
-  main : MainPreserved start finish
-  memory : ∀ index, index < 288 → index ∉ written → SlotMemoryEq start finish (workSlot index)
-
-theorem WorkEffect.refl (state : State) : WorkEffect state state [] :=
-  ⟨MainPreserved.refl state, fun _ _ _ => SlotMemoryEq.refl _ _⟩
-theorem WorkEffect.trans {a b c : State} {first second : List Nat}
-    (ab : WorkEffect a b first) (bc : WorkEffect b c second) :
-    WorkEffect a c (first ++ second) := by
-  refine ⟨ab.main.trans bc.main, ?_⟩
-  intro index bound outside
-  have sides : index ∉ first ∧ index ∉ second := by simpa using outside
-  exact (ab.memory index bound sides.1).trans (bc.memory index bound sides.2)
-theorem WorkEffect.frame {a b : State} {written : List Nat} {value : Int}
-    (effect : WorkEffect a b written) (index : Nat) (inside : index < 288)
-    (outside : index ∉ written) (stored : StoresInt a (workSlot index) value) :
-    StoresInt b (workSlot index) value :=
-  stored.frame (effect.memory index inside outside)
-theorem WorkEffect.of_memory {a b : State} (main : MainPreserved a b)
-    (memory : ∀ address, b.getMem address = a.getMem address) : WorkEffect a b [] := by
-  exact ⟨main, fun _ _ _ offset _ => memory _⟩
 theorem IntegerCallResult.effect {start finish : State} {value : Int}
     (result : IntegerCallResult start finish value) (destination : Nat)
     (dest : start.getReg .x10 = workSlot destination) (hd : destination < 288)

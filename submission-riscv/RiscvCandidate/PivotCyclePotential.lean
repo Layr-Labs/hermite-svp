@@ -1,6 +1,11 @@
-import RiscvCandidate.LoopCycleBounds
 import RiscvCandidate.InitialPotentialHadamard
-import RiscvCandidate.SwapCycles
+import RiscvCandidate.PivotChargeK1
+import RiscvCandidate.PivotChargeK2
+import RiscvCandidate.PivotChargeK3
+import RiscvCandidate.PivotChargeK4
+import RiscvCandidate.PivotChargeK5
+import RiscvCandidate.PivotChargeK6
+import RiscvCandidate.PivotChargeK7
 
 /-!
 Each leading determinant has its own maximum number of future contractions.
@@ -10,12 +15,6 @@ potential for the concrete LLL run.
 namespace HermiteSVP.RiscvCandidate
 
 set_option maxRecDepth 10000
-
-/-- The smallest positive integer that can be the starting determinant
-of a chain of the given number of contractions by p_k/96 at index `k`. -/
-private def minimumSwapDeterminant (k : Nat) : Nat → Nat
-  | 0 => 1
-  | s+1 => (96 * minimumSwapDeterminant k s + lovaszNumerator k - 1) / lovaszNumerator k
 
 private theorem minimumSwapDeterminant_ge (k s : Nat) : s+1 ≤ minimumSwapDeterminant k s := by
   induction s with
@@ -83,11 +82,6 @@ private theorem pivotFuel_decreases {k before after : Nat} (beforePositive : 0 <
   unfold pivotFuel
   omega
 
-/-- Largest number of contractions at index `k` from a Hadamard-bounded determinant. -/
-def swapCountBound (k : Nat) : Nat :=
-  if k ≤ 1 then 292 else if k = 2 then 352 else if k = 3 then 344 else if k = 4 then 351
-  else if k = 5 then 335 else if k = 6 then 343 else 260
-
 private theorem pivotFuel_initial {k d : Nat} (positive : 0 < k) (small : k ≤ 7)
     (size : d ≤ 2 ^ (35 * k)) : pivotFuel k d ≤ swapCountBound k := by
   have threshold : 2 ^ (35 * k) < minimumSwapDeterminant k (swapCountBound k + 1) := by
@@ -98,10 +92,6 @@ private theorem pivotFuel_initial {k d : Nat} (positive : 0 < k) (small : k ≤ 
 
 
 open Hex Hex.Internal
-
-def swapAllowanceAt (k denBits : Nat) : Nat :=
-  (reductionSweepBudget k k + lovaszSwapBudget k denBits + swapContinuationBudget 8 k denBits +
-    (advancePrefixCost k - advancePrefixCost (max (k - 1) 1))) - guaranteedRetreatCredit k
 
 theorem swap_cost_with_prefix {n k : Nat} (denBits : Nat) (positive : 0 < k) (inside : k < n) (dim : n ≤ 8) :
     reductionSweepBudget k k + lovaszSwapBudget k denBits + swapContinuationBudget n k denBits + advancePrefixCost k ≤
@@ -115,9 +105,6 @@ theorem swap_cost_with_prefix {n k : Nat} (denBits : Nat) (positive : 0 < k) (in
     split_ifs <;> omega
   unfold swapAllowanceAt swapContinuationBudget swapRowsBudget
   omega
-
-private def thresholdBits (k swaps : Nat) : Nat :=
-  min (gramDetBits k) ((minimumSwapDeterminant k swaps - 1).log2 + 1)
 
 /-- Width sufficient for the current pivot, using its contraction allowance. -/
 noncomputable def chargedDivisorBits (k d : Nat) : Nat := thresholdBits k (swapCeiling k d)
@@ -136,9 +123,6 @@ theorem chargedDivisorBits_bound {k d : Nat} (rankBound : d ≤ 2 ^ gramDetBits 
   split
   · exact rankBound
   · exact before.trans bits.le
-
-private def chargeSum (k count : Nat) : Nat :=
-  ∑ i ∈ Finset.range count, swapAllowanceAt k (thresholdBits k (i+2))
 
 private theorem chargeSum_mono (k : Nat) {i j : Nat} (order : i ≤ j) :
     chargeSum k i ≤ chargeSum k j :=
@@ -206,10 +190,15 @@ theorem pivotPotential_swap {n m : Nat} (a b : LLLState n m) (k : Nat)
   rw [Finset.sum_add_distrib] at budget
   simpa [pivotPotential, cost] using budget
 
+/-- Per-index totals proved in `PivotChargeK1` .. `PivotChargeK7`. -/
+def chargeCap : Nat → Nat
+  | 1 => 1604089 | 2 => 2358884 | 3 => 2675239 | 4 => 2996642
+  | 5 => 3137658 | 6 => 3465385 | 7 => 2921683 | _ => 0
+
 set_option maxHeartbeats 1200000 in
 theorem pivotPotential_initial {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 19612388 := by
+    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 19159580 := by
   have stored (i : Fin 7) :
       pivotCharge (LLLState.ofBasis basis) i ≤ chargeSum (i.val + 1) (swapCountBound (i.val + 1)) := by
     unfold pivotCharge
@@ -222,6 +211,17 @@ theorem pivotPotential_initial {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix Int
     · exact Nat.zero_le _
   unfold pivotPotential
   refine (Finset.sum_le_sum (fun i _ => stored i)).trans ?_
+  have each : ∀ i : Fin 7, chargeSum (i.val + 1) (swapCountBound (i.val + 1)) ≤ chargeCap (i.val + 1) := by
+    intro i
+    fin_cases i
+    · exact chargeSum_total_1
+    · exact chargeSum_total_2
+    · exact chargeSum_total_3
+    · exact chargeSum_total_4
+    · exact chargeSum_total_5
+    · exact chargeSum_total_6
+    · exact chargeSum_total_7
+  refine (Finset.sum_le_sum (fun i _ => each i)).trans ?_
   decide
 
 end HermiteSVP.RiscvCandidate

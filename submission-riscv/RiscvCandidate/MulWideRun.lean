@@ -48,12 +48,6 @@ theorem out_digits (g : ℕ → ℕ) (hg : ∀ x, g x < B) (N L : ℕ) (hL : L �
 
 /-! ### Address separation helpers -/
 
-theorem D_wa (D : BitVec 64) : wordAddress D 0 = D := by simp [wordAddress]
-
-theorem limbX_ne_D {X D : BitVec 64} (sX : SlotSafe X) (sD : SlotSafe D) (sep : SlotsDisjoint X D)
-    (k off : Nat) (hk : k < 256) (ho : off < 4096) : limbA X k ≠ wordAddress D off := by
-  unfold limbA; exact wa_sep sX sD sep _ _ (by omega) ho
-
 /-- Registers the block may overwrite. -/
 def MulScratch (reg : Reg) : Prop :=
   reg = .x3 ∨ reg = .x4 ∨ reg = .x5 ∨ reg = .x6 ∨ reg = .x7 ∨ reg = .x8 ∨ reg = .x9 ∨ reg = .x11 ∨

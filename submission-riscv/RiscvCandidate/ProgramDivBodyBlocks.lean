@@ -1,5 +1,5 @@
 import RiscvCandidate.ProgramDivScan
-import RiscvCandidate.ProgramAddSubCallable
+import RiscvCandidate.ProgramAddSubCall
 import RiscvCandidate.ProgramCopySpec
 
 namespace HermiteSVP.RiscvCandidate.ProgramDivBody

@@ -100,7 +100,7 @@ theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int
       finish.pc=BitVec.ofNat 64 (4096+4*returnIndex block) ∧
       StoresInt finish (workSlot (destination block k i)) (num/den) ∧
       WorkEffect state finish [destination block k i,280] := by
-  have target : callTarget block=2363 ∧ (instructions block).length=4 := by
+  have target : callTarget block=3291 ∧ (instructions block).length=4 := by
     rcases divide with rfl|rfl <;> simp [callTarget,instructions]
   have ids:=indices block k i hk hi
   have args:=callEnd_arguments block state n k i control ptr

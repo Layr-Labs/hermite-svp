@@ -13,7 +13,7 @@ set_option maxHeartbeats 1000000
 
 /-- Cycle allowance of one exact division by bit widths. -/
 def exactDivBudget (divisorBits quotientBits : Nat) : Nat :=
-  exactDivCycles (divisorBits / 32 + 1) (quotientBits / 32 + 2)
+  exactDivCycles (divisorBits / 32 + 1) (quotientBits / 32 + 1)
 
 theorem outerCycles_mono {a b : Nat} (h : a ≤ b) : outerCycles a ≤ outerCycles b := by
   induction b with
@@ -30,44 +30,6 @@ theorem exactDivCycles_mono {D D' Q Q' : Nat} (hD : D ≤ D') (hQ : Q ≤ Q') :
   have := hCycles_monoE (E := D) (E' := D') hD Q
   have := hCycles_monoN D' hQ
   omega
-
-theorem B_pow (e : Nat) : B ^ e = 2 ^ (32 * e) := by
-  rw [pow_mul]; rfl
-
-theorem length_le_bits (digits : List Nat) (bits : Nat) (nonempty : digits ≠ [])
-    (top : digits.getLast! ≠ 0) (bound : limbValue digits ≤ 2 ^ bits) :
-    digits.length ≤ bits / 32 + 1 := by
-  have lower := limbValue_last_lower' digits nonempty top
-  rw [B_pow] at lower
-  have : 32 * (digits.length - 1) ≤ bits :=
-    (Nat.pow_le_pow_iff_right (by norm_num)).1 (lower.trans bound)
-  omega
-
-theorem window_le_bits (V Dv q N D qBits : Nat) (hV : B ^ (N - 1) ≤ V) (hDv : Dv < B ^ D)
-    (hq : V = Dv * q) (hqb : q ≤ 2 ^ qBits) : N - D + 1 ≤ qBits / 32 + 2 := by
-  by_cases small : N ≤ D + 1
-  · omega
-  · obtain ⟨e, he⟩ : ∃ e, N - 1 = e + D := ⟨N - 1 - D, by omega⟩
-    rw [he, pow_add] at hV
-    have qpos : 0 < q := by
-      rcases Nat.eq_zero_or_pos q with h | h
-      · subst h; rw [hq, Nat.mul_zero] at hV
-        have := Nat.mul_pos (pow_pos B_pos e) (pow_pos B_pos D); omega
-      · exact h
-    have lt : B ^ e * B ^ D < B ^ D * q := by
-      calc B ^ e * B ^ D ≤ V := hV
-        _ = Dv * q := hq
-        _ < B ^ D * q := Nat.mul_lt_mul_of_pos_right hDv qpos
-    have lt' : B ^ e < q := by
-      rw [mul_comm] at lt
-      exact Nat.lt_of_mul_lt_mul_left lt
-    rw [B_pow] at lt'
-    have : 32 * e < qBits :=
-      (Nat.pow_lt_pow_iff_right (by norm_num)).1 (lt_of_lt_of_le lt' hqb)
-    omega
-
-theorem keep_main {a b : State} (keep : Keep a b) : MainPreserved a b :=
-  fun reg h => keep reg (Or.inl h)
 
 theorem small_written (dest : Nat) (hd : dest < 280) : ∀ w ∈ [dest, 280, 281], w < 288 := by
   intro w hw; simp at hw; omega
@@ -120,14 +82,8 @@ theorem run_workExactDiv (state : State) (dest num den : Nat) (numerator divisor
         (by omega) (by simp; omega)), hdiv.symm, prepared⟩⟩
     · refine cost.trans (exactDivCycles_mono ?_ ?_)
       · exact length_le_bits dd divisorBits dnonempty (dS.2.2.2.2.2.1 dnonempty) (hden ▸ denBound)
-      · obtain ⟨q, hq⟩ := ndvd
-        have Dpos : 0 < limbValue dd := by
-          have := limbValue_last_lower' dd dnonempty (dS.2.2.2.2.2.1 dnonempty)
-          exact lt_of_lt_of_le (pow_pos B_pos _) this
-        have qeq : limbValue nd / limbValue dd = q := by rw [hq, Nat.mul_div_cancel_left _ Dpos]
-        refine window_le_bits (limbValue nd) (limbValue dd) q nd.length dd.length quotientBits
-          (limbValue_last_lower' nd empty (nS.2.2.2.2.2.1 empty)) (limbValue_lt_pow dd dS.2.2.2.1) hq ?_
-        rw [← qeq, ← hnum, ← hden]; exact quotientBound
+      · exact (preWindow_spec nd dd nS.2.2.2.1 dS.2.2.2.1 empty dnonempty (dS.2.2.2.2.2.1 dnonempty)
+          (nS.2.2.2.2.2.1 empty) ndvd).2.2.2 quotientBits (by rw [← hnum, ← hden]; exact quotientBound)
     · refine ⟨negative, digits, stored, ?_⟩
       rw [hdiv, ← nv]
       have hd' : (limbValue dd : Int) ∣ (limbValue nd : Int) := Int.natCast_dvd_natCast.2 ndvd

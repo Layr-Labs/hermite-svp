@@ -1,3 +1,4 @@
+import RiscvCandidate.ProgramAddSubCallable
 import RiscvCandidate.ProgramDivFinishBlocks
 
 namespace HermiteSVP.RiscvCandidate.ProgramDivFinish

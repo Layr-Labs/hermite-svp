@@ -1,3 +1,4 @@
+import RiscvCandidate.MulWideBase
 import RiscvCandidate.NQCode
 
 /-!

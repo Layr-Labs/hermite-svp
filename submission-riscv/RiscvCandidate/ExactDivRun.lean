@@ -1,6 +1,7 @@
 import RiscvCandidate.ExactDivTheory
 import RiscvCandidate.ExactDivCache
 import RiscvCandidate.H64Run
+import RiscvCandidate.ExactDivWindow
 
 /-!
 The complete exact division call: correctness of the stored quotient, the
@@ -13,114 +14,9 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 4000000
 
 /-- Cycle bound of one exact division with divisor length `D` and quotient window `Q`. -/
-def exactDivCycles (D Q : Nat) : Nat := 174 + 14 * D + 12 * ((D + 1) / 2) + 10 * Q + hCycles D Q
+def exactDivCycles (D Q : Nat) : Nat := 180 + 14 * D + 12 * ((D + 1) / 2) + 10 * Q + hCycles D Q
 
 /-- Registers kept by every segment of the routine. -/
-def Keep (a b : State) : Prop :=
-  ∀ reg, (MainRegister reg ∨ reg = .x1 ∨ reg = .x10) → b.getReg reg = a.getReg reg
-
-theorem Keep.refl (a : State) : Keep a a := fun _ _ => rfl
-theorem Keep.trans {a b c : State} (ab : Keep a b) (bc : Keep b c) : Keep a c :=
-  fun reg h => (bc reg h).trans (ab reg h)
-
-
-theorem wordAddress_zero (base : BitVec 64) : wordAddress base 0 = base := by
-  unfold wordAddress; simp
-
-theorem ws_ne (first second p q : Nat) (hf : first < 288) (hs : second < 288) (hp : p < 4096) (hq : q < 4096)
-    (different : first ≠ second) :
-    wordAddress (workSlot first) p ≠ wordAddress (workSlot second) q :=
-  slots_ne first second p q hf hs hp hq different
-
-/-- The zero-numerator path. -/
-theorem run_exactDiv_zero (state : State) (dest num : Nat) (negative : Bool) (nd : List Nat)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1377))
-    (r10 : state.getReg .x10 = workSlot dest) (r11 : state.getReg .x11 = workSlot num)
-    (numStored : Stores state (workSlot num) negative nd) (hd : dest < 280) (hn : num < 280)
-    (empty : nd = []) :
-    ∃ finish steps, Runs Program.image state finish steps 5 ∧
-      Stores finish (workSlot dest) false [] ∧
-      finish.pc = state.getReg .x1 &&& ~~~(1#64) ∧ Keep state finish ∧
-      MemFrame state finish [dest, 280, 281] := by
-  subst empty
-  have length : state.getMem (workSlot num + 8#64) = BitVec.ofNat 64 0 := numStored.2.1
-  have f1 := entryLoad_fields state pc
-  have run1 := run_entryLoad state num (by omega) pc r11
-  let s1 := entryLoad state
-  have x13 : s1.getReg .x13 = s1.getReg .x0 := by rw [f1.2.1, r11, length]; rfl
-  have run2 := run_beq_taken s1 1378 .x13 .x0 472 f1.1 (by decide) rfl x13
-  let s2 := s1.setPC (s1.pc + signExtend13 472)
-  have pc2 : s2.pc = BitVec.ofNat 64 (4096 + 4 * 1496) := by
-    show s1.pc + signExtend13 472 = _; rw [f1.1]; decide
-  have x10 : s2.getReg .x10 = workSlot dest := by
-    rw [reg_pc, f1.2.2.2 .x10 (by decide), r10]
-  have run3 := run_zeroPath s2 dest (by omega) pc2 x10
-  have f3 := zeroPath_fields s2
-  refine ⟨zeroPath s2, _, (run1.thenDo run2).thenDo run3, ?_, ?_, ?_, ?_⟩
-  · refine ⟨?_, ?_, by simp [Program.limbCapacity], by simp [ValidLimbs], fun _ => rfl, by simp, ?_⟩
-    · rw [f3.2.1, x10]
-      have : workSlot dest ≠ workSlot dest + 8#64 := by
-        have := wordAddress_ne dest 0 8 (by omega) (by decide) (by decide) (by decide)
-        rwa [wordAddress_zero] at this
-      simp [this]
-    · rw [f3.2.1, x10]; simp
-    · intro i; exact absurd i.isLt (by simp)
-  · rw [f3.1, reg_pc, f1.2.2.2 .x1 (by decide)]
-  · intro reg _
-    rw [f3.2.2, reg_pc, f1.2.2.2 reg (by rintro rfl; rcases ‹_› with (h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h)|h|h <;> cases h)]
-  · intro address outside
-    rw [f3.2.1, x10]
-    have h8 := outside dest (by simp) 8 (by decide)
-    have h0 := outside dest (by simp) 0 (by decide)
-    rw [wordAddress_zero] at h0
-    unfold wordAddress at h8
-    rw [if_neg h8, if_neg h0, mem_pc, f1.2.2.1]
-
-/-- The first nonzero limb of a nonempty canonical divisor. -/
-theorem first_nonzero (dd : List Nat) (nonempty : dd ≠ []) (top : dd.getLast! ≠ 0) :
-    ∃ a, a < dd.length ∧ (∀ k < a, dd.getD k 0 = 0) ∧ dd.getD a 0 ≠ 0 := by
-  classical
-  have ex : ∃ k, dd.getD k 0 ≠ 0 := by
-    refine ⟨dd.length - 1, ?_⟩
-    rw [List.getLast!_eq_getLast?_getD, List.getLast?_eq_getElem?] at top
-    rw [List.getD_eq_getElem?_getD]
-    exact top
-  refine ⟨Nat.find ex, ?_, fun k hk => ?_, Nat.find_spec ex⟩
-  · by_contra h
-    exact Nat.find_spec ex (List.getD_eq_default _ _ (by omega))
-  · have := Nat.find_min ex hk
-    simpa using this
-
-/-- Registers outside `x1`, `x2`, `x10`, `x16..x31`. -/
-def Scratch (reg : Reg) : Prop :=
-  reg = .x3 ∨ reg = .x4 ∨ reg = .x5 ∨ reg = .x6 ∨ reg = .x7 ∨ reg = .x8 ∨ reg = .x9 ∨ reg = .x11 ∨
-    reg = .x12 ∨ reg = .x13 ∨ reg = .x14 ∨ reg = .x15
-
-theorem keep_scratch {a b : State} (frame : ∀ reg, ¬ Scratch reg → b.getReg reg = a.getReg reg) : Keep a b := by
-  intro reg saved
-  apply frame
-  unfold Scratch
-  rcases saved with (h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h)|h|h <;> subst h <;> decide
-
-theorem notScratch {reg : Reg} (h : ¬ Scratch reg) :
-    reg ≠ .x3 ∧ reg ≠ .x4 ∧ reg ≠ .x5 ∧ reg ≠ .x6 ∧ reg ≠ .x7 ∧ reg ≠ .x8 ∧ reg ≠ .x9 ∧ reg ≠ .x11 ∧
-      reg ≠ .x12 ∧ reg ≠ .x13 ∧ reg ≠ .x14 ∧ reg ≠ .x15 := by
-  unfold Scratch at h
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intro e <;> exact h (by simp [e])
-
-theorem ofNat_ne_zero_of_lt (n : Nat) (h0 : n ≠ 0) (h : n < 2 ^ 64) : BitVec.ofNat 64 n ≠ 0#64 := by
-  intro e
-  have := congrArg BitVec.toNat e
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h] at this
-  exact h0 this
-
-theorem stores_digits {state : State} {address : BitVec 64} {negative : Bool} {digits : List Nat}
-    (stored : Stores state address negative digits) :
-    ∀ k < digits.length, state.getMem (wordAddress address (16 + 8 * k)) = BitVec.ofNat 64 (digits.getD k 0) := by
-  intro k hk
-  rw [List.getD_eq_getElem _ _ hk]
-  exact stored.2.2.2.2.2.2 ⟨k, hk⟩
-
 theorem shift_quotient (V Dv s : ℕ) (dvd : Dv ∣ V) (sdvd : 2 ^ s ∣ Dv) (pos : 0 < Dv) :
     V / 2 ^ s = V / Dv * (Dv / 2 ^ s) := by
   obtain ⟨c, rfl⟩ := dvd
@@ -140,6 +36,14 @@ theorem quot_len_low (V Dv N D len : ℕ) (hVge : B ^ (N - 1) ≤ V) (hDlt : Dv 
     rw [← pow_add]; exact Nat.pow_le_pow_right B_pos (by omega)
   omega
 
+theorem cost_arith (a D E Q len c12 hEQ hDQ : Nat) (haD : a < D) (hE : E = D - a) (h12 : c12 ≤ hEQ)
+    (hmono : hEQ ≤ hDQ) (hlow : Q ≤ len + 1) (hlenQ : len ≤ Q) :
+    1 + (1 + (8 + (4 * a + 2 + (25 + (21 + (10 * Q + 11 + (1 + (8 + (10 * E + 11 + (1 + (43 +
+      (1 + 6 + (20 + 12 * ((E + 1) / 2) + (8 + (c12 + (4 * (Q - len) + 2 + 5)))))))))))))))) ≤
+    180 + 14 * D + 12 * ((D + 1) / 2) + 10 * Q + hDQ := by
+  subst hE
+  omega
+
 /-- The nonzero-numerator path. -/
 theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool) (nd dd : List Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1377))
@@ -149,13 +53,13 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
     (hd : dest < 280) (hn : num < 280) (hv : den < 280) (dn : dest ≠ num) (dv : dest ≠ den)
     (nonzero : nd ≠ []) (nonempty : dd ≠ []) (dvd : limbValue dd ∣ limbValue nd) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ exactDivCycles dd.length (nd.length - dd.length + 1) ∧
+      cycles ≤ exactDivCycles dd.length (preWindow nd dd) ∧
       ∃ digits, Stores finish (workSlot dest) negative digits ∧ limbValue digits = limbValue nd / limbValue dd ∧
       finish.pc = state.getReg .x1 &&& ~~~(1#64) ∧ Keep state finish ∧
       MemFrame state finish [dest, 280, 281] ∧ PreparedDigits finish den dd := by
   set N := nd.length with hNdef
   set D := dd.length with hDdef
-  set Q := N - D + 1 with hQdef
+  set Q := preWindow nd dd with hQdef
   set V := limbValue nd
   set Dv := limbValue dd
   have nmem := stores_digits numStored
@@ -170,8 +74,9 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
   have hVge : B ^ (N - 1) ≤ V := limbValue_last_lower' nd nonzero (numStored.2.2.2.2.2.1 nonzero)
   have hDge : B ^ (D - 1) ≤ Dv := limbValue_last_lower' dd nonempty (denStored.2.2.2.2.2.1 nonempty)
   have hV0 : V ≠ 0 := by have := pow_pos B_pos (N - 1); omega
-  obtain ⟨hDN, hqQ, hqpos⟩ := quotient_lengths V Dv N D hVlt hDge hDpos dvd hV0
-  have hQpos : 0 < Q := by omega
+  obtain ⟨hDN, _, hqpos⟩ := quotient_lengths V Dv N D hVlt hDge hDpos dvd hV0
+  obtain ⟨hQpos, hQle, hqQ, _⟩ := preWindow_spec nd dd nvalid dvalid nonzero nonempty
+    (denStored.2.2.2.2.2.1 nonempty) (numStored.2.2.2.2.2.1 nonzero) dvd
   have hQN : Q ≤ N := by omega
   -- the first nonzero divisor limb and its trailing zeros
   obtain ⟨a, haD, hlow, hwne⟩ := first_nonzero dd nonempty (denStored.2.2.2.2.2.1 nonempty)
@@ -243,7 +148,12 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
   have mem45 : ∀ address, s5.getMem address = s3.getMem address := by
     intro address; rw [mem5, mem4]
   -- step 5: pointers
-  have f6 := pointerEnd_fields s5 dest num den N D a (by omega) hDN pc5
+  have nTlt : topLimb nd < 2 ^ 32 := by
+    unfold topLimb; rw [← limbValue_digit nd nvalid]; exact Nat.mod_lt _ B_pos
+  have dTlt : topLimb dd < 2 ^ 32 := by
+    unfold topLimb; rw [← limbValue_digit dd dvalid]; exact Nat.mod_lt _ B_pos
+  have f6 := pointerEnd_fields s5 dest num den N D a (topLimb nd) (topLimb dd) (by omega) (by omega) (by omega)
+    hNcap (by omega) hDN nTlt dTlt pc5
     (by rw [regs45 .x10 (by decide) (by decide) (by decide) (by decide),
       regs3 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r10])
     (by rw [regs5 .x6 (by decide) (by decide) (by decide), x6_4])
@@ -254,9 +164,18 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
     (by rw [regs45 .x13 (by decide) (by decide) (by decide) (by decide), x13'])
     (by rw [regs45 .x14 (by decide) (by decide) (by decide) (by decide), x14'])
     (by rw [regs45 .x15 (by decide) (by decide) (by decide) (by decide), x15'])
-  have run6 := run_pointer s5 pc5
+    (by rw [mem45, nmem3 (N - 1) (by omega)]; rfl)
+    (by rw [mem45, dmem3 (D - 1) (by omega)]; rfl)
+  have run6 := run_pointer s5 num den N D (by omega) (by omega) hNcap (by omega) hDN pc5
+    (by rw [regs45 .x11 (by decide) (by decide) (by decide) (by decide),
+      regs3 .x11 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r11])
+    (by rw [regs45 .x12 (by decide) (by decide) (by decide) (by decide),
+      regs3 .x12 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r12])
+    (by rw [regs45 .x13 (by decide) (by decide) (by decide) (by decide), x13'])
+    (by rw [regs45 .x14 (by decide) (by decide) (by decide) (by decide), x14'])
   let s6 := pointerEnd s5
-  obtain ⟨pc6, x5_6, x6_6, x7_6, x9_6, x11_6, x12_6, x14_6, mem6, regs6⟩ := f6
+  obtain ⟨pc6, x5_6, x6_6, x7_6, x9_6, x11_6', x12_6, x14_6, mem6, regs6⟩ := f6
+  have x11_6 : s6.getReg .x11 = wordAddress (workSlot dest) (16 + 8 * Q) := x11_6'
   have x3_6 : s6.getReg .x3 = mask32 := by
     rw [regs6 .x3 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       (by decide) (by decide) (by decide), regs45 .x3 (by decide) (by decide) (by decide) (by decide), f3.2.1]
@@ -634,9 +553,8 @@ theorem run_exactDiv_main (state : State) (dest num den : Nat) (negative : Bool)
   · have lenLow : N - D ≤ len := quot_len_low V Dv N D len hVge (limbValue_lt_pow dd dvalid)
       (lt_of_lt_of_le (pow_pos B_pos _) hDge) hDN qlt
     unfold exactDivCycles
-    have : a < D := haD
-    have := hCycles_monoE (show E ≤ D by omega) Q
-    omega
+    exact cost_arith a D E Q len cycles12 (hCycles E Q) (hCycles D Q) haD hEdef cost12
+      (hCycles_monoE (show E ≤ D by omega) Q) (le_trans hQle (by omega)) lenQ
   · rw [pc14, ← regs14 .x1 (by decide), keep .x1 (Or.inr (Or.inl rfl))]
   · have h281 : ∀ off, off + 8 ≤ 4096 →
         s14.getMem (wordAddress (workSlot 281) off) = s10c.getMem (wordAddress (workSlot 281) off) := by

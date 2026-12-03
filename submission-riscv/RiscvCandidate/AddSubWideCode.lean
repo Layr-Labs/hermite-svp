@@ -1,4 +1,4 @@
-import RiscvCandidate.MulWideRun
+import RiscvCandidate.MulWideCode
 import RiscvCandidate.AddSubWideMath
 
 /-!

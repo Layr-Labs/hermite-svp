@@ -18,7 +18,7 @@ def callIndex : Block → Nat
   | .divideCurrent => 477
 def callTarget : Block → Nat
   | .mulPrevious | .mulCoefficient | .mulNext | .mulCoefficientCurrent => 2436
-  | .sum | .difference => 1712 | .dividePrevious | .divideCurrent => 2363
+  | .sum | .difference => 1712 | .dividePrevious | .divideCurrent => 3291
 /-- Call setups: the slot pointers of the active row live in `x25`..`x28` (`Pointers`). -/
 def instructions : Block → List Instr
   | .mulPrevious => [.LUI .x10 512,.ADDI .x11 .x25 0,.ADDI .x12 .x27 0,.JAL .x1 7944]
@@ -26,9 +26,9 @@ def instructions : Block → List Instr
   | .sum => [.LUI .x10 514,.LUI .x11 512,.LUI .x12 513,.ADDI .x13 .x0 0,.JAL .x1 5012]
   | .mulNext => [.LUI .x10 512,.ADDI .x11 .x26 0,.ADDI .x12 .x28 0,.JAL .x1 7892]
   | .mulCoefficientCurrent => [.LUI .x10 513,.LUI .x11 530,.ADDI .x12 .x27 0,.JAL .x1 7876]
-  | .dividePrevious => [.ADDI .x10 .x28 0,.LUI .x11 514,.LUI .x12 529,.JAL .x1 7568]
+  | .dividePrevious => [.ADDI .x10 .x28 0,.LUI .x11 514,.LUI .x12 529,.JAL .x1 11280]
   | .difference => [.LUI .x10 514,.LUI .x11 512,.LUI .x12 513,.ADDI .x13 .x0 1,.JAL .x1 4944]
-  | .divideCurrent => [.ADDI .x10 .x27 0,.LUI .x11 514,.LUI .x12 529,.JAL .x1 7532]
+  | .divideCurrent => [.ADDI .x10 .x27 0,.LUI .x11 514,.LUI .x12 529,.JAL .x1 11244]
 
 /-- Slot pointers of later row `i` kept in registers across the calls. -/
 structure Pointers (state : State) (k i : Nat) : Prop where

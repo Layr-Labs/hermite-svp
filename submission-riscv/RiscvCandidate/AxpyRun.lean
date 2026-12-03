@@ -1,5 +1,5 @@
 import RiscvCandidate.AxpyRunBase
-import RiscvCandidate.ExactDivWork
+import RiscvCandidate.ExactDivWindow
 
 /-!
 The complete fused update `T ← T - q·S` from the shared entry at image index 1548:
