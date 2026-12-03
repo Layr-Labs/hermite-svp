@@ -120,6 +120,37 @@ theorem run_mul (state : State) (leftSign rightSign : Bool)
   · intro address outside _
     rw [rmem address outside, mem1]
 
+set_option maxRecDepth 10000 in
+set_option maxHeartbeats 2000000 in
+/-- The same call entered directly at the `mul64` block (word 2436), without the hop at 707. -/
+theorem run_mulDirect (state : State) (leftSign rightSign : Bool)
+    (leftDigits rightDigits : List Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2436))
+    (fit : leftDigits.length + rightDigits.length ≤ Program.limbCapacity)
+    (destinationSafe : SlotSafe (state.getReg .x10))
+    (leftSafe : SlotSafe (state.getReg .x11))
+    (rightSafe : SlotSafe (state.getReg .x12))
+    (leftDisjoint : SlotsDisjoint (state.getReg .x11) (state.getReg .x10))
+    (rightDisjoint : SlotsDisjoint (state.getReg .x12) (state.getReg .x10))
+    (leftStored : Stores state (state.getReg .x11) leftSign leftDigits)
+    (rightStored : Stores state (state.getReg .x12) rightSign rightDigits) :
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
+      cycles + 1 ≤ multiplicationCallBudget leftDigits.length rightDigits.length ∧
+      CallResult state finish leftSign rightSign leftDigits rightDigits := by
+  obtain ⟨finish, steps, cycles, run2, budget, stored, rpc, rregs, rmem⟩ :=
+    MulWide.run_mul64 state (state.getReg .x10) (state.getReg .x11) (state.getReg .x12)
+      leftSign rightSign leftDigits rightDigits destinationSafe leftSafe rightSafe leftDisjoint
+      rightDisjoint fit pc rfl rfl rfl leftStored rightStored
+  refine ⟨finish, steps, cycles, run2, by unfold multiplicationCallBudget; omega,
+    ⟨stored, rpc, ?_, ?_, ?_⟩⟩
+  · rw [rregs .x2 (by simp [MulWide.MulScratch])]
+  · intro i
+    have h : ¬ MulWide.MulScratch (savedReg i.val) := by
+      fin_cases i <;> simp [MulWide.MulScratch, savedReg, savedRegisters]
+    rw [rregs _ h]
+  · intro address outside _
+    rw [rmem address outside]
+
 theorem multiplication_call_cycle_bound : 1120577 ≤ 2^21 := by decide
 
 end HermiteSVP.RiscvCandidate.ProgramMul

@@ -104,6 +104,36 @@ theorem run_workAddSubBounded (state : State) (dest leftIndex rightIndex : Nat)
   exact ⟨finish,steps,run,cost,⟨by simpa only [destination] using result.stored,
     result.pc,result.effect dest destination hd sp⟩⟩
 
+theorem run_workAddSubDirect (state : State) (dest leftIndex rightIndex : Nat)
+    (left right : Int) (subtract : Bool) (operandBits : Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1712))
+    (flag : state.getReg .x13 = ProgramAddSubFrame.signWord subtract)
+    (destination : state.getReg .x10 = workSlot dest)
+    (lhs : state.getReg .x11 = workSlot leftIndex)
+    (rhs : state.getReg .x12 = workSlot rightIndex)
+    (leftStored : StoresInt state (workSlot leftIndex) left)
+    (rightStored : StoresInt state (workSlot rightIndex) right)
+    (hd : dest < 288) (hl : leftIndex < 288) (hr : rightIndex < 288)
+    (leftApart : leftIndex ≠ dest) (rightApart : rightIndex ≠ dest)
+    (leftBound : left.natAbs ≤ 2^operandBits) (rightBound : right.natAbs ≤ 2^operandBits)
+    (capacity : operandBits/32+1 < 256)
+    (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps + 2 ≤ addSubCallBudget operandBits ∧
+      WorkCallResult state finish dest (if subtract then left-right else left+right) := by
+  obtain ⟨finish,steps,run,cost,result⟩ := run_addsub_intDirect state left right subtract operandBits pc flag
+    (by rwa [lhs]) (by rwa [rhs])
+    (by rw [lhs]; exact workSlot_safe _ hl)
+    (by rw [rhs]; exact workSlot_safe _ hr)
+    (by rw [destination]; exact workSlot_safe _ hd)
+    (by rw [lhs,destination]; exact workSlot_disjoint _ _ hl hd leftApart)
+    (by rw [rhs,destination]; exact workSlot_disjoint _ _ hr hd rightApart)
+    leftBound rightBound capacity (mainStack_safe state sp)
+    (by rw [lhs]; exact workSlot_stack state _ hl sp)
+    (by rw [rhs]; exact workSlot_stack state _ hr sp)
+    (by rw [destination]; exact workSlot_stack state _ hd sp)
+  exact ⟨finish,steps,run,cost,⟨by simpa only [destination] using result.stored,
+    result.pc,result.effect dest destination hd sp⟩⟩
+
 theorem run_workAddSub (state : State) (dest leftIndex rightIndex : Nat)
     (left right : Int) (subtract : Bool)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * ProgramAddSub.entryIndex subtract))
@@ -138,6 +168,35 @@ theorem run_workMul (state : State) (dest leftIndex rightIndex : Nat)
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ ProgramMul.multiplicationCallBudget (leftBits/32+1) (rightBits/32+1) ∧
       WorkCallResult state finish dest (left*right) := by
   obtain ⟨finish,steps,cycles,run,cost,result⟩ := run_mul_int state left right leftBits rightBits pc
+    (by rwa [lhs]) (by rwa [rhs])
+    (by rw [lhs]; exact workSlot_safe _ hl)
+    (by rw [rhs]; exact workSlot_safe _ hr)
+    (by rw [destination]; exact workSlot_safe _ hd)
+    (by rw [lhs,destination]; exact workSlot_disjoint _ _ hl hd leftApart)
+    (by rw [rhs,destination]; exact workSlot_disjoint _ _ hr hd rightApart)
+    leftBound rightBound capacity (mainStack_safe state sp)
+    (by rw [lhs]; exact workSlot_stack state _ hl sp)
+    (by rw [rhs]; exact workSlot_stack state _ hr sp)
+    (by rw [destination]; exact workSlot_stack state _ hd sp)
+  exact ⟨finish,steps,cycles,run,cost,⟨by simpa only [destination] using result.stored,
+    result.pc,result.effect dest destination hd sp⟩⟩
+
+theorem run_workMulDirect (state : State) (dest leftIndex rightIndex : Nat)
+    (left right : Int) (leftBits rightBits : Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2436))
+    (destination : state.getReg .x10 = workSlot dest)
+    (lhs : state.getReg .x11 = workSlot leftIndex)
+    (rhs : state.getReg .x12 = workSlot rightIndex)
+    (leftStored : StoresInt state (workSlot leftIndex) left)
+    (rightStored : StoresInt state (workSlot rightIndex) right)
+    (hd : dest < 288) (hl : leftIndex < 288) (hr : rightIndex < 288)
+    (leftApart : leftIndex ≠ dest) (rightApart : rightIndex ≠ dest)
+    (leftBound : left.natAbs ≤ 2^leftBits) (rightBound : right.natAbs ≤ 2^rightBits)
+    (capacity : leftBits/32+1 + (rightBits/32+1) ≤ 256)
+    (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles + 1 ≤ ProgramMul.multiplicationCallBudget (leftBits/32+1) (rightBits/32+1) ∧
+      WorkCallResult state finish dest (left*right) := by
+  obtain ⟨finish,steps,cycles,run,cost,result⟩ := run_mul_intDirect state left right leftBits rightBits pc
     (by rwa [lhs]) (by rwa [rhs])
     (by rw [lhs]; exact workSlot_safe _ hl)
     (by rw [rhs]; exact workSlot_safe _ hr)

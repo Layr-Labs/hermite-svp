@@ -39,8 +39,8 @@ theorem StableStored.frame {start finish : State} {k : Nat} {previous next B den
 
 theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
     (positiveIndex : 0<k) (hk : k<8) (hi : i<8) (hn : n≤8)
-    (pc : state.pc=BitVec.ofNat 64 (4096+4*423))
-    (control : MainSwapRows.Control state n k i)
+    (pc : state.pc=BitVec.ofNat 64 (4096+4*447))
+    (control : MainSwapRows.Control state n k i) (ptr : Pointers state k i)
     (stable : StableStored state k previous next B den)
     (aStored : StoresInt state (workSlot (64+8*i+k)) a)
     (bStored : StoresInt state (workSlot (64+8*i+(k-1))) b)
@@ -52,26 +52,28 @@ theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : I
     (currentQuotientBound : ((next*b-B*a)/den).natAbs ≤ 2^swapCoefficientBits k denBits pB nB k)
     (previousDivisible : den ∣ previous*a+B*b) (currentDivisible : den ∣ next*b-B*a) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles + 1 ≤ swapLaterIterationBudget k denBits pB nB ∧
-      finish.pc=BitVec.ofNat 64 (4096+4*(if i+1<n then 423 else 485)) ∧
-      MainSwapRows.Control finish n k (i+1) ∧ MainExceptColumn state finish ∧
+      finish.pc=BitVec.ofNat 64 (4096+4*(if i+1<n then 447 else 485)) ∧
+      MainSwapRows.Control finish n k (i+1) ∧ Pointers finish k (i+1) ∧ LaterExcept state finish ∧
       StableStored finish k previous next B den ∧
       StoresInt finish (workSlot (64+8*i+(k-1))) ((previous*a+B*b)/den) ∧
       StoresInt finish (workSlot (64+8*i+k)) ((next*b-B*a)/den) ∧
       (∀ slot,slot<288 → slot∉rowWritten k i → SlotMemoryEq state finish (workSlot slot)) := by
-  obtain ⟨middle,steps,cycles,run,budget,middlePc,middleControl,bResult,aResult,effect⟩ :=
-    run_row state n k i previous next B a b den denBits denBitsCap positiveIndex hk hi pc control
+  obtain ⟨middle,steps,cycles,run,budget,middlePc,middleControl,middlePtr,bResult,aResult,effect⟩ :=
+    run_row state n k i previous next B a b den denBits denBitsCap positiveIndex hk hi pc control ptr
       stable.previous stable.next stable.coefficient aStored bStored stable.denominator stable.prepared stable.one
       pB nB pBcap nBcap pairCap previousBound nextBound BBound aBound bBound denBound positive previousQuotientBound currentQuotientBound
       previousDivisible currentDivisible
   have fields := tailEnd_fields middle n i middlePc middleControl.column middleControl.dimension hi hn
-  have main : MainExceptColumn middle (tailEnd middle) := fun reg _ h21 => fields.2.2.2 reg h21
+  have main : LaterExcept middle (tailEnd middle) := fun reg kept =>
+    fields.2.2.2.1 reg kept.2.1 kept.2.2.2.2.1 kept.2.2.2.2.2.1
   have memory : ∀ slot,slot<288 → slot∉rowWritten k i →
       SlotMemoryEq state (tailEnd middle) (workSlot slot) := by
     intro slot inside outside
     exact (effect.memory slot inside outside).trans (fun _ _ => fields.2.2.1 _)
-  refine ⟨tailEnd middle,steps+2,cycles+2,run.thenDo (run_tail middle middlePc),
-    by unfold swapLaterIterationBudget; omega,fields.1,middleControl.after_column main fields.2.1,
-    (MainSwapRows.MainPreserved.exceptColumn effect.main).trans main,
+  refine ⟨tailEnd middle,steps+4,cycles+4,run.thenDo (run_tail middle middlePc),
+    by unfold swapLaterIterationBudget; omega,fields.1,Control.after_later middleControl main fields.2.1,
+    tail_pointers middle n k i middlePc middleControl.column middleControl.dimension hi hn middlePtr,
+    (LaterExcept.of_main effect.main).trans main,
     stable.after_row hk hi memory,?_,?_,memory⟩
   · exact bResult.frame (fun _ _ => fields.2.2.1 _)
   · exact aResult.frame (fun _ _ => fields.2.2.1 _)

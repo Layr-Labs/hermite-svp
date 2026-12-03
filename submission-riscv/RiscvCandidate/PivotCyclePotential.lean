@@ -111,6 +111,8 @@ theorem swap_cost_with_prefix {n k : Nat} (denBits : Nat) (positive : 0 < k) (in
     interval_cases k <;> decide
   have rows := Nat.mul_le_mul_left (swapLaterSplitBudget k denBits)
     (Nat.sub_le_sub_right dim (k + 1))
+  have setupOrder : (if k + 1 < n then 13 else 0) ≤ (if k + 1 < 8 then 13 else 0) := by
+    split_ifs <;> omega
   unfold swapAllowanceAt swapContinuationBudget swapRowsBudget
   omega
 
@@ -207,7 +209,7 @@ theorem pivotPotential_swap {n m : Nat} (a b : LLLState n m) (k : Nat)
 set_option maxHeartbeats 1200000 in
 theorem pivotPotential_initial {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 19898914 := by
+    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 19612388 := by
   have stored (i : Fin 7) :
       pivotCharge (LLLState.ofBasis basis) i ≤ chargeSum (i.val + 1) (swapCountBound (i.val + 1)) := by
     unfold pivotCharge

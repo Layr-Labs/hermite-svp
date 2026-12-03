@@ -336,8 +336,20 @@ theorem nqStage_fields (state : State) (sh lg : BitVec 6) (k v t p : Nat) (hk : 
     omega
   · intro reg h5 h8 h13; cases reg <;> simp_all [reg_zero]
 
+theorem nq_jal_fields (state : State) (off : BitVec 21) :
+    (execInstrBr state (.JAL .x0 off)).pc = state.pc + signExtend21 off ∧
+    (∀ address, (execInstrBr state (.JAL .x0 off)).getMem address = state.getMem address) ∧
+    (∀ reg, (execInstrBr state (.JAL .x0 off)).getReg reg = state.getReg reg) := by
+  simp only [execInstrBr, pc_set, reg_pc, reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq,
+    ↓reduceIte]
+  refine ⟨?_, fun _ => ?_, fun reg => ?_⟩
+  all_goals try (first | rfl | trivial)
+  cases reg <;> simp_all [reg_zero]
+
+/-- Four stages leave the top divisor limb in `[2^30, 2^32)`, which the estimate needs; the fifth
+stage's words (1932..1936) are skipped by a jump. -/
 def nqStagesInstructions : List Instr :=
-  nqStage 16 4 ++ nqStage 24 3 ++ nqStage 28 2 ++ nqStage 30 1 ++ nqStage 31 0
+  nqStage 16 4 ++ nqStage 24 3 ++ nqStage 28 2 ++ nqStage 30 1 ++ [.JAL .x0 20]
 def nqStagesEnd (state : State) : State := nqStagesInstructions.foldl execInstrBr state
 
 theorem nqStages_fields (state : State) (v : Nat) (hv : v < 2 ^ 32)
@@ -370,18 +382,18 @@ theorem nqStages_fields (state : State) (v : Nat) (hv : v < 2 ^ 32)
   set s4 := (nqStage 30 1).foldl execInstrBr s3
   have l4 := clzStep_lt 2 p3.1 p3.2 (by norm_num) l3.1
   set p4 := NQMath.clzStep 2 (p3.1, p3.2)
-  obtain ⟨a5, b5, c5, d5, e5⟩ := nqStage_fields s4 31 0 1 p4.1 p4.2 1932 rfl (by norm_num) rfl l4.1 (by omega)
-    (by norm_num) c4 a4 b4
-  refine ⟨a5, b5, c5, ?_, ?_⟩
-  · intro address; rw [d5, d4, d3, d2, d1]
+  obtain ⟨j1, j2, j3⟩ := nq_jal_fields s4 20
+  simp only [List.foldl_cons, List.foldl_nil]
+  refine ⟨by rw [j3]; exact a4, by rw [j3]; exact b4, by rw [j1, c4]; decide, ?_, ?_⟩
+  · intro address; rw [j2, d4, d3, d2, d1]
   · intro reg h5 h8 h13
-    rw [e5 reg h5 h8 h13, e4 reg h5 h8 h13, e3 reg h5 h8 h13, e2 reg h5 h8 h13, e1 reg h5 h8 h13]
+    rw [j3, e4 reg h5 h8 h13, e3 reg h5 h8 h13, e2 reg h5 h8 h13, e1 reg h5 h8 h13]
 
 theorem run_nqStages (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1912)) :
-    Runs Program.image state (nqStagesEnd state) 25 25 := by
+    Runs Program.image state (nqStagesEnd state) 21 21 := by
   apply run_path nqStagesInstructions
     [1912,1913,1914,1915,1916,1917,1918,1919,1920,1921,1922,1923,1924,1925,1926,1927,1928,1929,1930,1931,
-     1932,1933,1934,1935,1936] state rfl
+     1932] state rfl
   · intro i; fin_cases i <;> rfl
   · intro i; fin_cases i <;>
       simp [nqStagesInstructions, nqStage, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega

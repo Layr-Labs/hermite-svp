@@ -37,9 +37,9 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
       (values.basis k c).natAbs ≤ 2^19 ∧ (values.basis (k-1) c).natAbs ≤ 2^19)
     (prefixSmall : ∀ c, c<k-1 →
       (values.coefficient k c).natAbs ≤ 2^210 ∧ (values.coefficient (k-1) c).natAbs ≤ 2^210) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + swapRowsBudget n k + 2 + swapLaterSplitBudget k denBits * (n - (k + 1)) ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + swapRowsBudget n k + 2 + (if k + 1 < n then 13 else 0) + swapLaterSplitBudget k denBits * (n - (k + 1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧ MainSwapRows.Control finish n k n ∧
-      MainSwapRows.MainExceptColumn state finish ∧ OutputStored state finish n k values := by
+      MainSwapLater.LaterExcept state finish ∧ OutputStored state finish n k values := by
   have bound : k<8 := by omega
   obtain ⟨middle,frontSteps,frontCycles,frontRun,frontBudget,front⟩ :=
     run_front state n k values denBits denBitsCap positiveIndex hk hn pc control dimension input numStored oneStored
@@ -57,7 +57,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
       (fun r hr lower => laterQuotientBounds r lower hr)
       (fun r hr lower => laterDivisible r lower hr)
   refine ⟨finish,frontSteps+steps,frontCycles+cycles,frontRun.thenDo run,?_,finishPc,
-    finishControl,front.main.trans main,⟨?_,?_,?_,?_,?_,?_⟩⟩
+    finishControl,(MainSwapLater.LaterExcept.of_column front.main).trans main,⟨?_,?_,?_,?_,?_,?_⟩⟩
   · have split := Nat.mul_le_mul_right (n - (k + 1)) (swapLaterSplit_le pBcap nBcap pairCap)
     omega
   · exact front.pivot.frame (memory _ (by omega)

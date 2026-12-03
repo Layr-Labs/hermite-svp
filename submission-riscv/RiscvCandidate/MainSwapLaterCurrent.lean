@@ -7,8 +7,8 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
 theorem run_currentProducts (state : State) (n k i : Nat) (d a B b : Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
-    (hk : k<8) (hi : i<8) (pc : state.pc=BitVec.ofNat 64 (4096+4*445))
-    (control : MainSwapRows.Control state n k i)
+    (hk : k<8) (hi : i<8) (pc : state.pc=BitVec.ofNat 64 (4096+4*460))
+    (control : MainSwapRows.Control state n k i) (ptr : Pointers state k i)
     (dStored : StoresInt state (workSlot (192+(k+1))) d)
     (aStored : StoresInt state (workSlot (64+8*i+(k-1))) a)
     (BStored : StoresInt state (workSlot 274) B)
@@ -17,9 +17,9 @@ theorem run_currentProducts (state : State) (n k i : Nat) (d a B b : Int) (denBi
     (BBound : B.natAbs ≤ 2 ^ (denBits-1)) (bBound : b.natAbs ≤ 2 ^ (swapCoefficientBits k denBits pB nB k))
     :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
-      cycles + 4 + MainExecution.addSubCallBudget (swapCurrentNumeratorBits k denBits pB nB) +
-        (ExactDiv.exactDivPreBudget denBits (swapCoefficientBits k denBits pB nB k) + 8) ≤ swapLaterCurrentBudget k denBits pB nB ∧
-      finish.pc=BitVec.ofNat 64 (4096+4*463) ∧ MainSwapRows.Control finish n k i ∧
+      cycles + 3 + MainExecution.addSubCallBudget (swapCurrentNumeratorBits k denBits pB nB) +
+        (ExactDiv.exactDivPreBudget denBits (swapCoefficientBits k denBits pB nB k) + 4) ≤ swapLaterCurrentBudget k denBits pB nB ∧
+      finish.pc=BitVec.ofNat 64 (4096+4*468) ∧ MainSwapRows.Control finish n k i ∧ Pointers finish k i ∧
       StoresInt finish (workSlot 256) (d*a) ∧ StoresInt finish (workSlot 257) (B*b) ∧
       (d*a).natAbs ≤ 2^swapCurrentNumeratorBits k denBits pB nB ∧
       (B*b).natAbs ≤ 2^swapCurrentNumeratorBits k denBits pB nB ∧
@@ -39,20 +39,19 @@ theorem run_currentProducts (state : State) (n k i : Nat) (d a B b : Int) (denBi
       omega))
   obtain ⟨s1,t1,c1,run1,budget1,result1⟩ :=
     run_mulCall .mulNext state n k i d a nB (swapCoefficientBits k denBits pB nB (k- 1)) (by simp [IsMul]) hk hi pc
-      control dStored aStored dWidth aBound (by interval_cases k <;> simp [swapPreviousNumeratorBits,swapCurrentNumeratorBits,swapNumeratorBits,swapCoefficientBits,swapDetBits,gramDetBits] at denBitsCap pBcap nBcap ⊢ <;> omega)
+      control ptr dStored aStored dWidth aBound (by interval_cases k <;> simp [swapPreviousNumeratorBits,swapCurrentNumeratorBits,swapNumeratorBits,swapCoefficientBits,swapDetBits,gramDetBits] at denBitsCap pBcap nBcap ⊢ <;> omega)
   have B1 : StoresInt s1 (workSlot 274) B :=
     result1.effect.frame _ (by decide) (by simp [destination]) BStored
   have b1 : StoresInt s1 (workSlot (64+8*i+k)) b :=
     result1.effect.frame _ (by omega) (by simp [destination]; omega) bStored
   obtain ⟨s2,t2,c2,run2,budget2,result2⟩ :=
     run_mulCall .mulCoefficientCurrent s1 n k i B b (denBits-1) (swapCoefficientBits k denBits pB nB k) (by simp [IsMul]) hk hi
-      result1.pc (control.after result1.effect.main) B1 b1 BBound bBound (by interval_cases k <;> simp [swapPreviousNumeratorBits,swapCurrentNumeratorBits,swapNumeratorBits,swapCoefficientBits,swapDetBits,gramDetBits] at denBitsCap pBcap nBcap ⊢ <;> omega)
+      result1.pc (control.after result1.effect.main) (ptr.after result1.effect.main) B1 b1 BBound bBound (by interval_cases k <;> simp [swapPreviousNumeratorBits,swapCurrentNumeratorBits,swapNumeratorBits,swapCoefficientBits,swapDetBits,gramDetBits] at denBitsCap pBcap nBcap ⊢ <;> omega)
   have effect12 := result1.effect.trans result2.effect
   have first2 : StoresInt s2 (workSlot 256) (d*a) :=
     result2.effect.frame _ (by decide) (by simp [destination]) result1.stored
-  simp only [instructions, List.length_cons, List.length_nil] at budget1 budget2
   refine ⟨s2,t1+t2,c1+c2,run1.thenDo run2,
-    by unfold swapLaterCurrentBudget swapProductBudget; omega,result2.pc,control.after effect12.main,first2,
+    by unfold swapLaterCurrentBudget swapProductBudget; omega,result2.pc,control.after effect12.main,ptr.after effect12.main,first2,
     result2.stored,firstBound,secondWidth,?_⟩
   simpa [destination] using effect12
 

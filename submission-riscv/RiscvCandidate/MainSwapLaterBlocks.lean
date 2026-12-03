@@ -13,33 +13,40 @@ inductive Block
   deriving DecidableEq
 
 def callIndex : Block → Nat
-  | .mulPrevious => 423 | .mulCoefficient => 433 | .sum => 441 | .mulNext => 445
-  | .mulCoefficientCurrent => 455 | .dividePrevious => 463 | .difference => 471
-  | .divideCurrent => 475
+  | .mulPrevious => 447 | .mulCoefficient => 451 | .sum => 455 | .mulNext => 460
+  | .mulCoefficientCurrent => 464 | .dividePrevious => 468 | .difference => 472
+  | .divideCurrent => 477
 def callTarget : Block → Nat
-  | .mulPrevious | .mulCoefficient | .mulNext | .mulCoefficientCurrent => 707
-  | .sum => 586 | .difference => 588 | .dividePrevious | .divideCurrent => 2363
+  | .mulPrevious | .mulCoefficient | .mulNext | .mulCoefficientCurrent => 2436
+  | .sum | .difference => 1712 | .dividePrevious | .divideCurrent => 2363
+/-- Call setups: the slot pointers of the active row live in `x25`..`x28` (`Pointers`). -/
 def instructions : Block → List Instr
-  | .mulPrevious =>
-    [.LUI .x10 512,.SLLI .x11 .x20 12,.LUI .x15 448,.ADD .x11 .x11 .x15,
-     .SLLI .x12 .x21 3,.ADD .x12 .x12 .x19,.SLLI .x12 .x12 12,.LUI .x15 320,.ADD .x12 .x12 .x15,.JAL .x1 1100]
-  | .mulCoefficient =>
-    [.LUI .x10 513,.LUI .x11 530,
-     .SLLI .x12 .x21 3,.ADD .x12 .x12 .x20,.SLLI .x12 .x12 12,.LUI .x15 320,.ADD .x12 .x12 .x15,.JAL .x1 1068]
-  | .sum => [.LUI .x10 514,.LUI .x11 512,.LUI .x12 513,.JAL .x1 568]
-  | .mulNext =>
-    [.LUI .x10 512,.SLLI .x11 .x24 12,.LUI .x15 448,.ADD .x11 .x11 .x15,
-     .SLLI .x12 .x21 3,.ADD .x12 .x12 .x20,.SLLI .x12 .x12 12,.LUI .x15 320,.ADD .x12 .x12 .x15,.JAL .x1 1012]
-  | .mulCoefficientCurrent =>
-    [.LUI .x10 513,.LUI .x11 530,
-     .SLLI .x12 .x21 3,.ADD .x12 .x12 .x19,.SLLI .x12 .x12 12,.LUI .x15 320,.ADD .x12 .x12 .x15,.JAL .x1 980]
-  | .dividePrevious =>
-    [.SLLI .x10 .x21 3,.ADD .x10 .x10 .x20,.SLLI .x10 .x10 12,.LUI .x15 320,.ADD .x10 .x10 .x15,
-     .LUI .x11 514,.LUI .x12 529,.JAL .x1 7572]
-  | .difference => [.LUI .x10 514,.LUI .x11 512,.LUI .x12 513,.JAL .x1 456]
-  | .divideCurrent =>
-    [.SLLI .x10 .x21 3,.ADD .x10 .x10 .x19,.SLLI .x10 .x10 12,.LUI .x15 320,.ADD .x10 .x10 .x15,
-     .LUI .x11 514,.LUI .x12 529,.JAL .x1 7524]
+  | .mulPrevious => [.LUI .x10 512,.ADDI .x11 .x25 0,.ADDI .x12 .x27 0,.JAL .x1 7944]
+  | .mulCoefficient => [.LUI .x10 513,.LUI .x11 530,.ADDI .x12 .x28 0,.JAL .x1 7928]
+  | .sum => [.LUI .x10 514,.LUI .x11 512,.LUI .x12 513,.ADDI .x13 .x0 0,.JAL .x1 5012]
+  | .mulNext => [.LUI .x10 512,.ADDI .x11 .x26 0,.ADDI .x12 .x28 0,.JAL .x1 7892]
+  | .mulCoefficientCurrent => [.LUI .x10 513,.LUI .x11 530,.ADDI .x12 .x27 0,.JAL .x1 7876]
+  | .dividePrevious => [.ADDI .x10 .x28 0,.LUI .x11 514,.LUI .x12 529,.JAL .x1 7568]
+  | .difference => [.LUI .x10 514,.LUI .x11 512,.LUI .x12 513,.ADDI .x13 .x0 1,.JAL .x1 4944]
+  | .divideCurrent => [.ADDI .x10 .x27 0,.LUI .x11 514,.LUI .x12 529,.JAL .x1 7532]
+
+/-- Slot pointers of later row `i` kept in registers across the calls. -/
+structure Pointers (state : State) (k i : Nat) : Prop where
+  previous : state.getReg .x25 = workSlot (192+(k-1))
+  next : state.getReg .x26 = workSlot (192+(k+1))
+  current : state.getReg .x27 = workSlot (64+8*i+k)
+  low : state.getReg .x28 = workSlot (64+8*i+(k-1))
+  stride : state.getReg .x29 = BitVec.ofNat 64 32768
+
+theorem Pointers.after {start finish : State} {k i : Nat} (ptr : Pointers start k i)
+    (main : MainPreserved start finish) : Pointers finish k i := by
+  refine ⟨?_,?_,?_,?_,?_⟩
+  · rw [main .x25 (by simp [MainRegister])]; exact ptr.previous
+  · rw [main .x26 (by simp [MainRegister])]; exact ptr.next
+  · rw [main .x27 (by simp [MainRegister])]; exact ptr.current
+  · rw [main .x28 (by simp [MainRegister])]; exact ptr.low
+  · rw [main .x29 (by simp [MainRegister])]; exact ptr.stride
+
 def callEnd (block : Block) (state : State) : State := (instructions block).foldl execInstrBr state
 def returnIndex (block : Block) : Nat := callIndex block+(instructions block).length
 def destination (block : Block) (k i : Nat) : Nat :=
@@ -88,7 +95,7 @@ def IsMul (block : Block) : Prop :=
 def IsDivision (block : Block) : Prop := block=.dividePrevious ∨ block=.divideCurrent
 
 theorem callEnd_arguments (block : Block) (state : State) (n k i : Nat)
-    (control : MainSwapRows.Control state n k i) :
+    (control : MainSwapRows.Control state n k i) (ptr : Pointers state k i) :
     (callEnd block state).getReg .x10=workSlot (destination block k i) ∧
     (callEnd block state).getReg .x11=workSlot (leftIndex block k i) ∧
     (callEnd block state).getReg .x12=workSlot (rightIndex block k i) := by
@@ -96,11 +103,19 @@ theorem callEnd_arguments (block : Block) (state : State) (n k i : Nat)
   have previous:=control.previous
   have next:=control.next
   have column:=control.column
+  have p1:=ptr.previous
+  have p2:=ptr.next
+  have p3:=ptr.current
+  have p4:=ptr.low
   cases block <;>
     simp [callEnd,instructions,destination,leftIndex,rightIndex,execInstrBr,
-      reg_pc,reg_set,index,previous,next,column,MainLovasz.determinant_calc,
-      MainLovasz.coefficient_calc,MainLovasz.coefficient_calc_flat]
+      reg_pc,reg_set,p1,p2,p3,p4,signExtend12]
   all_goals simp [workSlot,indexedSlot,Program.basisBase]
+
+theorem callEnd_flag (state : State) :
+    (callEnd .sum state).getReg .x13 = ProgramAddSubFrame.signWord false ∧
+    (callEnd .difference state).getReg .x13 = ProgramAddSubFrame.signWord true := by
+  simp [callEnd,instructions,execInstrBr,reg_pc,reg_set,ProgramAddSubFrame.signWord,signExtend12]
 
 theorem return_aligned (block : Block) :
     BitVec.ofNat 64 (4096+4*returnIndex block) &&& ~~~(1#64)=

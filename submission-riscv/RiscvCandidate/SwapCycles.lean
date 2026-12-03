@@ -36,20 +36,20 @@ def swapLaterPreviousBudget (k denBits P N : Nat) : Nat :=
   swapProductBudget P (swapCoefficientBits k denBits P N k) +
     swapProductBudget (denBits-1) (swapCoefficientBits k denBits P N (k- 1)) +
     ExactDiv.exactDivPreBudget denBits (swapCoefficientBits k denBits P N (k-1)) +
-    MainExecution.addSubCallBudget (swapPreviousNumeratorBits k denBits P N) + 30
+    MainExecution.addSubCallBudget (swapPreviousNumeratorBits k denBits P N) + 13
 
 def swapLaterCurrentBudget (k denBits P N : Nat) : Nat :=
   swapProductBudget N (swapCoefficientBits k denBits P N (k- 1)) +
     swapProductBudget (denBits-1) (swapCoefficientBits k denBits P N k) +
     ExactDiv.exactDivPreBudget denBits (swapCoefficientBits k denBits P N k) +
-    MainExecution.addSubCallBudget (swapCurrentNumeratorBits k denBits P N) + 30
+    MainExecution.addSubCallBudget (swapCurrentNumeratorBits k denBits P N) + 13
 
 def swapPivotCopyBudget (denBits : Nat) : Nat :=
   MainExecution.copyCallBudget denBits +
     MainExecution.copyCallBudget (denBits-1) + 31
 
 def swapLaterIterationBudget (k denBits P N : Nat) : Nat :=
-  swapLaterPreviousBudget k denBits P N + swapLaterCurrentBudget k denBits P N + 3
+  swapLaterPreviousBudget k denBits P N + swapLaterCurrentBudget k denBits P N + 5
 
 theorem swapCoefficientBits_mono {k denBits P N P' N' c : Nat} (hP : P ≤ P') (hN : N ≤ N') :
     swapCoefficientBits k denBits P N c ≤ swapCoefficientBits k denBits P' N' c := by
@@ -135,6 +135,6 @@ coefficient prefixes before column `k-1` (210-bit entries), both loop entries in
 def swapRowsBudget (n k : Nat) : Nat := 18 + 15 * n + 39 * (k - 1)
 
 def swapContinuationBudget (n k denBits : Nat) : Nat :=
-  swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + swapRowsBudget n k + 6 + swapLaterSplitBudget k denBits * (n - (k + 1))
+  swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + swapRowsBudget n k + 6 + (if k + 1 < n then 13 else 0) + swapLaterSplitBudget k denBits * (n - (k + 1))
 
 end HermiteSVP.RiscvCandidate

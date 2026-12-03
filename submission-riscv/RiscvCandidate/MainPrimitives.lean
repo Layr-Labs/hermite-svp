@@ -184,6 +184,68 @@ theorem run_mul_int (state : State) (left right : Int) (leftBits rightBits : Nat
   refine ⟨sign,digits,stored,?_⟩
   rwa [lsEq,rsEq] at equal
 
+theorem run_addsub_intDirect (state : State) (left right : Int) (subtract : Bool) (operandBits : Nat)
+    (pc : state.pc=BitVec.ofNat 64 (4096+4*1712))
+    (flag : state.getReg .x13 = ProgramAddSubFrame.signWord subtract)
+    (leftStored : StoresInt state (state.getReg .x11) left)
+    (rightStored : StoresInt state (state.getReg .x12) right)
+    (leftSafe : SlotSafe (state.getReg .x11)) (rightSafe : SlotSafe (state.getReg .x12))
+    (destSafe : SlotSafe (state.getReg .x10))
+    (leftApart : SlotsDisjoint (state.getReg .x11) (state.getReg .x10))
+    (rightApart : SlotsDisjoint (state.getReg .x12) (state.getReg .x10))
+    (leftBound : left.natAbs≤2^operandBits) (rightBound : right.natAbs≤2^operandBits)
+    (capacity : operandBits / 32 + 1 < 256)
+    (stackSafe : RegionSafe (frameBase state) 144)
+    (leftStack : RegionsDisjoint (state.getReg .x11) 4096 (frameBase state) 144)
+    (rightStack : RegionsDisjoint (state.getReg .x12) 4096 (frameBase state) 144)
+    (destStack : RegionsDisjoint (state.getReg .x10) 4096 (frameBase state) 144) :
+    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps + 2 ≤ addSubCallBudget operandBits ∧
+      IntegerCallResult state finish (if subtract then left-right else left+right) := by
+  obtain ⟨ls,ld,lsStored,lsEq⟩:=leftStored
+  obtain ⟨rs,rd,rsStored,rsEq⟩:=rightStored
+  have llen : ld.length ≤ operandBits/32+1 := LimbCapacity.stored_length_le state _ ls ld operandBits lsStored (by rwa [lsEq])
+  have rlen : rd.length ≤ operandBits/32+1 := LimbCapacity.stored_length_le state _ rs rd operandBits rsStored (by rwa [rsEq])
+  obtain ⟨finish,steps,run,bound,result⟩:=ProgramAddSub.run_direct state ls rs subtract ld rd pc flag
+    lsStored rsStored leftSafe rightSafe destSafe leftApart rightApart (by omega) (by omega)
+  refine ⟨finish,steps,run,?_,⟨?_,result.2.1,result.2.2.1,result.2.2.2.1,result.2.2.2.2⟩⟩
+  · have maxBound : max ld.length rd.length ≤ operandBits/32+1 := max_le llen rlen
+    unfold addSubCallBudget
+    unfold ProgramAddSub.callCycles at bound
+    omega
+  · obtain ⟨sign,digits,stored,equal,_⟩:=result.1
+    refine ⟨sign,digits,stored,?_⟩
+    rw [equal]
+    simp only [ProgramAddSub.signedResultValue,lsEq,rsEq]
+    cases subtract <;> simp [sub_eq_add_neg]
+
+theorem run_mul_intDirect (state : State) (left right : Int) (leftBits rightBits : Nat)
+    (pc : state.pc=BitVec.ofNat 64 (4096+4*2436))
+    (leftStored : StoresInt state (state.getReg .x11) left)
+    (rightStored : StoresInt state (state.getReg .x12) right)
+    (leftSafe : SlotSafe (state.getReg .x11)) (rightSafe : SlotSafe (state.getReg .x12))
+    (destSafe : SlotSafe (state.getReg .x10))
+    (leftApart : SlotsDisjoint (state.getReg .x11) (state.getReg .x10))
+    (rightApart : SlotsDisjoint (state.getReg .x12) (state.getReg .x10))
+    (leftBound : left.natAbs≤2^leftBits) (rightBound : right.natAbs≤2^rightBits)
+    (capacity : leftBits/32+1+(rightBits/32+1)≤256)
+    (stackSafe : RegionSafe (frameBase state) 144)
+    (leftStack : RegionsDisjoint (state.getReg .x11) 4096 (frameBase state) 144)
+    (rightStack : RegionsDisjoint (state.getReg .x12) 4096 (frameBase state) 144)
+    (destStack : RegionsDisjoint (state.getReg .x10) 4096 (frameBase state) 144) :
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles + 1 ≤ ProgramMul.multiplicationCallBudget (leftBits/32+1) (rightBits/32+1) ∧
+      IntegerCallResult state finish (left*right) := by
+  obtain ⟨ls,ld,lsStored,lsEq⟩:=leftStored
+  obtain ⟨rs,rd,rsStored,rsEq⟩:=rightStored
+  have llen:=LimbCapacity.stored_length_le state _ ls ld leftBits lsStored (by rwa [lsEq])
+  have rlen:=LimbCapacity.stored_length_le state _ rs rd rightBits rsStored (by rwa [rsEq])
+  obtain ⟨finish,steps,cycles,run,bound,result⟩:=ProgramMul.run_mulDirect state ls rs ld rd pc (by change ld.length+rd.length≤256;omega)
+    destSafe leftSafe rightSafe leftApart rightApart lsStored rsStored
+  refine ⟨finish,steps,cycles,run,bound.trans
+    (ProgramMul.multiplicationCallBudget_mono llen rlen),⟨?_,result.pc,result.sp,result.saved,result.frame⟩⟩
+  obtain ⟨sign,digits,stored,equal,_⟩:=result.stored
+  refine ⟨sign,digits,stored,?_⟩
+  rwa [lsEq,rsEq] at equal
+
 theorem StoresInt.positive_headers {state : State} {address : BitVec 64} {value : Int}
     (stored : StoresInt state address value) (positive : 0<value) :
     state.getMem address=0#64 ∧ state.getMem (address+8#64)≠0#64 := by

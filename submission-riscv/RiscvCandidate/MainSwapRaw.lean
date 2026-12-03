@@ -44,7 +44,8 @@ theorem run_swap (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapContinuationBudget n k denBits ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if k=1 then 172 else 179)) ∧
       finish.getReg .x19=BitVec.ofNat 64 (max 1 (k-1)) ∧
-      (∀ reg,MainRegister reg → reg≠.x19 → reg≠.x21 → finish.getReg reg=state.getReg reg) ∧
+      (∀ reg,MainRegister reg → reg≠.x19 → reg≠.x21 → reg≠.x25 → reg≠.x26 → reg≠.x27 → reg≠.x28 →
+        reg≠.x29 → finish.getReg reg=state.getReg reg) ∧
       OutputStored state finish n k values := by
   obtain ⟨middle,steps,cycles,run,budget,middlePc,middleControl,main,output⟩ :=
     run_body state n k values denBits denBitsCap positiveIndex hk hn pc control dimension input numStored oneStored
@@ -61,7 +62,7 @@ theorem run_swap (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
     output.frame fields.2.2.1⟩
   · unfold swapContinuationBudget
     split <;> omega
-  · intro reg saved h19 h21
-    exact (fields.2.2.2 reg saved h19).trans (main reg saved h21)
+  · intro reg saved h19 h21 h25 h26 h27 h28 h29
+    exact (fields.2.2.2 reg saved h19).trans (main reg ⟨saved,h21,h25,h26,h27,h28,h29⟩)
 
 end HermiteSVP.RiscvCandidate.MainSwap

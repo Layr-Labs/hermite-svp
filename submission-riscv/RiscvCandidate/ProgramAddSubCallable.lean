@@ -108,6 +108,40 @@ theorem run_callable (state : State) (leftSign rightSign subtract : Bool) (left 
   · intro address outside _
     rw [omem address outside, memJ]
 
+/-- The `addsub64` block entered directly at word 1712 with the subtraction flag already in `x13`. -/
+theorem run_direct (state : State) (leftSign rightSign subtract : Bool) (left right : List Nat)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1712))
+    (flag : state.getReg .x13 = signWord subtract)
+    (leftStored : Stores state (state.getReg .x11) leftSign left)
+    (rightStored : Stores state (state.getReg .x12) rightSign right)
+    (leftSafe : SlotSafe (state.getReg .x11))
+    (rightSafe : SlotSafe (state.getReg .x12))
+    (destSafe : SlotSafe (state.getReg .x10))
+    (leftDisjoint : SlotsDisjoint (state.getReg .x11) (state.getReg .x10))
+    (rightDisjoint : SlotsDisjoint (state.getReg .x12) (state.getReg .x10))
+    (leftBound : left.length < 256) (rightBound : right.length < 256) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧
+      steps + 2 ≤ callCycles (max left.length right.length) ∧
+      CallResult state finish (signedResultValue subtract leftSign rightSign left right)
+        (max left.length right.length) := by
+  obtain ⟨finish, steps, run3, bound, out⟩ :=
+    AddSubWide.run_addsub64 state (state.getReg .x10) (state.getReg .x11) (state.getReg .x12) subtract
+      leftSign rightSign left right destSafe leftSafe rightSafe leftDisjoint rightDisjoint
+      leftStored rightStored leftBound rightBound pc rfl rfl rfl
+      (by rw [flag]; rfl)
+  obtain ⟨stored, opc, oregs, omem⟩ := out
+  refine ⟨finish, steps, run3, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · unfold callCycles; unfold AddSubWide.addsubCycles at bound; omega
+  · exact stored
+  · rw [opc]; rfl
+  · rw [oregs .x2 (by simp [MulWide.MulScratch])]
+  · intro i
+    have h : ¬ MulWide.MulScratch (savedReg i.val) := by
+      fin_cases i <;> simp [MulWide.MulScratch, savedReg, savedRegisters]
+    rw [oregs _ h]
+  · intro address outside _
+    rw [omem address outside]
+
 theorem callCycles_le (m : Nat) : callCycles m ≤ 37 * m + 96 := by unfold callCycles; omega
 
 attribute [irreducible] entryEnd

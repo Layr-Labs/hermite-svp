@@ -11,21 +11,21 @@ set_option maxHeartbeats 1000000
 theorem run_mulCall (block : Block) (state : State) (n k i : Nat)
     (left right : Int) (leftBits rightBits : Nat) (multiply : IsMul block)
     (hk : k<8) (hi : i<8) (pc : state.pc=BitVec.ofNat 64 (4096+4*callIndex block))
-    (control : MainSwapRows.Control state n k i)
+    (control : MainSwapRows.Control state n k i) (ptr : Pointers state k i)
     (leftStored : StoresInt state (workSlot (leftIndex block k i)) left)
     (rightStored : StoresInt state (workSlot (rightIndex block k i)) right)
     (leftBound : left.natAbs≤2^leftBits) (rightBound : right.natAbs≤2^rightBits)
     (capacity : leftBits/32+1+(rightBits/32+1)≤256) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ ProgramMul.multiplicationCallBudget (leftBits/32+1) (rightBits/32+1) + (instructions block).length ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ ProgramMul.multiplicationCallBudget (leftBits/32+1) (rightBits/32+1) + 3 ∧
       CallResult state finish block k i (left*right) := by
-  have target : callTarget block=707 ∧ (instructions block).length≤10 := by
+  have target : callTarget block=2436 ∧ (instructions block).length=4 := by
     rcases multiply with rfl|rfl|rfl|rfl <;> simp [callTarget,instructions]
   have ids:=indices block k i hk hi
-  have args:=callEnd_arguments block state n k i control
+  have args:=callEnd_arguments block state n k i control ptr
   have fields:=callEnd_control block state pc
   have prepare:=callEnd_effect block state
   obtain ⟨finish,steps,cycles,run,budget,result⟩ :=
-    run_workMul (callEnd block state) (destination block k i) (leftIndex block k i)
+    run_workMulDirect (callEnd block state) (destination block k i) (leftIndex block k i)
       (rightIndex block k i) left right leftBits rightBits
       (by simpa only [target.1] using fields.1) args.1 args.2.1 args.2.2
       (prepare.frame _ (by omega) (by simp) leftStored)
@@ -41,24 +41,27 @@ theorem run_mulCall (block : Block) (state : State) (n k i : Nat)
 theorem run_addCall (block : Block) (state : State) (n k i : Nat) (left right : Int) (operandBits : Nat)
     (add : block=.sum ∨ block=.difference) (hk : k<8) (hi : i<8)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*callIndex block))
-    (control : MainSwapRows.Control state n k i)
+    (control : MainSwapRows.Control state n k i) (ptr : Pointers state k i)
     (leftStored : StoresInt state (workSlot (leftIndex block k i)) left)
     (rightStored : StoresInt state (workSlot (rightIndex block k i)) right)
     (leftBound : left.natAbs≤2^operandBits) (rightBound : right.natAbs≤2^operandBits)
     (capacity : operandBits/32+1 < 256) :
-    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps ≤ addSubCallBudget operandBits + 4 ∧
+    ∃ finish steps,Runs Program.image state finish steps steps ∧ steps ≤ addSubCallBudget operandBits + 3 ∧
       CallResult state finish block k i (if block=.difference then left-right else left+right) := by
-  have target : callTarget block=ProgramAddSub.entryIndex (decide (block=.difference)) ∧
-      (instructions block).length≤4 := by
-    rcases add with rfl|rfl <;> simp [callTarget,instructions,ProgramAddSub.entryIndex]
+  have target : callTarget block=1712 ∧ (instructions block).length=5 := by
+    rcases add with rfl|rfl <;> simp [callTarget,instructions]
+  have flag : (callEnd block state).getReg .x13 = ProgramAddSubFrame.signWord (decide (block=.difference)) := by
+    rcases add with rfl|rfl
+    · simpa using (callEnd_flag state).1
+    · simpa using (callEnd_flag state).2
   have ids:=indices block k i hk hi
-  have args:=callEnd_arguments block state n k i control
+  have args:=callEnd_arguments block state n k i control ptr
   have fields:=callEnd_control block state pc
   have prepare:=callEnd_effect block state
   obtain ⟨finish,steps,run,budget,result⟩ :=
-    run_workAddSubBounded (callEnd block state) (destination block k i) (leftIndex block k i)
+    run_workAddSubDirect (callEnd block state) (destination block k i) (leftIndex block k i)
       (rightIndex block k i) left right (decide (block=.difference)) operandBits
-      (by simpa only [target.1] using fields.1) args.1 args.2.1 args.2.2
+      (by simpa only [target.1] using fields.1) flag args.1 args.2.1 args.2.2
       (prepare.frame _ (by omega) (by simp) leftStored)
       (prepare.frame _ (by omega) (by simp) rightStored)
       (by omega) (by omega) (by omega) ids.2.2.2.1 ids.2.2.2.2
@@ -86,21 +89,21 @@ theorem later_numerator_bound (d a B b : Int) (dBits aBits pBits bBits : Nat)
 theorem run_divCall (block : Block) (state : State) (n k i : Nat) (num den : Int) (numeratorBits divisorBits quotientBits : Nat)
     (divide : IsDivision block) (hk : k<8) (hi : i<8)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*callIndex block))
-    (control : MainSwapRows.Control state n k i)
+    (control : MainSwapRows.Control state n k i) (ptr : Pointers state k i)
     (numeratorStored : StoresInt state (workSlot (leftIndex block k i)) num)
     (prepared : ExactDiv.Prepared state (rightIndex block k i) den)
     (oneStored : StoresInt state (workSlot 282) 1)
     (numBound : num.natAbs ≤ 2 ^ numeratorBits) (denBound : den.natAbs ≤ 2 ^ divisorBits)
     (numRoom : numeratorBits ≤ 5506) (denRoom : divisorBits ≤ 5506) (positive : 0<den)
     (quotientBound : (num/den).natAbs ≤ 2^quotientBits) (divisible : den ∣ num) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ ExactDiv.exactDivPreBudget divisorBits quotientBits + 8 ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ ExactDiv.exactDivPreBudget divisorBits quotientBits + 4 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*returnIndex block) ∧
       StoresInt finish (workSlot (destination block k i)) (num/den) ∧
       WorkEffect state finish [destination block k i,280] := by
-  have target : callTarget block=2363 ∧ (instructions block).length≤8 := by
+  have target : callTarget block=2363 ∧ (instructions block).length=4 := by
     rcases divide with rfl|rfl <;> simp [callTarget,instructions]
   have ids:=indices block k i hk hi
-  have args:=callEnd_arguments block state n k i control
+  have args:=callEnd_arguments block state n k i control ptr
   have fields:=callEnd_control block state pc
   have prepare:=callEnd_effect block state
   have absBound : num.natAbs / den.natAbs ≤ 2 ^ quotientBits := by

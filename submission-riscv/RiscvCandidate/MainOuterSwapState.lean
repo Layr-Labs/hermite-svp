@@ -180,8 +180,8 @@ theorem outer_swapStored {n : Nat} (start finish : State) (basis : Hex.Matrix In
     (pc : finish.pc=BitVec.ofNat 64 (4096+4*(if (nativeOuter basis hn processed).index=1 then 172 else 179)))
     (ready : 1 < (nativeOuter basis hn processed).index → SkipReady basis hn (processed+1))
     (index : finish.getReg .x19=BitVec.ofNat 64 (max 1 ((nativeOuter basis hn processed).index-1)))
-    (registers : ∀ reg,MainRegister reg → reg≠.x19 → reg≠.x21 →
-      finish.getReg reg=start.getReg reg)
+    (registers : ∀ reg,MainRegister reg → reg≠.x19 → reg≠.x21 → reg≠.x25 → reg≠.x26 → reg≠.x27 →
+      reg≠.x28 → reg≠.x29 → finish.getReg reg=start.getReg reg)
     (output : MainSwap.OutputStored start finish n (nativeOuter basis hn processed).index
       (NativeSwap.valuesOf ((nativeOuter basis hn processed).state.sizeReduce
         (nativeOuter basis hn processed).index))) :
@@ -204,15 +204,15 @@ theorem outer_swapStored {n : Nat} (start finish : State) (basis : Hex.Matrix In
       have other : (nativeOuter basis hn processed).index ≠ 1 := one
       exact ⟨by simpa only [other,ite_false] using pc,ready (by show 1 < position.index; omega)⟩
   refine ⟨entry,?_,?_,?_,nextNative,?_,?_⟩
-  · exact (registers .x18 (by simp [MainRegister]) (by decide) (by decide)).trans tested.dimension
+  · exact (registers .x18 (by simp [MainRegister]) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).trans tested.dimension
   · rw [next]
     simpa only [max_comm] using index
-  · exact (registers .x23 (by simp [MainRegister]) (by decide) (by decide)).trans tested.fuel
+  · exact (registers .x23 (by simp [MainRegister]) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).trans tested.fuel
   · intro i
     have entry := tested.constants i
     rw [temporarySlot_work] at entry ⊢
     exact entry.frame (output.constants _ (by omega) (by have := i.isLt; omega))
-  · exact (registers .x2 (by simp [MainRegister]) (by decide) (by decide)).trans tested.control.stack
+  · exact (registers .x2 (by simp [MainRegister]) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).trans tested.control.stack
 
 
 theorem outer_swap_quotient_caps {n : Nat} (basis : Hex.Matrix Int n n)
