@@ -52,7 +52,7 @@ def nqTEnd (state : State) : State := nqTInstructions.foldl execInstrBr state
 
 set_option maxRecDepth 100000 in
 theorem nqTEnd_fields (state : State) (index L V s d W a n : Nat) (hi : index ≤ 8) (hL : 8 * L + 16 ≤ 4096)
-    (hV : 2 ^ 31 ≤ V) (hV' : V < 2 ^ 32) (hs : s < 32) (hd : d < 2 ^ 32) (ha : a < 2 ^ 32)
+    (hV : 2 ^ 30 ≤ V) (hV' : V < 2 ^ 32) (hs : s < 32) (hd : d < 2 ^ 32) (ha : a < 2 ^ 32)
     (hW : W * 2 ^ s < 2 ^ 64) (hN : W * 2 ^ s + a / 2 ^ (32 - s) < 2 ^ 64)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1937))
     (r8 : state.getReg .x8 = BitVec.ofNat 64 V) (r5 : state.getReg .x5 = BitVec.ofNat 64 s)
@@ -481,7 +481,7 @@ theorem nq_shift (V L s : ℕ) (hL : 1 ≤ L) (hs : s < 32) :
 open ExactDivMath in
 theorem nq_estimate (A D n L s : ℕ) (hL : 1 ≤ L) (hn : n ≤ 1) (hnA : n ≤ A) (hD : 0 < D)
     (hDhi : D < B ^ L) (hQ : (A - n) / D ≤ 2 ^ 29) (hs : s < 32)
-    (hV : 2 ^ 31 ≤ D / B ^ (L - 1) * 2 ^ s) (hV' : D / B ^ (L - 1) * 2 ^ s < 2 ^ 32) :
+    (hV : 2 ^ 30 ≤ D / B ^ (L - 1) * 2 ^ s) (hV' : D / B ^ (L - 1) * 2 ^ s < 2 ^ 32) :
     let d1 := if 2 ≤ L then D / B ^ (L - 2) % B else 0
     let a2 := if 2 ≤ L then A / B ^ (L - 2) % B else 0
     let W := A / B ^ L % B * 2 ^ 32 + A / B ^ (L - 1) % B
@@ -570,7 +570,7 @@ theorem run_nqMain (state : State) (index L La A D n : ℕ) (hi : index ≤ 8) (
     (memA : ∀ j < La, state.getMem (wordAddress (workSlot 256) (16 + 8 * j)) =
       BitVec.ofNat 64 (A / B ^ j % B))
     (mn : state.getMem (workSlot 256) = BitVec.ofNat 64 n) :
-    ∃ finish steps, Runs Program.image state finish steps (77 + 14 * L) ∧
+    ∃ finish steps, Runs Program.image state finish steps (73 + 14 * L) ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 213) ∧
       finish.getReg .x12 = BitVec.ofNat 64 (((A - n) / D + 1) / 2) ∧
       finish.getMem (0x210000#64 + 0#64) = BitVec.ofNat 64
@@ -693,7 +693,7 @@ theorem run_nqMain (state : State) (index L La A D n : ℕ) (hi : index ≤ 8) (
   have run5 := run_nqTail s4 L (by omega) pc4 l6
   rw [keq] at w0 w8 w16 x12F
   have run := (((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5
-  rw [show 18 + 25 + 20 + 14 * L + 14 = 77 + 14 * L by ring] at run
+  rw [show 18 + 21 + 20 + 14 * L + 14 = 73 + 14 * L by ring] at run
   refine ⟨_, _, run, pc5, x12F, w0, w8, w16, ?_, ?_⟩
   · intro address a0 a8 a16
     rw [hmem5 address a0 a8 a16, hmem4, hmem3, hmem2, hmem1]
@@ -758,7 +758,7 @@ theorem run_nqBlock (state : State) (index : Nat) (neg : Bool) (ad dd : List Nat
     (sA : Stores state (workSlot 256) neg ad) (sD : Stores state (workSlot (192 + index)) false dd)
     (hdd : dd ≠ []) (hlen : dd.length ≤ 9)
     (hQ : (limbValue ad - (if neg then 1 else 0)) / limbValue dd ≤ 2 ^ 29) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 78 + 14 * dd.length ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 74 + 14 * dd.length ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 213) ∧
       finish.getReg .x12 = BitVec.ofNat 64 (((limbValue ad - (if neg then 1 else 0)) / limbValue dd + 1) / 2) ∧
       (0 < ((limbValue ad - (if neg then 1 else 0)) / limbValue dd + 1) / 2 → Stores finish (workSlot 272)

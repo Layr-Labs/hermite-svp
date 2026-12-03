@@ -72,6 +72,38 @@ theorem run_cpro (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 24
   · intro i; fin_cases i <;> rfl
   · intro i; fin_cases i <;> rfl
 
+/-! ### Pivot stub for `j = 0` (260..263): set the target pointer and enter the fused pivot update -/
+
+def zpInstructions : List Instr :=
+  [.SLLI .x10 .x19 15, .LUI .x15 320, .ADD .x10 .x10 .x15, .JAL .x0 (BitVec.ofInt 21 (-264))]
+def zpEnd (state : State) : State := zpInstructions.foldl execInstrBr state
+
+theorem zpEnd_fields (state : State) (k : Nat) (hk : k < 8)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 260))
+    (rk : state.getReg .x19 = BitVec.ofNat 64 k) :
+    (zpEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 197) ∧
+    (zpEnd state).getReg .x10 = workSlot (64 + 8 * k) ∧
+    (∀ address, (zpEnd state).getMem address = state.getMem address) ∧
+    (∀ reg, reg ≠ .x10 → reg ≠ .x15 → (zpEnd state).getReg reg = state.getReg reg) := by
+  simp only [zpEnd, zpInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
+    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq,
+    ↓reduceIte, pc, rk, lui320, reg_zero, ext0, BitVec.add_zero, shl15]
+  refine ⟨by first | (simp [signExtend21]; done) | (simp [signExtend21]; rfl) | decide | bv_omega,
+    rowBase_word k hk, fun _ => trivial, ?_⟩
+  intro reg h10 h15; cases reg <;> simp_all [reg_zero]
+
+set_option maxRecDepth 100000 in
+theorem run_zp (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 260)) :
+    Runs Program.image state (zpEnd state) 4 4 := by
+  apply run_path zpInstructions [260,261,262,263] state rfl
+  · intro i; fin_cases i <;> rfl
+  · intro i; fin_cases i <;>
+      simp [zpInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;>
+      first | bv_omega | (simp [signExtend21]; done) | rfl
+  · intro i; fin_cases i <;> decide
+  · intro i; fin_cases i <;> rfl
+  · intro i; fin_cases i <;> rfl
+
 /-! ### Per-coordinate head (268..281) -/
 
 def cbodyInstructions : List Instr :=

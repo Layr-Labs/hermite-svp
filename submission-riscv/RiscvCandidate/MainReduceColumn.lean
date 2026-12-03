@@ -142,7 +142,7 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
       ((qRegs .x20 (by simp [MainRegister])).trans rj)
       ((qRegs .x24 (by simp [MainRegister])).trans rnext)
       (by have := k.isLt; omega) nle k.isLt hjk
-      (quotientResult.stored qnz) (afterQ.determinants ⟨j.val+1,by omega⟩)
+      (quotientResult.stored qnz) qnz (afterQ.determinants ⟨j.val+1,by omega⟩)
       (afterQ.coefficients k j (by omega)) sourceBasis targetBasis sourceCoeff targetCoeff
       qBound dBound (grow_bound bounds.pivot (by
         unfold reductionCoefficientBits reductionPrefixBits reductionInitialBits reductionGrowthBits

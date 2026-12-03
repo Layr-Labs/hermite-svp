@@ -246,7 +246,7 @@ theorem clz_stage (v k : ℕ) (hk : k ≤ 16) (lo : 2 ^ (32 - 2 * k) ≤ v) (hi 
 def clzStep (k : ℕ) (p : ℕ × ℕ) : ℕ × ℕ :=
   if p.1 / 2 ^ (32 - k) = 0 then (p.1 * 2 ^ k, p.2 + k) else p
 
-def clzAll (v : ℕ) : ℕ × ℕ := clzStep 1 (clzStep 2 (clzStep 4 (clzStep 8 (clzStep 16 (v, 0)))))
+def clzAll (v : ℕ) : ℕ × ℕ := clzStep 2 (clzStep 4 (clzStep 8 (clzStep 16 (v, 0))))
 
 theorem clzStep_spec (k v s : ℕ) (hk : k ≤ 16) (lo : 2 ^ (32 - 2 * k) ≤ v) (hi : v < 2 ^ 32) :
     2 ^ (32 - k) ≤ (clzStep k (v, s)).1 ∧ (clzStep k (v, s)).1 < 2 ^ 32 ∧
@@ -261,7 +261,7 @@ theorem clzStep_spec (k v s : ℕ) (hk : k ≤ 16) (lo : 2 ^ (32 - 2 * k) ≤ v)
     exact ⟨st.1, st.2, by simp, le_refl _, by omega⟩
 
 theorem clzAll_spec (v : ℕ) (h0 : 1 ≤ v) (hv : v < 2 ^ 32) :
-    (clzAll v).1 = v * 2 ^ (clzAll v).2 ∧ 2 ^ 31 ≤ (clzAll v).1 ∧ (clzAll v).1 < 2 ^ 32 ∧ (clzAll v).2 < 32 := by
+    (clzAll v).1 = v * 2 ^ (clzAll v).2 ∧ 2 ^ 30 ≤ (clzAll v).1 ∧ (clzAll v).1 < 2 ^ 32 ∧ (clzAll v).2 < 32 := by
   unfold clzAll
   obtain ⟨a1, b1, c1, d1, e1⟩ := clzStep_spec 16 v 0 (by norm_num) (by simpa using h0) hv
   set p1 := clzStep 16 (v, 0)
@@ -271,11 +271,8 @@ theorem clzAll_spec (v : ℕ) (h0 : 1 ≤ v) (hv : v < 2 ^ 32) :
   set p3 := clzStep 4 (p2.1, p2.2)
   obtain ⟨a4, b4, c4, d4, e4⟩ := clzStep_spec 2 p3.1 p3.2 (by norm_num) (by simpa using a3) b3
   set p4 := clzStep 2 (p3.1, p3.2)
-  obtain ⟨a5, b5, c5, d5, e5⟩ := clzStep_spec 1 p4.1 p4.2 (by norm_num) (by simpa using a4) b4
-  set p5 := clzStep 1 (p4.1, p4.2)
-  refine ⟨?_, by simpa using a5, b5, by omega⟩
-  rw [c5, c4, c3, c2, c1, mul_assoc, mul_assoc, mul_assoc, mul_assoc, ← pow_add, ← pow_add, ← pow_add,
-    ← pow_add]
+  refine ⟨?_, by simpa using a4, b4, by omega⟩
+  rw [c4, c3, c2, c1, mul_assoc, mul_assoc, mul_assoc, ← pow_add, ← pow_add, ← pow_add]
   congr 2
   omega
 

@@ -23,7 +23,7 @@ theorem reductionReset_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (
   · intro reg different; cases reg <;> simp_all [reg_zero]
   · intro address; trivial
 
-def coefficientHeadInstructions : List Instr := [.ADDI .x21 .x0 0,.BEQ .x20 .x0 104]
+def coefficientHeadInstructions : List Instr := [.ADDI .x21 .x0 0,.BEQ .x20 .x0 76]
 def coefficientHead (state : State) : State := coefficientHeadInstructions.foldl execInstrBr state
 theorem run_coefficientHead (state : State) (pc : state.pc = BitVec.ofNat 64 (4096+4*240)) :
     Runs Program.image state (coefficientHead state) 2 2 := by
@@ -36,7 +36,7 @@ theorem run_coefficientHead (state : State) (pc : state.pc = BitVec.ofNat 64 (40
 theorem coefficientHead_fields (state : State) (j : Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*240))
     (rj : state.getReg .x20 = BitVec.ofNat 64 j) (hj : j < 8) :
-    (coefficientHead state).pc = BitVec.ofNat 64 (4096+4*(if j = 0 then 267 else 242)) ∧
+    (coefficientHead state).pc = BitVec.ofNat 64 (4096+4*(if j = 0 then 260 else 242)) ∧
     (coefficientHead state).getReg .x21 = 0#64 ∧
     (∀ reg, reg ≠ .x21 → (coefficientHead state).getReg reg = state.getReg reg) ∧
     (∀ address, (coefficientHead state).getMem address = state.getMem address) := by

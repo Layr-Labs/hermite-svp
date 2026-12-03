@@ -27,7 +27,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     (rj : state.getReg .x20 = BitVec.ofNat 64 j)
     (rnext : state.getReg .x24 = BitVec.ofNat 64 (j+1))
     (hn : 0 < n) (nle : n ≤ 8) (hk : k < n) (hjk : j < k)
-    (qStored : StoresInt state (workSlot 272) q)
+    (qStored : StoresInt state (workSlot 272) q) (qnz : q ≠ 0)
     (dStored : StoresInt state (determinantSlot (j+1)) d)
     (pivotStored : StoresInt state (coefficientSlot k j) pivot)
     (bsStored : ∀ col, col < n → state.getMem (basisSlot j col) = BitVec.ofInt 64 (bs col))
@@ -56,7 +56,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
       ((resetRegs .x19 (by simp [MainRegister]) (by decide)).trans rk)
       ((resetRegs .x20 (by simp [MainRegister]) (by decide)).trans rj)
       ((resetRegs .x18 (by simp [MainRegister]) (by decide)).trans rn)
-      (by simpa only [temporarySlot_work] using qStored.frame (resetFrame _))
+      (by simpa only [temporarySlot_work] using qStored.frame (resetFrame _)) qnz
       (fun col hc => (shadow_of_frame (resetFrame _)).trans (bsStored col hc))
       (fun col hc => (shadow_of_frame (resetFrame _)).trans (btStored col hc))
       qBound
@@ -118,19 +118,27 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
       PivotResult coeffEnd finish k j (pivot-q*d) := by
     by_cases empty : j = 0
     · subst j
-      obtain ⟨finish,pivotSteps,pivotCycles,pivotRun,pivotCost,pivotResult⟩ :=
-        run_pivot coeffStart k 0 (0+1) q d pivot (35*(0+1)) (35*(0+1)+27) (by omega) (by omega)
-          (by simpa only [lt_self_iff_false,ite_false,reduceRowTailIndex,↓reduceIte] using headPc.1)
+      obtain ⟨finish,pivotSteps,pivotCycles,pivotRun,pivotCost,stored,fpc,main,frame⟩ :=
+        run_zeroPivot coeffStart k (0+1) q d pivot (max (35*(0+1)) (35*(0+1)+27)) (by omega) (by omega)
+          (by omega)
+          (by simpa using headPc.1)
           ((headRegs .x19 (by simp [MainRegister]) (by decide)).trans rk)
-          ((headRegs .x20 (by simp [MainRegister]) (by decide)).trans rj)
           ((headRegs .x24 (by simp [MainRegister]) (by decide)).trans rnext)
-          (by omega) (by omega) (by omega) q272
-          (by simpa only [determinantSlot_work] using dStart)
-          (by simpa only [coefficientSlot_work] using pivotStart) qBound dBound pivotBound qdBound
-          ((headRegs .x2 (by simp [MainRegister]) (by decide)).trans sp)
+          ((headPc.2.2.1 .x16 (by decide)).trans basisResult.qReg)
+          dStart (by simpa using pivotStart)
+          qBound (dBound.trans (Nat.pow_le_pow_right (by norm_num) (le_max_left _ _)))
+          (pivotBound.trans (Nat.pow_le_pow_right (by norm_num) (le_max_right _ _)))
       refine ⟨coeffStart,finish,0,0,pivotSteps,pivotCycles,Runs.zero _ _,pivotRun,
-        by simp only [coefRowCost,ite_true]; omega,fun _ _ _ => rfl,
-        fun _ _ _ _ _ => SlotMemoryEq.refl _ _,fun col hc => by omega,pivotResult⟩
+        by simp only [coefRowCost,ite_true,pivotCycleBudget]; omega,fun _ _ _ => rfl,
+        fun _ _ _ _ _ => SlotMemoryEq.refl _ _,fun col hc => by omega,?_⟩
+      refine ⟨by rw [coefficientSlot_work, Nat.add_zero]; exact stored,fpc,main,?_⟩
+      intro index hi outside offset ho
+      apply frame
+      intro w hw o oo
+      simp only [List.mem_singleton] at hw
+      subst hw
+      simp only [List.mem_cons,List.not_mem_nil,or_false,not_or,reduceRowWork,ite_true] at outside
+      exact (ws_ne index _ offset o hi (by omega) ho oo (by omega))
     · obtain ⟨coeffEnd,coeffSteps,coeffCycles,coeffRun,coeffCost,inv⟩ :=
         run_coefRow coeffStart k j q cs ct (by omega) (by omega) (by omega) (by omega)
           (by simpa only [empty,ite_false,reduceRowIndex,↓reduceIte] using headPc.1)
@@ -158,8 +166,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
           (pivotBound.trans (Nat.pow_le_pow_right (by norm_num) (le_max_right _ _)))
       refine ⟨coeffEnd,finish,coeffSteps,coeffCycles,pivotSteps,pivotCycles,coeffRun,pivotRun,?_,
         inv.registers,inv.memory,?_,?_⟩
-      · have := coefPrefixCost_ge j empty
-        unfold coefRowCost pivotCycleBudget; rw [if_neg empty]; omega
+      · unfold coefRowCost pivotCycleBudget; rw [if_neg empty]; omega
       · intro col hc
         simpa only [hc,ite_true] using inv.targetStored col hc
       · refine ⟨by simpa only [coefficientSlot_work] using stored,fpc,main,?_⟩
@@ -181,7 +188,7 @@ theorem run_reduceRows (state : State) (n k j : Nat) (q d pivot : Int)
     ((((run_reductionReset state pc).thenDo basisRun).thenDo
       (run_coefficientHead basisEnd basisPc)).thenDo coeffRun).thenDo pivotRun,
     by
-      have nb : 20 + 11 * n ≤ 108 := by omega
+      have nb : 17 + 11 * n ≤ 105 := by omega
       unfold reductionRowBudget
       omega,?_,?_,?_,pivotResult.stored,?_,coeffMemory.trans pivotResult.effect.pivotMemory⟩
   · exact pivotResult.pc

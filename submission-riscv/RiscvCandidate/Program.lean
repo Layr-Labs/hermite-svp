@@ -262,7 +262,7 @@ def code : List (BitVec 32) := [
   0x12060663, -- beq 12 0 288
   0x00000a93, -- addi x21,x0,0
   -- reduce_basis:
-  0x3a90106f, -- jal 0 1985
+  0x3b50106f, -- jal 0 1988
   0x002105b7, -- lui x11,528
   0x003a1613, -- slli x12,x20,3
   0x01560633, -- add x12,x12,x21
@@ -288,7 +288,7 @@ def code : List (BitVec 32) := [
   0x001a8a93, -- addi x21,x21,1
   0xfb2ae0e3, -- bltu x21,x18,reduce_basis
   0x00000a93, -- addi x21,x0,0
-  0x060a0463, -- beq x20,x0,reduce_pivot
+  0x040a0663, -- beq 20 0 260
   -- reduce_nu:
   0x00f99513, -- slli 10 19 15
   0x001407b7, -- lui 15 320
@@ -308,10 +308,10 @@ def code : List (BitVec 32) := [
   0x00000013, -- addi 0 0 0
   0x00000013, -- addi 0 0 0
   0x00000013, -- addi 0 0 0
-  0x00000013, -- nop
-  0x00000013, -- nop
-  0x00000013, -- nop
-  0x00000013, -- nop
+  0x00f99513, -- slli 10 19 15
+  0x001407b7, -- lui 15 320
+  0x00f50533, -- add 10 10 15
+  0xef9ff06f, -- jal 0 197
   0x00000013, -- nop
   0x001a8a93, -- addi x21,x21,1
   0xfb4ae0e3, -- bltu x21,x20,reduce_nu
@@ -2100,7 +2100,7 @@ def code : List (BitVec 32) := [
   0x00169693, -- .slli .x13 .x13 1
   0x00d41433, -- .sll .x8 .x8 .x13
   0x00d282b3, -- .add .x5 .x5 .x13
-  0x01f45693, -- .srli .x13 .x8 31
+  0x0140006f, -- jal 0 1937
   0x0016b693, -- .sltiu .x13 .x13 1
   0x00069693, -- .slli .x13 .x13 0
   0x00d41433, -- .sll .x8 .x8 .x13
@@ -2156,11 +2156,11 @@ def code : List (BitVec 32) := [
   -- brow (size reduction of one basis row: quotient decoded once, 44 cycles per coordinate):
   0x00000013, -- addi 0 0 0
   0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
   0x002103b7, -- lui 7 528
-  0x0083b403, -- ld 8 7 8
   0x0103b483, -- ld 9 7 16
-  0x40800433, -- sub 8 0 8
-  0x0084f4b3, -- and 9 9 8
   0x0003b403, -- ld 8 7 0
   0x40800433, -- sub 8 0 8
   0x0084c4b3, -- xor 9 9 8

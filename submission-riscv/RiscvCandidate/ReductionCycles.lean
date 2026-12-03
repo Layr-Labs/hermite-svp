@@ -11,7 +11,7 @@ def reductionDivisorBits (index : Nat) : Nat := 35 * index + 1
 /-- The nearest-quotient block (`NQRun.lean`): `85 + 14·L` cycles for a divisor
 of `L ≤ ⌊35·index/32⌋ + 1` limbs. -/
 def reductionDivisionBudget (_rank index : Nat) : Nat :=
-  79 + 14 * (35 * index / 32 + 1)
+  75 + 14 * (35 * index / 32 + 1)
 
 /-- Magnitude exponent of the source coordinate at a column: 19 bits for basis
 coordinates, and half of the column's Gram determinant cap for coefficients. -/
@@ -50,20 +50,20 @@ def coefPrefixCost : Nat → Nat
   | 0 => 0
   | count + 1 => coefPrefixCost count + (55 + 25 * (coordinateUpdateBits true count / 32 + 1))
 
-/-- The coefficient row of a column `j ≥ 1` (7-cycle prologue and the coordinates), less the
-15 cycles that its fused pivot update (`56 + 25·N`) saves against `pivotCycleBudget`. -/
-def coefRowCost (j : Nat) : Nat := if j = 0 then 0 else coefPrefixCost j - 8
+/-- The coefficient row of a column `j ≥ 1`: its 7-cycle prologue and the coordinates, plus the
+cycles its pivot update (`56 + 25·N`, entered from the loop) needs beyond `pivotCycleBudget` (`- 3`). -/
+def coefRowCost (j : Nat) : Nat := if j = 0 then 0 else coefPrefixCost j + 4
 
 theorem coefPrefixCost_ge (j : Nat) (positive : j ≠ 0) : 55 ≤ coefPrefixCost j := by
   obtain ⟨i, rfl⟩ := Nat.exists_eq_succ_of_ne_zero positive
   rw [coefPrefixCost]; omega
 
-/-- Final update `ν[k][j] -= q·d_(j+1)` of one reduction column. -/
+/-- Final update `ν[k][j] -= q·d_(j+1)` through the stub at 260 (`j = 0`). -/
 def pivotCycleBudget (divisorBits updateBits : Nat) : Nat :=
-  71 + 25 * (max divisorBits updateBits / 32 + 1)
+  59 + 25 * (max divisorBits updateBits / 32 + 1)
 
 def reductionRowBudget (column : Nat) : Nat :=
-  108 + coefRowCost column + 3 +
+  105 + coefRowCost column + 3 +
     pivotCycleBudget (35 * (column + 1)) (35 * (column + 1) + 27)
 
 /-- The probe block (word 177 → 2194): store `2a` by a shift loop, then enter the
