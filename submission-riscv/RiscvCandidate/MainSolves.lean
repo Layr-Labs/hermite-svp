@@ -10,7 +10,7 @@ open Riscv RiscvZkvm.Rv64 MainExecution
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
-def baselineCycleBound : Nat := 24276574
+def baselineCycleBound : Nat := 24092399
 
 /-- Input decoding, exact integer LLL, output serialization, and successful HALT
 all run within one fixed cycle bound over the complete admitted input family. -/
@@ -56,6 +56,7 @@ theorem solves : RiscvSolvesWithin Program.image baselineCycleBound := by
     rw [extended,halt]
     exact ⟨rfl,short,budget⟩
 
+set_option maxRecDepth 40000 in
 theorem certificate : RiscvCertificate Program.image baselineCycleBound := by
   exact ⟨by decide,Program.image_valid,by decide,by decide,solves⟩
 

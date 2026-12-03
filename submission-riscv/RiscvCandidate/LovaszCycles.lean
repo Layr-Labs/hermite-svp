@@ -28,12 +28,14 @@ theorem lovaszMulBudget_mono {a b a' b' : Nat} (ha : a ≤ a') (hb : b ≤ b') :
 
 /-- Width of the pair product `d_(k+1)·d_(k-1)` when the two operand bit sizes sum to at most `2b+1`. -/
 def lovaszPairBudget (b : Nat) : Nat :=
-  53 + 21 * ((2*b+1)/64+2) + 5 * (((2*b+1)/64+2) * ((2*b+1)/64+2))
+  61 + 21 * ((2*b+1)/64+2) + 5 * (((2*b+1)/64+2) * ((2*b+1)/64+2))
 
 theorem lovaszMulBudget_pair {a c b : Nat} (sum : a + c ≤ 2*b+1) :
     lovaszMulBudget a c ≤ lovaszPairBudget b := by
-  unfold lovaszMulBudget ProgramMul.multiplicationCallBudget MulWide.mul64Cycles lovaszPairBudget
+  unfold lovaszMulBudget ProgramMul.multiplicationCallBudget MulWide.mul64Cycles MulWide.mwCycles lovaszPairBudget
   split_ifs
+  · have : 2 ≤ (2 * b + 1) / 64 + 2 := by omega
+    nlinarith
   · have : 2 ≤ (2 * b + 1) / 64 + 2 := by omega
     nlinarith
   unfold MulWide.mul64SlowCycles

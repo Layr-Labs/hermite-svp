@@ -1,6 +1,6 @@
 import RiscvCandidate.ProgramMulResult
 import RiscvCandidate.ProgramFrameSpec
-import RiscvCandidate.MulFast
+import RiscvCandidate.MulFast2
 
 namespace HermiteSVP.RiscvCandidate.ProgramMul
 
@@ -29,7 +29,7 @@ def multiplicationCallBudget (leftCount rightCount : Nat) : Nat :=
 theorem multiplicationCallBudget_mono {l r lmax rmax : Nat}
     (left : l ≤ lmax) (right : r ≤ rmax) :
     multiplicationCallBudget l r ≤ multiplicationCallBudget lmax rmax := by
-  unfold multiplicationCallBudget MulWide.mul64Cycles MulWide.mul64SlowCycles
+  unfold multiplicationCallBudget MulWide.mul64Cycles MulWide.mwCycles MulWide.mul64SlowCycles
   have a : (l + 1) / 2 ≤ (lmax + 1) / 2 := Nat.div_le_div_right (by omega)
   have b : (r + 1) / 2 ≤ (rmax + 1) / 2 := Nat.div_le_div_right (by omega)
   have c := Nat.mul_le_mul a b
