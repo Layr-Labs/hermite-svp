@@ -20,8 +20,10 @@ structure QuotientResult (start finish : State) (value : Int) : Prop where
   effect : WorkEffect start finish [257,258,272,280,281]
 
 theorem run_nearestQuotient (state : State) (index rank : Nat) (a : Int) (d : Nat)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1887))
-    (counter : state.getReg .x24 = BitVec.ofNat 64 index)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1893))
+    (r3 : state.getReg .x3 = state.getMem (workSlot 256 + 8))
+    (r4 : state.getReg .x4 = state.getMem (workSlot (192 + index) + 8))
+    (r10 : state.getReg .x10 = workSlot 256) (r11 : state.getReg .x11 = workSlot (192 + index))
     (indexBound : index ≤ 8) (rankBound : rank ≤ 7)
     (doubleStored : StoresInt state (workSlot 256) (2*a))
     (dStored : StoresInt state (workSlot (192+index)) (d:Int))
@@ -99,7 +101,7 @@ theorem run_nearestQuotient (state : State) (index rank : Nat) (a : Int) (d : Na
     generalize (limbValue ad - (if neg then 1 else 0)) / limbValue dd = Q at h2 ⊢
     omega
   obtain ⟨nqEnd, steps, cycles, run, cost, pcN, x12N, stored, frame, main⟩ :=
-    ExactDiv.run_nqBlock state index neg ad dd indexBound pc counter sA sD hdd len9 hQ
+    ExactDiv.run_nqBlock state index neg ad dd indexBound pc r3 r4 r10 r11 sA sD hdd len9 hQ
   rw [← hm] at x12N stored
   have zeroIff : LLLState.nearestQuotient a d = 0 ↔ m = 0 := by
     rw [nearestEq]; cases neg <;> simp

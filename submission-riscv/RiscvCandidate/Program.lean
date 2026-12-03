@@ -2418,11 +2418,11 @@ def code : List (BitVec 32) := [
   0xfee310e3, -- bne 6 14 pb_d
   -- pb_ddone:
   0x0043b023, -- sd 7 4 0
-  0x004686b3, -- add 13 13 4
-  0x00d63423, -- sd 12 13 8
-  0xab5ff06f, -- jal 0 1887
-  0x02d4ea63, -- bltu 9 13 pb_reduce
-  0x0296e663, -- bltu 13 9 pb_skip
+  0x004681b3, -- add 3 13 4
+  0x00363423, -- sd 12 3 8
+  0x0085b203, -- ld 4 11 8
+  0x00060513, -- addi 10 12 0
+  0xac5ff06f, -- jal 0 1893
   0x00369713, -- slli 14 13 3
   0x00e60333, -- add 6 12 14
   0x00e583b3, -- add 7 11 14

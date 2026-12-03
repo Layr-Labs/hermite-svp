@@ -30,7 +30,10 @@ private theorem grow_bound {a p q : Nat} (bound : a ≤ 2^p) (le : p ≤ q) :
 
 theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     (j k : Fin n) (hjk : j.val < k.val) (nle : n ≤ 8)
-    (pc : state.pc = BitVec.ofNat 64 (4096+4*1887))
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*1893))
+    (r3 : state.getReg .x3 = state.getMem (workSlot 256 + 8))
+    (r4 : state.getReg .x4 = state.getMem (workSlot (192 + (j.val+1)) + 8))
+    (r10 : state.getReg .x10 = workSlot 256) (r11 : state.getReg .x11 = workSlot (192 + (j.val+1)))
     (rn : state.getReg .x18 = BitVec.ofNat 64 n)
     (rk : state.getReg .x19 = BitVec.ofNat 64 k.val)
     (rj : state.getReg .x20 = BitVec.ofNat 64 j.val)
@@ -69,7 +72,7 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
         mul_abs_pow_bound 2 a 1 (reductionCoefficientBits k.val (j.val+1)) (by decide) bounds.pivot
     · exact grow_bound dBound (by unfold reductionCoefficientBits; omega)
   obtain ⟨quotientEnd,quotientSteps,quotientCycles,quotientRun,quotientCost,quotientResult⟩ :=
-    run_nearestQuotient state (j.val+1) k.val a d pc rnext (by have := j.isLt; omega) (by have := k.isLt; omega)
+    run_nearestQuotient state (j.val+1) k.val a d pc r3 r4 r10 r11 (by have := j.isLt; omega) (by have := k.isLt; omega)
       doubleStored (by simpa only [determinantSlot_work] using before.determinants ⟨j.val+1,by omega⟩)
       oneStored doubleBound numeratorBound bounds.quotient dBound bounds.positive sp
   have lowFrame : ∀ index, index < 256 → SlotMemoryEq state quotientEnd (workSlot index) := by
@@ -195,7 +198,8 @@ theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
     probeResult.effect.memory index (by omega) (by simp; omega))
   have probeOne := probeResult.effect.frame 282 (by decide) (by simp) (oneStored.frame (headerFrame _))
   obtain ⟨finish,bodySteps,bodyCycles,bodyRun,bodyCost,bodyNoop,bodyResult⟩ :=
-    run_reducingColumnBody probeEnd s j k hjk nle probeResult.pc
+    run_reducingColumnBody probeEnd s j k hjk nle probeResult.pc probeResult.x3 probeResult.x4
+      probeResult.x10 probeResult.x11
       ((probeRegs .x18 (by simp [MainRegister]) (by decide) (by decide)).trans rn)
       ((probeRegs .x19 (by simp [MainRegister]) (by decide) (by decide)).trans rk)
       ((probeRegs .x20 (by simp [MainRegister]) (by decide) (by decide)).trans rj)

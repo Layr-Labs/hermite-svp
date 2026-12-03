@@ -11,7 +11,7 @@ def reductionDivisorBits (index : Nat) : Nat := 35 * index + 1
 /-- The nearest-quotient block (`NQRun.lean`): `85 + 14·L` cycles for a divisor
 of `L ≤ ⌊35·index/32⌋ + 1` limbs. -/
 def reductionDivisionBudget (_rank index : Nat) : Nat :=
-  85 + 14 * (35 * index / 32 + 1)
+  79 + 14 * (35 * index / 32 + 1)
 
 /-- Magnitude exponent of the source coordinate at a column: 19 bits for basis
 coordinates, and half of the column's Gram determinant cap for coefficients. -/
@@ -65,7 +65,7 @@ def reductionRowBudget (column : Nat) : Nat :=
 /-- The probe block (word 177 → 2194): store `2a` by a shift loop, then enter the
 nearest-quotient block at 1887. -/
 def reductionProbeBudget (rank index : Nat) : Nat :=
-  25 + 9 * (reductionCoefficientBits rank index / 32 + 1)
+  27 + 9 * (reductionCoefficientBits rank index / 32 + 1)
 
 /-- No separate preparation: the block reads `2a` and `d` directly. -/
 def reductionQuotientPrepBudget (_rank _index : Nat) : Nat := 0
