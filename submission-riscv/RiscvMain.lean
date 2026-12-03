@@ -8,7 +8,7 @@ set_option maxRecDepth 10000
 
 def image : Riscv.Image := RiscvArtifact.image
 
-def cycleBound : Nat := 22231759 -- yukon:cycle-bound
+def cycleBound : Nat := 22111451 -- yukon:cycle-bound
 
 theorem certificate : RiscvCertificate image cycleBound := by
   exact RiscvCandidate.certificate

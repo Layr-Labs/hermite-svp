@@ -3,7 +3,7 @@ import RiscvCandidate.ExactColCode
 /-!
 Straight-line segments of the packed 64-bit column Hensel loop `h64` (image words 3202..3282).
 
-Word 1849 of `hs` jumps to 3202. For `Q < 4` the block returns to the 32-bit column loop at 1850. Otherwise it
+Word 1849 of `hs` jumps to 3202. For `Q < 2` the block returns to the 32-bit column loop at 1850. Otherwise it
 loads the 64-bit inverse and the end of the packed divisor from the divisor cache of slot 281 (`go`, 3225..3232)
 and runs the column loop over 64-bit words, reading the packed divisor words of slot 281 (`pAddr`), keeping the
 quotient words in slot 280 (`qpAddr`) and storing their two 32-bit halves into the destination slot.
@@ -62,20 +62,20 @@ theorem mulhu_toNat' (a b : BitVec 64) : (rv64_mulhu a b).toNat = a.toNat * b.to
   apply Nat.mod_eq_of_lt
   exact Nat.div_lt_of_lt_mul (by simpa [pow_add] using hp)
 
-/-! ### Entry: the `Q < 4` dispatch (3202..3205) -/
+/-! ### Entry: the `Q < 2` dispatch (3202..3205) -/
 
-def hentryInstructions : List Instr := [.ADDI .x4 .x0 0, .SUB .x13 .x1 .x14, .SLTIU .x13 .x13 32]
+def hentryInstructions : List Instr := [.ADDI .x4 .x0 0, .SUB .x13 .x1 .x14, .SLTIU .x13 .x13 16]
 def hentryEnd (state : State) : State := hentryInstructions.foldl execInstrBr state
 
 theorem hentryEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3202)) :
     (hentryEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 3205) ∧
     (hentryEnd state).getReg .x4 = BitVec.ofNat 64 0 ∧
     (hentryEnd state).getReg .x13 =
-      (if BitVec.ult (state.getReg .x1 - state.getReg .x14) 32#64 then (1 : BitVec 64) else 0) ∧
+      (if BitVec.ult (state.getReg .x1 - state.getReg .x14) 16#64 then (1 : BitVec 64) else 0) ∧
     (∀ address, (hentryEnd state).getMem address = state.getMem address) ∧
     (∀ reg, reg ≠ .x4 → reg ≠ .x13 → (hentryEnd state).getReg reg = state.getReg reg) := by
   simp only [hentryEnd, hentryInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
-    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, ext0, ext32h,
+    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, ext0, ext16,
     BitVec.add_zero, reg_zero]
   refine ⟨?_, ?_, ?_, fun _ => ?_, ?_⟩
   all_goals try (first | rfl | trivial | bv_omega)
@@ -101,9 +101,9 @@ theorem qAddr_diff (dest Q : Nat) (hQ : 16 + 8 * Q < 4096) :
   omega
 
 theorem small_quot (Q : Nat) (hQ : 8 * Q < 2 ^ 64) :
-    BitVec.ult (BitVec.ofNat 64 (8 * Q)) 32#64 = decide (Q < 4) := by
+    BitVec.ult (BitVec.ofNat 64 (8 * Q)) 16#64 = decide (Q < 2) := by
   simp only [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hQ]
-  by_cases h : Q < 4
+  by_cases h : Q < 2
   · simp [h]; omega
   · simp [h]; omega
 

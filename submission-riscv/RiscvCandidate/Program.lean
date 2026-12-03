@@ -3436,7 +3436,7 @@ def code : List (BitVec 32) := [
   -- h64 (exact division: packed 64-bit column hensel loop; cpk packs the divisor once):
   0x00000213, -- addi 4 0 0
   0x40e086b3, -- sub 13 1 14
-  0x0206b693, -- sltiu 13 13 32
+  0x0106b693, -- sltiu 13 13 16
   0x04068863, -- beq 13 0 go
   0xad1fe06f, -- jal 0 ('abs', 1850)
   -- cpk:

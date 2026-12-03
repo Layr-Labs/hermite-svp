@@ -2,7 +2,7 @@ import RiscvCandidate.H64Cols
 import RiscvCandidate.H64Pack
 
 /-!
-The whole quotient loop from word 1849: the `Q < 4` dispatch back to the 32-bit column loop, or the
+The whole quotient loop from word 1849: the `Q < 2` dispatch back to the 32-bit column loop, or the
 packed 64-bit columns over the packed divisor and 64-bit inverse cached in slot 281 (see `H64Pack`). Either way the destination holds the limbs of the exact
 quotient and control reaches the trimming code at 1487.
 -/
@@ -16,7 +16,7 @@ set_option maxHeartbeats 4000000
 
 /-- Cycles from word 1849 to the trimming code. -/
 def hCycles (E Q : Nat) : Nat :=
-  if Q < 4 then 6 + colCycles E 0 Q else max (6 + colCycles E 0 3) (13 + h64Cols ((E + 1) / 2) 0 ((Q + 1) / 2))
+  if Q < 2 then 6 + colCycles E 0 Q else max (6 + colCycles E 0 1) (13 + h64Cols ((E + 1) / 2) 0 ((Q + 1) / 2))
 
 theorem run_quot (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (d' q : ℕ) (hd : dest < 280)
     (hQ : 16 + 8 * Q + 8 ≤ 4096) (hQpos : 0 < Q) (hE1 : 1 ≤ E) (hE : E ≤ 256)
@@ -55,10 +55,10 @@ theorem run_quot (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (d' q 
   have k1 : ∀ reg, reg ≠ .x4 → reg ≠ .x13 → s1.getReg reg = state.getReg reg := by
     intro reg h4 h13; rw [regs1 reg h4 h13, jal0_regs]
   have m1 : ∀ a, s1.getMem a = state.getMem a := by intro a; rw [mem1, jal0_mem]
-  have small : s1.getReg .x13 = if Q < 4 then (1 : BitVec 64) else 0 := by
+  have small : s1.getReg .x13 = if Q < 2 then (1 : BitVec 64) else 0 := by
     rw [x13_1, jal0_regs, jal0_regs, r1, r14, qAddr_diff dest Q (by omega), small_quot Q (by omega)]
-    by_cases h : Q < 4 <;> simp [h]
-  by_cases hQ4 : Q < 4
+    by_cases h : Q < 2 <;> simp [h]
+  by_cases hQ4 : Q < 2
   · -- the 32-bit column loop
     have different : s1.getReg .x13 ≠ s1.getReg .x0 := by rw [small, if_pos hQ4, reg_zero]; decide
     have run2 := run_beq_fall s1 3205 .x13 .x0 _ pc1 (by decide) rfl different
@@ -201,19 +201,19 @@ theorem hCycles_monoE {E E' : Nat} (h : E ≤ E') (Q : Nat) : hCycles E Q ≤ hC
   split
   · have := colCycles_monoE h Q 0; omega
   · have := h64Cols_monoE (show (E + 1) / 2 ≤ (E' + 1) / 2 by omega) ((Q + 1) / 2) 0
-    have := colCycles_monoE h 3 0
+    have := colCycles_monoE h 1 0
     exact max_le_max (by omega) (by omega)
 
-theorem hCycles_small (E Q : Nat) (hQ : Q < 4) : hCycles E Q ≤ 6 + colCycles E 0 3 := by
+theorem hCycles_small (E Q : Nat) (hQ : Q < 2) : hCycles E Q ≤ 6 + colCycles E 0 1 := by
   unfold hCycles; rw [if_pos hQ]
-  have := colCycles_monoN E (show Q ≤ 3 by omega) 0
+  have := colCycles_monoN E (show Q ≤ 1 by omega) 0
   omega
 
 theorem hCycles_monoN (E : Nat) {Q Q' : Nat} (h : Q ≤ Q') : hCycles E Q ≤ hCycles E Q' := by
-  by_cases hQ' : Q' < 4
+  by_cases hQ' : Q' < 2
   · unfold hCycles; rw [if_pos (by omega), if_pos hQ']
     have := colCycles_monoN E h 0; omega
-  · by_cases hQ : Q < 4
+  · by_cases hQ : Q < 2
     · have a := hCycles_small E Q hQ
       unfold hCycles; rw [if_neg hQ']
       exact a.trans (le_max_left _ _)
