@@ -358,11 +358,7 @@ theorem quad_length_le (A B l r : Nat) (hl : 3 ≤ l) (hl2 : l ≤ 4) (hr : 3 �
   unfold quadLength
   interval_cases l <;> interval_cases r <;> norm_num at hP ⊢ <;> split_ifs <;> omega
 
-theorem sq_bound (x y : Nat) (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) : x * y ≤ (2 ^ 64 - 1) * (2 ^ 64 - 1) :=
-  Nat.mul_le_mul (by omega) (by omega)
 
-theorem word_lt (x y : Nat) (hx : x < 2 ^ 32) (hy : y < 2 ^ 32) : x * 2 ^ 32 + y < 2 ^ 64 := by
-  omega
 
 
 theorem prod256 (A0 A1 B0 B1 : Nat) (h0 : A0 < 2 ^ 64) (h1 : A1 < 2 ^ 64) (g0 : B0 < 2 ^ 64) (g1 : B1 < 2 ^ 64) :

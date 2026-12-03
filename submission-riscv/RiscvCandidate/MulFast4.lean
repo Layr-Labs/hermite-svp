@@ -2,12 +2,14 @@ import RiscvCandidate.MulFast3
 import RiscvCandidate.MulFast4a
 import RiscvCandidate.MulFast4b
 import RiscvCandidate.MulFast4c
+import RiscvCandidate.MulFast5
 
 /-!
 Fourth fast path of `mul64` (image indices 2628..2755). For operands where one side has
 more than four limbs: a dispatch at 2628 sends one operand of one to four limbs (two words)
 times one of five or six limbs (three words), in either order, to six `MUL`/`MULHU` pairs
-and a column carry chain giving the 320-bit product; every other case goes to the general
+and a column carry chain giving the 320-bit product; two operands of five or six limbs go to
+the three-by-three-word path at 2756 (`MulFast5.run_tt`); every other case goes to the general
 routine at 1628.
 -/
 namespace HermiteSVP.RiscvCandidate.MulWide
@@ -329,7 +331,7 @@ theorem run_swap' (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2
 def bigCycles (l r : Nat) : Nat :=
   if l ≤ 6 ∧ r ≤ 6 then
     (if l = 0 ∨ r = 0 then mul64SlowCycles l r + 4
-     else if 5 ≤ l ∧ 5 ≤ r then mul64SlowCycles l r + 8 else 164)
+     else if 5 ≤ l ∧ 5 ≤ r then 193 else 164)
   else mul64SlowCycles l r + 2
 
 set_option maxHeartbeats 8000000 in
@@ -451,14 +453,21 @@ theorem run_big (state s : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : Li
     fun reg a b => by rw [f7.2.2.2 reg a, reg6 reg a b]
   have mem7 : ∀ a, s7.getMem a = state.getMem a := fun a => by rw [f7.2.2.1, mem_pc, mem5]
   by_cases rlong : ¬ rd.length < 5
-  · have run8 := run_beq_taken s7 2637 .x3 .x0 (BitVec.ofInt 13 (-4036)) pc7 (by decide) rfl
+  · have run8 := run_beq_taken s7 2637 .x3 .x0 476 pc7 (by decide) rfl
       (by rw [(f7.2.1).2 rlong, reg_zero])
-    obtain ⟨finish, steps, cycles, run9, cyc, res⟩ := slow (s7.setPC (s7.pc + signExtend13 (BitVec.ofInt 13 (-4036)))) (by show s7.pc + _ = _; rw [pc7]; decide)
-      (fun reg a b => by rw [reg_pc, reg7 reg a b]) (fun a => by rw [mem_pc, mem7])
+    let s8 := s7.setPC (s7.pc + signExtend13 476)
+    have pc8 : s8.pc = BitVec.ofNat 64 (4096 + 4 * 2756) := by show s7.pc + _ = _; rw [pc7]; decide
+    have reg8 : ∀ reg, reg ≠ .x3 → reg ≠ .x4 → s8.getReg reg = s.getReg reg :=
+      fun reg a b => by rw [reg_pc, reg7 reg a b]
+    obtain ⟨finish, steps, cycles, run9, cyc, res⟩ :=
+      run_tt state s8 D X Y ls rs ld rd sD sX sY (by omega) (by omega) (by omega) (by omega) pc8
+        (by rw [reg8 _ (by decide) (by decide), x10]) (by rw [reg8 _ (by decide) (by decide), x11])
+        (by rw [reg8 _ (by decide) (by decide), x12]) (by rw [reg8 _ (by decide) (by decide), x13])
+        (by rw [reg8 _ (by decide) (by decide), x14]) (fun a => by rw [mem_pc, mem7]) (keepR s8 reg8) left right
     refine ⟨finish, _, _, (((((((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5).thenDo run6).thenDo
       run7).thenDo run8).thenDo run9, ?_, res⟩
     unfold bigCycles; rw [if_pos (by omega), if_neg (by omega), if_pos (by omega)]; omega
-  have run8 := run_beq_fall s7 2637 .x3 .x0 (BitVec.ofInt 13 (-4036)) pc7 (by decide) rfl
+  have run8 := run_beq_fall s7 2637 .x3 .x0 476 pc7 (by decide) rfl
     (by rw [reg_zero]; intro e; exact rlong ((f7.2.1).1 e))
   let s8 := s7.setPC (BitVec.ofNat 64 (4096 + 4 * (2637 + 1)))
   have f9 := swapEnd_fields' s8 rfl

@@ -402,9 +402,6 @@ theorem MulOut_swap {state finish : State} {D : BitVec 64} {ls rs : Bool} {ld rd
   obtain ⟨⟨sg, dg, st, v, len⟩, p, r, m⟩ := h
   exact ⟨⟨sg, dg, st, by rw [v, mul_comm], by omega⟩, p, r, m⟩
 
-theorem cword_lt (c : Prop) [Decidable c] (x y : Nat) (hx : x < 2 ^ 32) (hy : y < 2 ^ 32) :
-    (if c then x else 0) * 2 ^ 32 + y < 2 ^ 64 := by
-  split_ifs <;> omega
 
 theorem prod192 (A B0 B1 : Nat) (hA : A < 2 ^ 64) (h0 : B0 < 2 ^ 64) (h1 : B1 < 2 ^ 64) :
     A * (B0 + 2 ^ 64 * B1) < 2 ^ 192 := by

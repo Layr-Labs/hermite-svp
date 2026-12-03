@@ -62,51 +62,6 @@ theorem operand_words4 (st : State) (X : BitVec 64) (sg : Bool) (ld : List Nat) 
     · simp [limbValue, limbBase]; omega
   · simp at h4; omega
 
-theorem operand_words6 (st : State) (Y : BitVec 64) (sg : Bool) (rd : List Nat) (h : Stores st Y sg rd)
-    (h5 : 5 ≤ rd.length) (h6 : rd.length ≤ 6) :
-    ∃ b0 b1 b2 b3 b4 b5, b0 < 2 ^ 32 ∧ b1 < 2 ^ 32 ∧ b2 < 2 ^ 32 ∧ b3 < 2 ^ 32 ∧ b4 < 2 ^ 32 ∧
-      b5 < 2 ^ 32 ∧
-      st.getMem (Y + 16#64) = BitVec.ofNat 64 b0 ∧ st.getMem (Y + 24#64) = BitVec.ofNat 64 b1 ∧
-      st.getMem (Y + 32#64) = BitVec.ofNat 64 b2 ∧ st.getMem (Y + 40#64) = BitVec.ofNat 64 b3 ∧
-      st.getMem (Y + 48#64) = BitVec.ofNat 64 b4 ∧
-      (6 ≤ rd.length → st.getMem (Y + 56#64) = BitVec.ofNat 64 b5) ∧
-      limbValue rd = (b1 * 2 ^ 32 + b0) + 2 ^ 64 * (b3 * 2 ^ 32 + b2) +
-        2 ^ 128 * ((if 6 ≤ rd.length then b5 else 0) * 2 ^ 32 + b4) ∧
-      2 ^ 128 ≤ limbValue rd := by
-  obtain ⟨_, _, _, valid, _, last, limbs⟩ := h
-  rcases rd with _ | ⟨d0, _ | ⟨d1, _ | ⟨d2, _ | ⟨d3, _ | ⟨d4, _ | ⟨d5, _ | ⟨d6, t⟩⟩⟩⟩⟩⟩⟩
-  · simp at h5
-  · simp at h5
-  · simp at h5
-  · simp at h5
-  · simp at h5
-  · have v0 : d0 < 2 ^ 32 := valid d0 (by simp)
-    have v1 : d1 < 2 ^ 32 := valid d1 (by simp)
-    have v2 : d2 < 2 ^ 32 := valid d2 (by simp)
-    have v3 : d3 < 2 ^ 32 := valid d3 (by simp)
-    have v4 : d4 < 2 ^ 32 := valid d4 (by simp)
-    have l4 : d4 ≠ 0 := by simpa using last (by simp)
-    refine ⟨d0, d1, d2, d3, d4, 0, v0, v1, v2, v3, v4, by norm_num,
-      by simpa [limbAddress] using limbs ⟨0, by simp⟩, by simpa [limbAddress] using limbs ⟨1, by simp⟩,
-      by simpa [limbAddress] using limbs ⟨2, by simp⟩, by simpa [limbAddress] using limbs ⟨3, by simp⟩,
-      by simpa [limbAddress] using limbs ⟨4, by simp⟩, by simp, ?_, ?_⟩
-    · simp [limbValue, limbBase]; ring
-    · simp [limbValue, limbBase]; omega
-  · have v0 : d0 < 2 ^ 32 := valid d0 (by simp)
-    have v1 : d1 < 2 ^ 32 := valid d1 (by simp)
-    have v2 : d2 < 2 ^ 32 := valid d2 (by simp)
-    have v3 : d3 < 2 ^ 32 := valid d3 (by simp)
-    have v4 : d4 < 2 ^ 32 := valid d4 (by simp)
-    have v5 : d5 < 2 ^ 32 := valid d5 (by simp)
-    have l5 : d5 ≠ 0 := by simpa using last (by simp)
-    refine ⟨d0, d1, d2, d3, d4, d5, v0, v1, v2, v3, v4, v5,
-      by simpa [limbAddress] using limbs ⟨0, by simp⟩, by simpa [limbAddress] using limbs ⟨1, by simp⟩,
-      by simpa [limbAddress] using limbs ⟨2, by simp⟩, by simpa [limbAddress] using limbs ⟨3, by simp⟩,
-      by simpa [limbAddress] using limbs ⟨4, by simp⟩, fun _ => by simpa [limbAddress] using limbs ⟨5, by simp⟩,
-      ?_, ?_⟩
-    · simp [limbValue, limbBase]; ring
-    · simp [limbValue, limbBase]; omega
-  · simp at h6; omega
 
 /-! ### Loads (2644..2678) -/
 
@@ -119,22 +74,7 @@ theorem fmask3_eq (L : Nat) (hL : L < 2 ^ 64) :
   · simp only [h, decide_true, ↓reduceIte]; decide
   · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]; decide
 
-theorem fmask6_eq (L : Nat) (hL : L < 2 ^ 64) :
-    (if BitVec.ult (BitVec.ofNat 64 L) (signExtend12 6) then (1 : BitVec 64) else 0) +
-      signExtend12 (BitVec.ofInt 12 (-1)) = if L < 6 then 0#64 else BitVec.allOnes 64 := by
-  rw [show signExtend12 (6 : BitVec 12) = BitVec.ofNat 64 6 by decide, fult_ofNat _ _ hL (by norm_num),
-    show signExtend12 (BitVec.ofInt 12 (-1)) = BitVec.allOnes 64 by decide]
-  by_cases h : L < 6
-  · simp only [h, decide_true, ↓reduceIte]; decide
-  · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]; decide
 
-theorem word_ofNat_value6 (r b4 b5 : Nat) (hb4 : b4 < 2 ^ 32) (hb5 : b5 < 2 ^ 32) (g : BitVec 64)
-    (hg : 6 ≤ r → g = BitVec.ofNat 64 b5) :
-    (if r < 6 then 0#64 else g) <<< (32 : BitVec 6).toNat + BitVec.ofNat 64 b4 =
-      BitVec.ofNat 64 ((if 6 ≤ r then b5 else 0) * 2 ^ 32 + b4) := by
-  by_cases h : r < 6
-  · rw [if_pos h, if_neg (by omega), ← fhi_lo 0 b4 (by norm_num) hb4]
-  · rw [if_neg h, if_pos (by omega), hg (by omega)]; exact fhi_lo b5 b4 hb5 hb4
 
 theorem word_ofNat_value34 (l a2 a3 : Nat) (ha2 : a2 < 2 ^ 32) (ha3 : a3 < 2 ^ 32) (g2 g3 : BitVec 64)
     (hg2 : 3 ≤ l → g2 = BitVec.ofNat 64 a2) (hg3 : 4 ≤ l → g3 = BitVec.ofNat 64 a3) :
@@ -284,11 +224,6 @@ theorem short4_pow (L a0 a1 a2 a3 : Nat) (h1 : 1 ≤ L) (h4 : L ≤ 4) (ha0 : a0
       2 ^ 64 * ((if 4 ≤ L then a3 else 0) * 2 ^ 32 + (if 3 ≤ L then a2 else 0)) < 2 ^ (32 * L) := by
   rcases (show L = 1 ∨ L = 2 ∨ L = 3 ∨ L = 4 by omega) with e | e | e | e <;> subst e <;> norm_num <;> omega
 
-theorem long6_pow (R b0 b1 b2 b3 b4 b5 : Nat) (h5 : 5 ≤ R) (h6 : R ≤ 6) (hb0 : b0 < 2 ^ 32) (hb1 : b1 < 2 ^ 32)
-    (hb2 : b2 < 2 ^ 32) (hb3 : b3 < 2 ^ 32) (hb4 : b4 < 2 ^ 32) (hb5 : b5 < 2 ^ 32) :
-    (b1 * 2 ^ 32 + b0) + 2 ^ 64 * (b3 * 2 ^ 32 + b2) + 2 ^ 128 * ((if 6 ≤ R then b5 else 0) * 2 ^ 32 + b4) <
-      2 ^ (32 * R) := by
-  rcases (show R = 5 ∨ R = 6 by omega) with e | e <;> subst e <;> norm_num <;> omega
 
 theorem prod320 (A0 A1 B0 B1 B2 : Nat) (h0 : A0 < 2 ^ 64) (h1 : A1 < 2 ^ 64) (g0 : B0 < 2 ^ 64) (g1 : B1 < 2 ^ 64)
     (g2 : B2 < 2 ^ 64) :
