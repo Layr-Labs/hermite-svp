@@ -45,8 +45,8 @@ def swapLaterCurrentBudget (k denBits P N : Nat) : Nat :=
     MainExecution.addSubCallBudget (swapCurrentNumeratorBits k denBits P N) + 30
 
 def swapPivotCopyBudget (denBits : Nat) : Nat :=
-  2 * MainExecution.copyCallBudget denBits +
-    MainExecution.copyCallBudget (denBits-1) + 4*10
+  MainExecution.copyCallBudget denBits +
+    MainExecution.copyCallBudget (denBits-1) + 31
 
 def swapLaterIterationBudget (k denBits P N : Nat) : Nat :=
   swapLaterPreviousBudget k denBits P N + swapLaterCurrentBudget k denBits P N + 3

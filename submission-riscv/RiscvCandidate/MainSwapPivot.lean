@@ -40,19 +40,14 @@ theorem run_pivotUpdate (state : State) (k : Nat) (num den coefficient : Int) (d
   obtain ⟨s3,t3,c3,run3,budget3,pc3,result3,effect3,prepared3⟩ :=
     run_pivotDivideCall s2 k num den denBits denBitsCap bound result2.pc (control.after effect12.main)
       num2 den2 one2 numBound denBound positive quotientBound divisible nonzero
-  have effect123 := effect12.trans effect3
-  obtain ⟨s4,t4,run4,budget4,result4⟩ :=
-    run_pivotCopyCall .pivotCopy s3 k (num/den) denBits (by simp [IsPivotCopy]) bound
-      pc3 (control.after effect123.main) result3 quotientBound
-  have effect := effect123.trans result4.effect
-  have den4 : StoresInt s4 (workSlot 273) den :=
-    (effect3.trans result4.effect).frame _ (by decide) (by simp [destination]; omega) den2
-  have coefficient4 : StoresInt s4 (workSlot 274) coefficient :=
-    (effect3.trans result4.effect).frame _ (by decide) (by simp [destination]; omega) result2.stored
-  refine ⟨s4,t1+t2+t3+t4,t1+t2+c3+t4,((run1.thenDo run2).thenDo run3).thenDo run4,by unfold swapPivotCopyBudget; omega,
-    result4.pc,control.after effect.main,result4.stored,den4,coefficient4,?_,?_⟩
-  · simpa [destination] using effect
-  · exact prepared3.frame (result4.effect.memory 273 (by decide) (by simp [destination]; omega))
-      (result4.effect.memory 281 (by decide) (by simp [destination]; omega))
+  have effect := effect12.trans effect3
+  have den3 : StoresInt s3 (workSlot 273) den :=
+    effect3.frame _ (by decide) (by simp; omega) den2
+  have coefficient3 : StoresInt s3 (workSlot 274) coefficient :=
+    effect3.frame _ (by decide) (by simp; omega) result2.stored
+  refine ⟨s3,t1+t2+t3,t1+t2+c3,(run1.thenDo run2).thenDo run3,by unfold swapPivotCopyBudget; omega,
+    pc3,control.after effect.main,result3,den3,coefficient3,?_,prepared3⟩
+  refine ⟨effect.main, fun index inside outside => effect.memory index inside ?_⟩
+  simp [destination] at outside ⊢; omega
 
 end HermiteSVP.RiscvCandidate.MainLovasz

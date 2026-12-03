@@ -39,7 +39,7 @@ def IsMul (block : CallBlock) : Prop :=
 
 theorem mul_properties (block : CallBlock) (mul : IsMul block) (k : Nat) (bound : k < 8) :
     callTarget block = 707 ∧ block ≠ .compare ∧ block ≠ .savePivot ∧
-      block ≠ .saveCoefficient ∧ block ≠ .pivotCopy ∧
+      block ≠ .saveCoefficient ∧
       leftIndex block k ≠ destination block k ∧ rightIndex block k ≠ destination block k ∧
       (callInstructions block).length ≤ 12 := by
   rcases mul with rfl|rfl|rfl <;>
@@ -64,13 +64,13 @@ theorem run_mulCall (block : CallBlock) (state : State) (k : Nat) (left right : 
     run_workMul (callEnd block state) (destination block k) (leftIndex block k) (rightIndex block k)
       left right leftBits rightBits (by simpa only [properties.1] using fields.1)
       (args.1 properties.2.1) args.2.1
-      (args.2.2 properties.2.2.1 properties.2.2.2.1 properties.2.2.2.2.1)
+      (args.2.2 properties.2.2.1 properties.2.2.2.1)
       (prepare.frame _ indices.2.1 (by simp) lhs)
       (prepare.frame _ indices.2.2 (by simp) rhs)
-      indices.1 indices.2.1 indices.2.2 properties.2.2.2.2.2.1 properties.2.2.2.2.2.2.1
+      indices.1 indices.2.1 indices.2.2 properties.2.2.2.2.1 properties.2.2.2.2.2.1
       leftBound rightBound capacity (control.after prepare.main).stack
   refine ⟨finish,(callInstructions block).length+steps,(callInstructions block).length+cycles,
-    (run_callSetup block state pc).thenDo run, by have h:=properties.2.2.2.2.2.2.2; omega,
+    (run_callSetup block state pc).thenDo run, by have h:=properties.2.2.2.2.2.2; omega,
     ⟨result.stored,?_,?_⟩⟩
   · rw [result.pc,fields.2,return_aligned]
   · simpa [destination] using prepare.trans result.effect
@@ -88,7 +88,7 @@ theorem run_sumCallBits (state : State) (k : Nat) (left right : Int) (bits : Nat
   have fields := callEnd_control .sum state pc
   obtain ⟨finish,steps,run,budget,result⟩ :=
     run_workAddSubBounded (callEnd .sum state) 278 256 257 left right false bits
-      fields.1 (args.1 (by decide)) args.2.1 (args.2.2 (by decide) (by decide) (by decide))
+      fields.1 (args.1 (by decide)) args.2.1 (args.2.2 (by decide) (by decide))
       (prepare.frame _ (by decide) (by simp) lhs)
       (prepare.frame _ (by decide) (by simp) rhs)
       (by decide) (by decide) (by decide) (by decide) (by decide)

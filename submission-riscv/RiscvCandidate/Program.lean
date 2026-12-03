@@ -403,15 +403,15 @@ def code : List (BitVec 32) := [
   0x001407b7, -- lui x15,320
   0x00f585b3, -- add x11,x11,x15
   0x2a8000ef, -- jal x1,copy
-  0x00200537, -- lui x10,512
-  0x002165b7, -- lui x11,534
-  0x00211637, -- lui x12,529
-  0x7fd000ef, -- jal x1,exact_div
-  0x00c99513, -- slli x10,x19,12
-  0x001c07b7, -- lui x15,448
-  0x00f50533, -- add x10,x10,x15
-  0x002005b7, -- lui x11,512
-  0x284000ef, -- jal x1,copy
+  0x00c99513, -- slli 10 19 12
+  0x001c07b7, -- lui 15 448
+  0x00f50533, -- add 10 10 15
+  0x002165b7, -- lui 11 534
+  0x00211637, -- lui 12 529
+  0x7f5000ef, -- jal 1 1377
+  0x00c0006f, -- jal 0 360
+  0x00000013, -- nop
+  0x00000013, -- nop
   0x5e50106f, -- jal x0,swp_2273
   -- swap_basis:
   0x00209537, -- lui x10,521

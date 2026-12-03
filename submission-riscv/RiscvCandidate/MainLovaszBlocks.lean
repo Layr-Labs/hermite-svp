@@ -10,17 +10,17 @@ set_option maxHeartbeats 2000000
 
 inductive CallBlock
   | adjacent | coefficientSquare | sum | pivotSquare | compare
-  | savePivot | saveCoefficient | pivotDivide | pivotCopy
+  | savePivot | saveCoefficient | pivotDivide
   deriving DecidableEq
 
 def callIndex : CallBlock → Nat
   | .adjacent => 293 | .coefficientSquare => 301 | .sum => 313
   | .pivotSquare => 321 | .compare => 333 | .savePivot => 339
-  | .saveCoefficient => 344 | .pivotDivide => 351 | .pivotCopy => 355
+  | .saveCoefficient => 344 | .pivotDivide => 351
 
 def callTarget : CallBlock → Nat
   | .adjacent | .coefficientSquare | .pivotSquare => 707
-  | .sum => 586 | .compare => 566 | .savePivot | .saveCoefficient | .pivotCopy => 520
+  | .sum => 586 | .compare => 566 | .savePivot | .saveCoefficient => 520
   | .pivotDivide => 1377
 
 def callInstructions : CallBlock → List Instr
@@ -42,10 +42,9 @@ def callInstructions : CallBlock → List Instr
   | .saveCoefficient =>
     [.LUI .x10 530, .SLLI .x11 .x19 3, .ADD .x11 .x11 .x20, .SLLI .x11 .x11 12,
      .LUI .x15 320, .ADD .x11 .x11 .x15, .JAL .x1 680]
-  | .pivotDivide => [.LUI .x10 512, .LUI .x11 534, .LUI .x12 529, .JAL .x1 4092]
-  | .pivotCopy =>
+  | .pivotDivide =>
     [.SLLI .x10 .x19 12, .LUI .x15 448, .ADD .x10 .x10 .x15,
-     .LUI .x11 512, .JAL .x1 644]
+     .LUI .x11 534, .LUI .x12 529, .JAL .x1 4084]
 
 def callEnd (block : CallBlock) (state : State) : State :=
   (callInstructions block).foldl execInstrBr state
@@ -115,19 +114,19 @@ theorem coefficient_calc_flat (k j : Nat) :
 
 def destination (block : CallBlock) (k : Nat) : Nat :=
   match block with
-  | .adjacent | .pivotSquare | .pivotDivide => 256
+  | .adjacent | .pivotSquare => 256 | .pivotDivide => 192+k
   | .coefficientSquare => 257 | .sum => 278
-  | .savePivot => 273 | .saveCoefficient => 274 | .pivotCopy => 192+k | .compare => 0
+  | .savePivot => 273 | .saveCoefficient => 274 | .compare => 0
 def leftIndex (block : CallBlock) (k : Nat) : Nat :=
   match block with
   | .adjacent => 192+(k+1) | .coefficientSquare | .saveCoefficient => 64+8*k+(k-1)
-  | .sum | .pivotCopy => 256 | .pivotDivide => 278
+  | .sum => 256 | .pivotDivide => 278
   | .pivotSquare | .savePivot => 192+k | .compare => 258
 def rightIndex (block : CallBlock) (k : Nat) : Nat :=
   match block with
   | .adjacent => 192+(k-1) | .coefficientSquare => 64+8*k+(k-1)
   | .sum => 257 | .pivotSquare => 192+k
-  | .compare => 259 | .pivotDivide => 273 | .savePivot | .saveCoefficient | .pivotCopy => 0
+  | .compare => 259 | .pivotDivide => 273 | .savePivot | .saveCoefficient => 0
 
 theorem callEnd_arguments (block : CallBlock) (state : State) (k : Nat)
     (index : state.getReg .x19 = BitVec.ofNat 64 k)
@@ -135,7 +134,7 @@ theorem callEnd_arguments (block : CallBlock) (state : State) (k : Nat)
     (next : state.getReg .x24 = BitVec.ofNat 64 (k+1)) :
     (block ≠ .compare → (callEnd block state).getReg .x10 = workSlot (destination block k)) ∧
     (callEnd block state).getReg .x11 = workSlot (leftIndex block k) ∧
-    (block ≠ .savePivot → block ≠ .saveCoefficient → block ≠ .pivotCopy →
+    (block ≠ .savePivot → block ≠ .saveCoefficient →
       (callEnd block state).getReg .x12 = workSlot (rightIndex block k)) := by
   cases block <;>
     simp [callEnd, callInstructions, destination, leftIndex, rightIndex, execInstrBr,
