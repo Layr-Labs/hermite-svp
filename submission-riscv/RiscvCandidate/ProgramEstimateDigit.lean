@@ -1,5 +1,6 @@
 import RiscvCandidate.ProgramEstimateCommon
 import RiscvCandidate.ProgramEstimateMath
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.QuotientEstimate
 
@@ -31,7 +32,7 @@ private def multiplyDigit (s : State) : State := execInstrBr s (.MUL .x9 .x8 .x2
 
 private theorem run_multiplyDigit (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*1131)) :
     Runs Program.image s (multiplyDigit s) 1 4 :=
-  Runs.ordinary (fetch_of_code Program.image s 1131 _ (by decide) pc (by rfl)) (by rfl)
+  Runs.ordinary (fetch_fast Program.image s 1131 _ (by decide) pc (by rfl)) (by rfl)
 
 private def calculateInstructions : List Instr :=
   [.ADD .x9 .x9 .x25,.SRLI .x25 .x9 32,.AND .x9 .x9 .x24,.ADD .x9 .x9 .x26,

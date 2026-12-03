@@ -1,4 +1,5 @@
 import RiscvCandidate.AxpyRun
+import RiscvCandidate.ProgramFast
 
 /-!
 Machine segments of the fused coefficient-row loop ("crow") at image indices 242..248 and
@@ -222,11 +223,11 @@ theorem run_cctl (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 27
 
 theorem run_cbltu_taken (state : State) (rs1 rs2 : Reg)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 280))
-    (decoded : (Program.image.code[280]?).bind decodeInstruction =
+    (decoded : (fastCode (280)).bind decodeInstruction =
       some (.base (.BLTU rs1 rs2 (BitVec.ofInt 13 (-48)))))
     (less : BitVec.ult (state.getReg rs1) (state.getReg rs2) = true) :
     Runs Program.image state (state.setPC (BitVec.ofNat 64 (4096 + 4 * 268))) 1 1 := by
-  have h := Runs.ordinary (fetch_of_code _ state 280 _ (by decide) pc decoded)
+  have h := Runs.ordinary (fetch_fast _ state 280 _ (by decide) pc decoded)
     (next := state.setPC (BitVec.ofNat 64 (4096 + 4 * 268))) (by
       simp only [ordinaryStep, memoryArgumentsValid, memAccess, execInstrBr, less, ↓reduceIte, pc]
       congr 2)
@@ -234,11 +235,11 @@ theorem run_cbltu_taken (state : State) (rs1 rs2 : Reg)
 
 theorem run_cbltu_fall (state : State) (rs1 rs2 : Reg)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 280))
-    (decoded : (Program.image.code[280]?).bind decodeInstruction =
+    (decoded : (fastCode (280)).bind decodeInstruction =
       some (.base (.BLTU rs1 rs2 (BitVec.ofInt 13 (-48)))))
     (notLess : BitVec.ult (state.getReg rs1) (state.getReg rs2) = false) :
     Runs Program.image state (state.setPC (BitVec.ofNat 64 (4096 + 4 * 281))) 1 1 := by
-  have h := Runs.ordinary (fetch_of_code _ state 280 _ (by decide) pc decoded)
+  have h := Runs.ordinary (fetch_fast _ state 280 _ (by decide) pc decoded)
     (next := state.setPC (BitVec.ofNat 64 (4096 + 4 * 281))) (by
       simp only [ordinaryStep, memoryArgumentsValid, memAccess, execInstrBr, notLess,
         Bool.false_eq_true, ↓reduceIte, pc]

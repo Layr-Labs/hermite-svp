@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramDivCallLayout
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramDiv
 
@@ -12,7 +13,7 @@ theorem run_exit (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 868)) :
     Runs Program.image state (exitEnd state) 1 1 := by
   apply Runs.ordinary (instruction := .base (.BEQ .x20 .x0 112))
-  · exact fetch_of_code Program.image state 868 _ (by decide) pc (by rfl)
+  · exact fetch_fast Program.image state 868 _ (by decide) pc (by rfl)
   · rfl
 
 theorem exitEnd_pc (state : State)

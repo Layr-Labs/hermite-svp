@@ -1,6 +1,7 @@
 import RiscvCandidate.ProbeCode
 import RiscvCandidate.MainSwapRowsControl
 import RiscvCandidate.MulWideFirst
+import RiscvCandidate.ProgramFast
 
 /-!
 Row exchange of the swap step (image indices 2273..2343, entered by the jump at 360).
@@ -51,10 +52,10 @@ theorem run_grp (state : State) (idx S T off : Nat) (o : BitVec 12) (hS : S < 28
     (hidx : idx < 2 ^ 30)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * idx))
     (r5 : state.getReg .x5 = workSlot S) (r6 : state.getReg .x6 = workSlot T)
-    (d0 : (Program.image.code[idx]?).bind decodeInstruction = some (.base (.LD .x10 .x5 o)))
-    (d1 : (Program.image.code[idx + 1]?).bind decodeInstruction = some (.base (.LD .x11 .x6 o)))
-    (d2 : (Program.image.code[idx + 2]?).bind decodeInstruction = some (.base (.SD .x5 .x11 o)))
-    (d3 : (Program.image.code[idx + 3]?).bind decodeInstruction = some (.base (.SD .x6 .x10 o))) :
+    (d0 : (fastCode (idx)).bind decodeInstruction = some (.base (.LD .x10 .x5 o)))
+    (d1 : (fastCode (idx + 1)).bind decodeInstruction = some (.base (.LD .x11 .x6 o)))
+    (d2 : (fastCode (idx + 2)).bind decodeInstruction = some (.base (.SD .x5 .x11 o)))
+    (d3 : (fastCode (idx + 3)).bind decodeInstruction = some (.base (.SD .x6 .x10 o))) :
     Runs Program.image state (grp o state) 4 4 := by
   have a5 : state.getReg .x5 + signExtend12 o = wordAddress (workSlot S) off := by
     rw [r5, ho]; rfl
@@ -85,13 +86,13 @@ theorem run_grp (state : State) (idx S T off : Nat) (o : BitVec 12) (hS : S < 28
 def GroupsDecoded (G W : Nat) : Prop :=
   ∀ i < W,
     signExtend12 (BitVec.ofNat 12 (8 * i)) = BitVec.ofNat 64 (8 * i) ∧
-    (Program.image.code[G + 4 * i]?).bind decodeInstruction =
+    (fastCode (G + 4 * i)).bind decodeInstruction =
       some (.base (.LD .x10 .x5 (BitVec.ofNat 12 (8 * i)))) ∧
-    (Program.image.code[G + 4 * i + 1]?).bind decodeInstruction =
+    (fastCode (G + 4 * i + 1)).bind decodeInstruction =
       some (.base (.LD .x11 .x6 (BitVec.ofNat 12 (8 * i)))) ∧
-    (Program.image.code[G + 4 * i + 2]?).bind decodeInstruction =
+    (fastCode (G + 4 * i + 2)).bind decodeInstruction =
       some (.base (.SD .x5 .x11 (BitVec.ofNat 12 (8 * i)))) ∧
-    (Program.image.code[G + 4 * i + 3]?).bind decodeInstruction =
+    (fastCode (G + 4 * i + 3)).bind decodeInstruction =
       some (.base (.SD .x6 .x10 (BitVec.ofNat 12 (8 * i))))
 
 /-- Words `i < m` of the slots `S` and `T` have been exchanged. -/
@@ -189,8 +190,8 @@ theorem adv_fields (state : State) :
 
 theorem run_adv (state : State) (idx : Nat) (hidx : idx < 2 ^ 30)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * idx))
-    (d0 : (Program.image.code[idx]?).bind decodeInstruction = some (.base (.ADD .x5 .x5 .x9)))
-    (d1 : (Program.image.code[idx + 1]?).bind decodeInstruction = some (.base (.ADD .x6 .x6 .x9))) :
+    (d0 : (fastCode (idx)).bind decodeInstruction = some (.base (.ADD .x5 .x5 .x9)))
+    (d1 : (fastCode (idx + 1)).bind decodeInstruction = some (.base (.ADD .x6 .x6 .x9))) :
     Runs Program.image state (adv state) 2 2 := by
   apply run_path advI [idx, idx + 1] state rfl
   · intro i; fin_cases i
@@ -205,10 +206,10 @@ theorem run_adv (state : State) (idx : Nat) (hidx : idx < 2 ^ 30)
 theorem run_cells (G W A Δ N : Nat) (hW8 : 8 * W ≤ 4096) (hNΔ : N ≤ Δ) (hΔ : 1 ≤ Δ)
     (hA : A + Δ + N ≤ 288) (hG : G + 4 * W + 3 < 2 ^ 30)
     (dec : GroupsDecoded G W)
-    (dA : (Program.image.code[G + 4 * W]?).bind decodeInstruction = some (.base (.ADD .x5 .x5 .x9)))
-    (dB : (Program.image.code[G + 4 * W + 1]?).bind decodeInstruction = some (.base (.ADD .x6 .x6 .x9)))
+    (dA : (fastCode (G + 4 * W)).bind decodeInstruction = some (.base (.ADD .x5 .x5 .x9)))
+    (dB : (fastCode (G + 4 * W + 1)).bind decodeInstruction = some (.base (.ADD .x6 .x6 .x9)))
     (off : BitVec 13)
-    (dC : (Program.image.code[G + 4 * W + 2]?).bind decodeInstruction = some (.base (.BNE .x5 .x8 off)))
+    (dC : (fastCode (G + 4 * W + 2)).bind decodeInstruction = some (.base (.BNE .x5 .x8 off)))
     (hoff : BitVec.ofNat 64 (4096 + 4 * (G + 4 * W + 2)) + signExtend13 off = BitVec.ofNat 64 (4096 + 4 * G)) :
     ∀ (cnt c0 : Nat) (s : State), c0 + cnt = N → 0 < cnt →
       s.pc = BitVec.ofNat 64 (4096 + 4 * G) →

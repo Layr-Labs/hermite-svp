@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramNormalize
+import RiscvCandidate.ProgramFast
 
 /-! Select and store the number of initial dividend limbs in the remainder. -/
 namespace HermiteSVP.RiscvCandidate.ProgramDivSeed
@@ -295,7 +296,7 @@ def returnEnd (state : State) : State :=
 
 theorem run_return (state : State) (pc : state.pc = BitVec.ofNat 64 (4096+4*949)) :
     Runs Program.image state (returnEnd state) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 949 _ (by decide) pc (by rfl)) (by rfl)
+  Runs.ordinary (fetch_fast Program.image state 949 _ (by decide) pc (by rfl)) (by rfl)
 
 theorem return_fields (state : State)
     (address : state.getReg .x1 = BitVec.ofNat 64 (4096+4*868)) :

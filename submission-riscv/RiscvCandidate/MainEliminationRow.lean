@@ -1,5 +1,6 @@
 import RiscvCandidate.MainEliminationCell
 import RiscvCandidate.MainEliminationControl
+import RiscvCandidate.ProgramFast
 namespace HermiteSVP.RiscvCandidate.MainExecution
 open Riscv RiscvZkvm.Rv64
 set_option maxRecDepth 10000
@@ -286,7 +287,7 @@ theorem run_rowStart (state : State) (k : Nat)
     (rowStartEnd state).pc=BitVec.ofNat 64 (4096+4*116) ∧
     (rowStartEnd state).getReg .x21=BitVec.ofNat 64 (k+1) ∧
     LoopEffect state (rowStartEnd state) [.x21] [] := by
-  refine ⟨Runs.ordinary (fetch_of_code _ _ 115 (.base (.ADDI .x21 .x19 1)) (by decide) pc rfl) rfl,?_,?_,⟨?_,?_⟩⟩
+  refine ⟨Runs.ordinary (fetch_fast _ _ 115 (.base (.ADDI .x21 .x19 1)) (by decide) pc rfl) rfl,?_,?_,⟨?_,?_⟩⟩
   · simp [rowStartEnd,execInstrBr,MachineState.setPC,pc]
   · change state.getReg .x19+signExtend12 1#12=BitVec.ofNat 64 (k+1)
     rw [kreg]

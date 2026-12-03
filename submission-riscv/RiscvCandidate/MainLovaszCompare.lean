@@ -1,4 +1,5 @@
 import RiscvCandidate.MainLovaszBlocks
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.MainLovasz
 
@@ -81,7 +82,7 @@ def branchEnd (state : State) : State := execInstrBr state (.BLT .x10 .x0 12)
 theorem run_branch (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 336)) :
     Runs Program.image state (branchEnd state) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 336 (.base (.BLT .x10 .x0 12))
+  Runs.ordinary (fetch_fast Program.image state 336 (.base (.BLT .x10 .x0 12))
     (by decide) pc (by rfl)) (by rfl)
 
 theorem branchEnd_pc (state : State) (left right : Nat)

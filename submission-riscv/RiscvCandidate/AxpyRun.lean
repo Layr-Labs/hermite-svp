@@ -1,5 +1,6 @@
 import RiscvCandidate.AxpyRunBase
 import RiscvCandidate.ExactDivWindow
+import RiscvCandidate.ProgramFast
 
 /-!
 The complete fused update `T ← T - q·S` from the shared entry at image index 1548:
@@ -236,7 +237,7 @@ theorem run_axpyFrom (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : Lis
       have r := run_beq_fall sP 2120 .x4 .x0 8 pP (by decide) rfl ne
       let s0 := sP.setPC (BitVec.ofNat 64 (4096 + 4 * (2120 + 1)))
       have ra : Runs Program.image s0 (execInstrBr s0 top2Instruction) 1 1 :=
-        Runs.ordinary (fetch_of_code Program.image s0 2121 _ (by decide) rfl rfl) (by rfl)
+        Runs.ordinary (fetch_fast Program.image s0 2121 _ (by decide) rfl rfl) (by rfl)
       obtain ⟨tp, t14, tm, tr⟩ := top2_fields s0
       refine ⟨_, _, _, r.thenDo ra, by omega, ?_, ?_, ?_, ?_⟩
       · rw [tp]; show BitVec.ofNat 64 (4096 + 4 * (2120 + 1)) + 4 = _; decide
@@ -385,7 +386,7 @@ theorem run_axpyCore (state : State) (T S : Nat) (sigma rho : Bool) (dT dS : Lis
       (by rintro rfl; exact h (by decide)) (by rintro rfl; exact h (by decide))) (by simp [Scratch])
   set sJ := execInstrBr sA (.JAL .x0 1984) with hsJ
   have runJ : Runs Program.image sA sJ 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image sA 1556 _ (by decide) fA.1 rfl) (by rfl)
+    Runs.ordinary (fetch_fast Program.image sA 1556 _ (by decide) fA.1 rfl) (by rfl)
   obtain ⟨pJ, mJ, gJ⟩ := jal1556_fields sA
   have pcJ : sJ.pc = BitVec.ofNat 64 (4096 + 4 * 2052) := by rw [pJ, fA.1]; decide
   have kJ : Keep sA sJ := fun reg _ => gJ reg
@@ -473,7 +474,7 @@ theorem run_axpyPivot (state : State) (k j index : Nat) (quotient divisor target
       WorkEffect state finish [reduceRowWork true k j] := by
   set s0 := execInstrBr state (.JAL .x0 5048) with hs0
   have run0 : Runs Program.image state s0 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image state 267 _ (by decide) pc (by rfl)) (by rfl)
+    Runs.ordinary (fetch_fast Program.image state 267 _ (by decide) pc (by rfl)) (by rfl)
   have f0 := jal_fields state 5048
   have pc0 : s0.pc = BitVec.ofNat 64 (4096 + 4 * 1529) := by rw [f0.1, pc]; decide
   have fN := pivotEnd_fields s0 k j index pc0 (by rw [f0.2.2, rk]) (by rw [f0.2.2, rj])

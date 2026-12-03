@@ -1,4 +1,5 @@
 import RiscvCandidate.MainOutputLoop
+import RiscvCandidate.ProgramFast
 
 /-!
 The final output block of the submitted program, including every actual
@@ -40,7 +41,7 @@ theorem execute_output (state : State) (n : Nat) (values : Fin n → Int)
     simpa using control.1
   have run := ((run_start state pc).thenDo loopRun).thenDo (run_haltSetup finished endPC)
   have execute (extra : Nat) := run.halt_success
-    (fetch_of_code Program.image (haltEnd finished) 513 (.base .ECALL) (by decide)
+    (fetch_fast Program.image (haltEnd finished) 513 (.base .ECALL) (by decide)
       (by simp [haltEnd, haltInstructions, execInstrBr, MachineState.setPC, endPC]) (by rfl))
     (by rfl) (by rfl) extra
   refine ⟨haltEnd finished, 3 + steps + 3, ?_, by omega, by omega, ?_, ?_⟩

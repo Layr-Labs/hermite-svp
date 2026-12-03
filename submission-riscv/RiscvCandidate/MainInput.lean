@@ -2,6 +2,7 @@ import RiscvCandidate.MainExecution
 import RiscvCandidate.ProgramSetWordStored
 import RiscvCandidate.ProgramInitialInput
 import RiscvCandidate.FoldProjection
+import RiscvCandidate.ProgramFast
 
 /-! Concrete input conversion: the row-major challenge matrix becomes native basis rows. -/
 namespace HermiteSVP.RiscvCandidate.MainExecution
@@ -101,7 +102,7 @@ theorem run_inputSetup (state : State) (n row col : Nat)
     (safe : accessValid (inputWordAddress n row col) 8=true) :
     Runs Program.image state (inputSetupEnd state) 13 16 := by
   have first : Runs Program.image state (inputMulEnd state) 1 4 := by
-    exact Runs.ordinary (fetch_of_code _ _ 24 (.base (.MUL .x5 .x20 .x18)) (by decide) pc rfl) rfl
+    exact Runs.ordinary (fetch_fast _ _ 24 (.base (.MUL .x5 .x20 .x18)) (by decide) pc rfl) rfl
   have rest : Runs Program.image (inputMulEnd state) (inputSetupEnd state) 12 12 := by
     apply run_path inputSetupInstructions [25,26,27,28,29,30,31,32,33,34,35,36] (inputMulEnd state) rfl
     · intro i;fin_cases i <;> rfl

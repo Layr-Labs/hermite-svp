@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramDivPrepare
+import RiscvCandidate.ProgramFast
 
 /-! The actual division setup clears the quotient and remainder before scanning. -/
 
@@ -18,11 +19,11 @@ theorem run_remainderCall (state : State)
   let middle := execInstrBr state (.LUI .x10 536)
   have first : Runs Program.image state middle 1 1 := by
     apply Runs.ordinary (instruction := .base (.LUI .x10 536))
-    · exact fetch_of_code Program.image state 866 _ (by decide) pc (by rfl)
+    · exact fetch_fast Program.image state 866 _ (by decide) pc (by rfl)
     · rfl
   have second : Runs Program.image middle (remainderCallEnd state) 1 1 := by
     apply Runs.ordinary (instruction := .base (.JAL .x1 536))
-    · apply fetch_of_code Program.image middle 867 _ (by decide)
+    · apply fetch_fast Program.image middle 867 _ (by decide)
       · simp [middle, execInstrBr, MachineState.setPC, pc]
       · rfl
     · rfl

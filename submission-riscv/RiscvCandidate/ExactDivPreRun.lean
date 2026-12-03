@@ -1,4 +1,5 @@
 import RiscvCandidate.ExactDivPreCode
+import RiscvCandidate.ExactDivQf
 
 /-!
 The prepared exact-division entry at image index 2363: correctness of the stored
@@ -12,7 +13,7 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 4000000
 
 /-- Cycle bound of one prepared exact division with divisor length `D` and quotient window `Q`. -/
-def exactDivPreCycles (D Q : Nat) : Nat := 68 + 10 * Q + hCycles D Q
+def exactDivPreCycles (D Q : Nat) : Nat := if Q ≤ 2 then 57 else 71 + 10 * Q + hCycles D Q
 
 theorem run_exactDivPre_main (state : State) (dest num den : Nat) (negative : Bool) (nd dd : List Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3291))
@@ -105,27 +106,114 @@ theorem run_exactDivPre_main (state : State) (dest num den : Nat) (negative : Bo
     rw [regs3a .x12 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       (by decide) (by decide), regs2 .x12 (by decide), r12]
   have f3b := preA2End_fields s3a dest num den N D (topLimb nd) (topLimb dd) (by omega) (by omega) (by omega)
-    (by omega) hDN hNcap topN topD pc3a x10_3a x12_3a x13_3a x14_3a x15_3a ntopMem dtopMem
+    (by omega) hDN hNcap topN topD pc3a x12_3a x13_3a x14_3a x15_3a ntopMem dtopMem
   have run3b := run_preA2 s3a num den N D (by omega) (by omega) (by omega) hDN hNcap pc3a x12_3a x13_3a x14_3a
-  have run3 := run3a.thenDo run3b
-  let s3 := preA2End s3a
-  obtain ⟨pc3, x5_3, x9_3, x11_3', mem3b, regs3b⟩ := f3b
-  have x11_3 : s3.getReg .x11 = wordAddress (workSlot dest) (16 + 8 * Q) := x11_3'
-  have x3_3 : s3.getReg .x3 = mask32 := by
-    rw [regs3b .x3 (by decide) (by decide) (by decide) (by decide) (by decide), x3_3a]
-  have x4_3 : s3.getReg .x4 = s2.getMem (cAddr 4088) := by
-    rw [regs3b .x4 (by decide) (by decide) (by decide) (by decide) (by decide), x4_3a]
-  have x6_3 : s3.getReg .x6 = s2.getMem (cAddr 4080) - workSlot den + workSlot num := by
-    rw [regs3b .x6 (by decide) (by decide) (by decide) (by decide) (by decide), x6_3a]
-  have x7_3 : s3.getReg .x7 = wordAddress (workSlot num) (16 + 8 * N) := by
-    rw [regs3b .x7 (by decide) (by decide) (by decide) (by decide) (by decide), x7_3a]
-  have mem3 : ∀ address, s3.getMem address =
+  let s3b := preA2End s3a
+  obtain ⟨pc3b, x15_3b, x8_3b, mem3b, regs3b⟩ := f3b
+  have x15Q : s3b.getReg .x15 = BitVec.ofNat 64 (8 * Q) := x15_3b
+  have x8Q : s3b.getReg .x8 = if Q ≤ 2 then 1#64 else 0#64 := x8_3b
+  have mem3ab : ∀ address, s3b.getMem address =
       if address = workSlot dest then s2.getMem (workSlot num) else s2.getMem address := by
     intro address; rw [mem3b, mem3a]
+  have regs3ab : ∀ reg, reg ≠ .x3 → reg ≠ .x4 → reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x7 → reg ≠ .x8 → reg ≠ .x9 →
+      reg ≠ .x11 → reg ≠ .x13 → reg ≠ .x14 → reg ≠ .x15 → s3b.getReg reg = s2.getReg reg := by
+    intro reg h3 h4 h5 h6 h7 h8 h9 h11 h13 h14 h15
+    rw [regs3b reg h8 h9 h15, regs3a reg h3 h4 h5 h6 h7 h8 h13 h14 h15]
+  have x10_3b : s3b.getReg .x10 = workSlot dest := by
+    rw [regs3b .x10 (by decide) (by decide) (by decide), x10_3a]
+  have k2 : Keep state s2 := keep_scratch (fun reg h => by
+    obtain ⟨h3, h4, h5, h6, h7, h8, h9, h11, h12, h13, h14, h15⟩ := notScratch h; exact regs2 reg h13)
+  by_cases small : Q ≤ 2
+  · -- the one-word fast path
+    have x3_3b : s3b.getReg .x3 = mask32 := by
+      rw [regs3b .x3 (by decide) (by decide) (by decide), x3_3a]
+    have x4_3b : s3b.getReg .x4 = BitVec.ofNat 64 t := by
+      rw [regs3b .x4 (by decide) (by decide) (by decide), x4_3a, mem2]; exact c1
+    have x6_3b : s3b.getReg .x6 = wordAddress (workSlot num) (16 + 8 * a) := by
+      rw [regs3b .x6 (by decide) (by decide) (by decide), x6_3a, mem2, c2]; unfold wordAddress
+      rw [relocate]
+    have x7_3b : s3b.getReg .x7 = wordAddress (workSlot num) (16 + 8 * N) := by
+      rw [regs3b .x7 (by decide) (by decide) (by decide), x7_3a]
+    have memOut : ∀ address, address ≠ workSlot dest → s3b.getMem address = state.getMem address := by
+      intro address h; rw [mem3ab, if_neg h, mem2]
+    have nmemF : ∀ k < N, s3b.getMem (wordAddress (workSlot num) (16 + 8 * k)) =
+        BitVec.ofNat 64 (nd.getD k 0) := by
+      intro k hk; rw [memOut _ (destNe num _ (by omega) (Ne.symm dn) (by omega)), nmem k hk]
+    have signF : s3b.getMem (workSlot dest) = if negative then 1 else 0 := by
+      rw [mem3ab, if_pos rfl, mem2]; exact numStored.1
+    obtain ⟨sdvd, sodd⟩ := divisor_odd_part dd dvalid a hlow w hwdef.symm hw0
+    have hVq : V / 2 ^ (32 * a + t) = V / Dv * (Dv / 2 ^ (32 * a + t)) :=
+      shift_quotient V Dv (32 * a + t) dvd sdvd (lt_of_lt_of_le (pow_pos B_pos _) hDge)
+    have pair0 : pairF (shiftedDigit (fun k => dd.getD k 0) D a t) 0 = Dv / 2 ^ (32 * a + t) % 2 ^ 64 := by
+      have := shifted_arrVal dd dvalid a t 2 ht
+      simp only [arrVal, pow_zero, pow_one, mul_one, zero_add] at this
+      unfold pairF; rw [show 2 * 0 = 0 from rfl, show 2 * 0 + 1 = 1 from rfl, this, B_val]; norm_num; rfl
+    have hinvF : Dv / 2 ^ (32 * a + t) * (s3b.getMem (cAddr 4056)).toNat % 2 ^ 64 = 1 := by
+      unfold cAddr
+      rw [memOut _ (destNe 281 4056 (by decide) (by omega) (by decide)), ← Nat.mod_mul_mod, ← pair0]
+      exact c6
+    have hWF := qf_window nd nvalid a t ht
+    rw [hVq] at hWF
+    have hqB : V / Dv < 2 ^ 64 := by
+      have := Nat.pow_le_pow_right B_pos small
+      rw [show B ^ 2 = 2 ^ 64 by rw [B_val]; norm_num] at this
+      exact lt_of_lt_of_le hqQ this
+    obtain ⟨fin, runF, digits, storedF, valueF, pcF, keepF, frameF⟩ :=
+      run_preFast s3b dest num N a t (V / Dv) (Dv / 2 ^ (32 * a + t)) negative (fun k => nd.getD k 0)
+        hd hn dn (by omega) hNcap ht pc3b (by rw [x8Q, if_pos small]) x3_3b x4_3b x6_3b x7_3b x10_3b
+        nmemF (fun k hk => by rw [← limbValue_digit nd nvalid k]; exact Nat.mod_lt _ B_pos)
+        signF hinvF hWF hqpos hqB
+    have k3 : Keep s2 s3b := keep_scratch (fun reg h => by
+      obtain ⟨h3, h4, h5, h6, h7, h8, h9, h11, h12, h13, h14, h15⟩ := notScratch h
+      exact regs3ab reg h3 h4 h5 h6 h7 h8 h9 h11 h13 h14 h15)
+    have keep := k2.trans (k3.trans keepF)
+    have m3 : MemFrame state s3b [dest, 280] := by
+      intro address outside
+      have h0 := outside dest (by simp) 0 (by decide)
+      rw [wordAddress_zero] at h0
+      exact memOut address h0
+    refine ⟨fin, _, _, run1.thenDo (run2.thenDo ((run3a.thenDo run3b).thenDo runF)), ?_, digits, storedF,
+      valueF, ?_, keep, m3.trans frameF⟩
+    · unfold exactDivPreCycles; rw [if_pos small]
+    · rw [pcF, (k2.trans k3) .x1 (Or.inr (Or.inl rfl))]
+  -- the general path: jump to the extraction setup at 3557
+  have run4 := run_bne_fall s3b 3317 .x8 .x0 (BitVec.ofInt 13 848) pc3b (by decide) rfl
+    (by rw [x8Q, if_neg small, reg_zero])
+  let s4 := s3b.setPC (BitVec.ofNat 64 (4096 + 4 * (3317 + 1)))
+  have run5 := AddSubWide.run_jal s4 3318 (BitVec.ofInt 21 956) rfl (by decide) rfl
+  let s5 := execInstrBr s4 (.JAL .x0 (BitVec.ofInt 21 956))
+  have pc5 : s5.pc = BitVec.ofNat 64 (4096 + 4 * 3557) := by
+    simp [s5, s4, execInstrBr, MachineState.setPC, signExtend21]
+  have regs5 : ∀ reg, s5.getReg reg = s3b.getReg reg := by
+    intro reg; cases reg <;> simp [s5, s4, execInstrBr, MachineState.setPC, MachineState.setReg, MachineState.getReg]
+  have mem5 : ∀ address, s5.getMem address = s3b.getMem address := by
+    intro address
+    simp [s5, s4, execInstrBr, MachineState.setPC, MachineState.setReg, MachineState.getMem]
+  have f3 := preA3End_fields s5 dest Q (by omega) (by omega) pc5 (by rw [regs5, x10_3b])
+    (by rw [regs5, x15Q])
+  have run6 := run_preA3 s5 pc5
+  have run3 := run3a.thenDo (run3b.thenDo (run4.thenDo (run5.thenDo run6)))
+  let s3 := preA3End s5
+  obtain ⟨pc3, x5_3, x9_3, x11_3, mem3c, regs3c⟩ := f3
   have regs3 : ∀ reg, reg ≠ .x3 → reg ≠ .x4 → reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x7 → reg ≠ .x8 → reg ≠ .x9 →
       reg ≠ .x11 → reg ≠ .x13 → reg ≠ .x14 → reg ≠ .x15 → s3.getReg reg = s2.getReg reg := by
     intro reg h3 h4 h5 h6 h7 h8 h9 h11 h13 h14 h15
-    rw [regs3b reg h5 h8 h9 h11 h15, regs3a reg h3 h4 h5 h6 h7 h8 h13 h14 h15]
+    rw [regs3c reg h5 h9 h11, regs5, regs3ab reg h3 h4 h5 h6 h7 h8 h9 h11 h13 h14 h15]
+  have mem3 : ∀ address, s3.getMem address =
+      if address = workSlot dest then s2.getMem (workSlot num) else s2.getMem address := by
+    intro address; rw [mem3c, mem5, mem3ab]
+  have x3_3 : s3.getReg .x3 = mask32 := by
+    rw [regs3c .x3 (by decide) (by decide) (by decide), regs5, regs3b .x3 (by decide) (by decide) (by decide),
+      x3_3a]
+  have x4_3 : s3.getReg .x4 = s2.getMem (cAddr 4088) := by
+    rw [regs3c .x4 (by decide) (by decide) (by decide), regs5, regs3b .x4 (by decide) (by decide) (by decide),
+      x4_3a]
+  have x6_3 : s3.getReg .x6 = s2.getMem (cAddr 4080) - workSlot den + workSlot num := by
+    rw [regs3c .x6 (by decide) (by decide) (by decide), regs5, regs3b .x6 (by decide) (by decide) (by decide),
+      x6_3a]
+  have x7_3 : s3.getReg .x7 = wordAddress (workSlot num) (16 + 8 * N) := by
+    rw [regs3c .x7 (by decide) (by decide) (by decide), regs5, regs3b .x7 (by decide) (by decide) (by decide),
+      x7_3a]
   have mem3' : ∀ address, address ≠ workSlot dest → s3.getMem address = state.getMem address := by
     intro address h; rw [mem3, if_neg h, mem2]
   have sign3 : s3.getMem (workSlot dest) = if negative then 1 else 0 := by
@@ -142,7 +230,7 @@ theorem run_exactDivPre_main (state : State) (dest num den : Nat) (negative : Bo
       haQ (by omega) (by omega) ht
       (fun k hk => by rw [← limbValue_digit nd nvalid k]; exact Nat.mod_lt _ B_pos)
       hQpos s3 pc3 nmem3 x3_3 x4t x6a x7_3 (by rw [x9_3]) x11_3
-  have pc7' : s7.pc = BitVec.ofNat 64 (4096 + 4 * 3319) := by rw [pc7, x5_3]; decide
+  have pc7' : s7.pc = BitVec.ofNat 64 (4096 + 4 * 3560) := by rw [pc7, x5_3]; decide
   have cacheMem : ∀ off, off < 4096 →
       s7.getMem (wordAddress (workSlot 281) off) = state.getMem (wordAddress (workSlot 281) off) := by
     intro off hoff
@@ -273,8 +361,6 @@ theorem run_exactDivPre_main (state : State) (dest num den : Nat) (negative : Bo
   let s14 := lengthEnd s13
   obtain ⟨pc14, mem14, regs14⟩ := f14
   -- register frame
-  have k2 : Keep state s2 := keep_scratch (fun reg h => by
-    obtain ⟨h3, h4, h5, h6, h7, h8, h9, h11, h12, h13, h14, h15⟩ := notScratch h; exact regs2 reg h13)
   have k3 : Keep s2 s3 := keep_scratch (fun reg h => by
     obtain ⟨h3, h4, h5, h6, h7, h8, h9, h11, h12, h13, h14, h15⟩ := notScratch h
     exact regs3 reg h3 h4 h5 h6 h7 h8 h9 h11 h13 h14 h15)
@@ -378,6 +464,7 @@ theorem run_exactDivPre_main (state : State) (dest num den : Nat) (negative : Bo
   · have lenLow : N - D ≤ len := quot_len_low V Dv N D len hVge (limbValue_lt_pow dd dvalid)
       (lt_of_lt_of_le (pow_pos B_pos _) hDge) hDN qlt
     unfold exactDivPreCycles
+    rw [if_neg small]
     have : a < D := haD
     have := hCycles_monoE (show E ≤ D by omega) Q
     omega

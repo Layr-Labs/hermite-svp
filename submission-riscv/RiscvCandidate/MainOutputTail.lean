@@ -1,4 +1,5 @@
 import RiscvCandidate.MainOutputDecode
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.MainOutput
 
@@ -24,7 +25,7 @@ theorem run_write (state : State)
     (access : accessValid (state.getReg .x21) 8 = true) :
     Runs Program.image state (writeEnd state) 1 1 := by
   apply Runs.ordinary
-    (fetch_of_code Program.image state 507 (.base (.SD .x21 .x6 0)) (by decide) pc rfl)
+    (fetch_fast Program.image state 507 (.base (.SD .x21 .x6 0)) (by decide) pc rfl)
   change (if accessValid (state.getReg .x21 + signExtend12 0) 8 then some _ else none) = _
   rw [show signExtend12 0 = (0#64) from rfl, BitVec.add_zero, access]
   rfl

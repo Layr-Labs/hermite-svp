@@ -162,7 +162,7 @@ theorem sub_after_go (state : State) (D X Y : BitVec 64) (sD : SlotSafe D) (sX :
     (xmem : ∀ x < la, state.getMem (limbA X x) = BitVec.ofNat 64 (a x))
     (ymem : ∀ x < lb, state.getMem (limbA Y x) = BitVec.ofNat 64 (b x)) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧
-      steps ≤ 14 + 11 * lb + 8 * (la - lb) + 5 * la ∧
+      steps ≤ 21 + 11 * lb + 8 * (la - lb) + 3 * la ∧
       (∃ out, Stores finish D s out ∧ limbValue out + VB = VA ∧ out.length ≤ la) ∧
       finish.pc = state.getReg .x1 &&& ~~~(1#64) ∧
       (∀ reg, ¬ MulScratch reg → finish.getReg reg = state.getReg reg) ∧
@@ -188,12 +188,18 @@ theorem sub_after_go (state : State) (D X Y : BitVec 64) (sD : SlotSafe D) (sX :
   have x7 : s1.getReg .x7 = BitVec.ofNat 64 la := by
     rw [regs1 .x7 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       (by decide) (by decide), r7]
-  obtain ⟨s2, st2, run2, mem2, regs2, pc2, t', t1, tle, top, zer, stE, x7'⟩ :=
-    run_trim D sD o dl la s1 hla (by rw [pc1]; rfl) x14 x7 dmem nz
+  obtain ⟨s2', st2, run2, mem2', regs2', pc2', t', t1, tle, top, zer, stE, x14'⟩ :=
+    run_trim D sD o dl la s1 hla (by rw [pc1]; rfl) x14 dmem nz
+  have x10'' : s2'.getReg .x10 = D := by rw [regs2' .x10 (by decide) (by decide), x10]
+  obtain ⟨s2, runL, pc2, x7', memL, regsL⟩ := run_tlen s2' D (t' - 1) (by omega) pc2' x10'' x14'
+  rw [show t' - 1 + 1 = t' by omega] at x7'
+  have mem2 : ∀ address, s2.getMem address = s1.getMem address := fun a => by rw [memL, mem2']
+  have regs2 : ∀ reg, reg ≠ .x5 → reg ≠ .x7 → reg ≠ .x14 → s2.getReg reg = s1.getReg reg :=
+    fun reg a b c => by rw [regsL reg b, regs2' reg a c]
   have x10' : s2.getReg .x10 = D := by rw [regs2 .x10 (by decide) (by decide) (by decide), x10]
   have fF := sfinEnd_fields s2 D x10'
   have runF := run_sfin s2 D sD pc2 x10'
-  have run := (run1.thenDo run2).thenDo runF
+  have run := ((run1.thenDo run2).thenDo runL).thenDo runF
   have D8 : D ≠ D + 8#64 := fun e => wa_ne sD 0 8 (by omega) (by omega) (by omega) (by rw [D_wa]; exact e)
   have nD8 : ∀ x, x < 500 → limbA D x ≠ D + 8#64 := fun x hx e =>
     wa_ne sD (16 + 8 * x) 8 (by omega) (by omega) (by omega) e
@@ -289,7 +295,7 @@ theorem sub_ordered (state : State) (D X Y : BitVec 64) (sD : SlotSafe D) (sX : 
     (r7 : state.getReg .x7 = BitVec.ofNat 64 A.length) (r8 : state.getReg .x8 = BitVec.ofNat 64 Bd.length)
     (r5 : state.getReg .x5 = signW s) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧
-      steps ≤ 14 + 11 * Bd.length + 8 * (A.length - Bd.length) + 5 * A.length ∧
+      steps ≤ 21 + 11 * Bd.length + 8 * (A.length - Bd.length) + 3 * A.length ∧
       Out state finish D (signedLimbValue s A + signedLimbValue (!s) Bd) A.length := by
   obtain ⟨f, steps, run, st, ⟨out, so, v, l⟩, p, rg, mm⟩ :=
     sub_after_go state D X Y sD sX sY sepX sepY (dig A) (dig Bd) (dig_lt A stA.2.2.2.1)
@@ -311,7 +317,7 @@ theorem sub_top (state : State) (D X Y : BitVec 64) (sD : SlotSafe D) (sX : Slot
     (r7 : state.getReg .x7 = BitVec.ofNat 64 (i + 1)) (r8 : state.getReg .x8 = BitVec.ofNat 64 (i + 1))
     (r5 : state.getReg .x5 = signW s) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧
-      steps ≤ 30 + 16 * i ∧
+      steps ≤ 35 + 14 * i ∧
       Out state finish D (signedLimbValue s A + signedLimbValue (!s) Bd) A.length := by
   let b' : ℕ → ℕ := fun x => if x < i + 1 then dig Bd x else 0
   have hb' : ∀ x, b' x < B := by
@@ -427,7 +433,7 @@ theorem sub_branch (state : State) (D X Y : BitVec 64) (sD : SlotSafe D) (sX : S
     (r7 : state.getReg .x7 = BitVec.ofNat 64 A.length) (r8 : state.getReg .x8 = BitVec.ofNat 64 Bd.length)
     (r5 : state.getReg .x5 = signW s) (r6 : state.getReg .x6 = signW (!s)) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧
-      steps ≤ 38 + 16 * max A.length Bd.length ∧
+      steps ≤ 45 + 14 * max A.length Bd.length ∧
       Out state finish D (signedLimbValue s A + signedLimbValue (!s) Bd) (max A.length Bd.length + 1) := by
   have vA := stA.2.2.2.1
   have vB := stB.2.2.2.1
@@ -563,7 +569,7 @@ theorem sub_branch (state : State) (D X Y : BitVec 64) (sD : SlotSafe D) (sX : S
           refine ⟨f, _, (((((((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5).thenDo run6).thenDo
             run7).thenDo run8).thenDo run9, ?_, Out_pre regs8 mem8 ?_⟩
           · show 1 + 1 + 3 + st4 + 4 + 1 + 7 + 1 + st ≤ _; rw [stE]
-            have : 6 * (A.length - i) + 10 * i ≤ 6 * A.length + 10 * (A.length - 1) := by omega
+            have : 6 * (A.length - i) + 8 * i ≤ 6 * A.length + 8 * (A.length - 1) := by omega
             omega
           · rw [Bool.not_not] at out; exact Out_val (by ring) (Out_mono (by omega) out)
         · have run6 := run_bltu_fall s5 1779 .x4 .x9 168 fP.1 (by decide) rfl
@@ -582,12 +588,12 @@ theorem sub_branch (state : State) (D X Y : BitVec 64) (sD : SlotSafe D) (sX : S
           refine ⟨f, _, (((((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5).thenDo run6).thenDo run7,
             ?_, Out_pre regs6 mem6 (Out_mono (by omega) out)⟩
           show 1 + 1 + 3 + st4 + 4 + 1 + st ≤ _; rw [stE]
-          have : 6 * (A.length - i) + 10 * i ≤ 6 * A.length + 10 * (A.length - 1) := by omega
+          have : 6 * (A.length - i) + 8 * i ≤ 6 * A.length + 8 * (A.length - 1) := by omega
           omega
 
 /-! ### The whole block -/
 
-def addsubCycles (m : Nat) : Nat := 16 * m + 44
+def addsubCycles (m : Nat) : Nat := 14 * m + 51
 
 theorem flip_value (flag sb : Bool) (Bd : List Nat) :
     (if flag then -signedLimbValue sb Bd else signedLimbValue sb Bd) = signedLimbValue (sb ^^ flag) Bd := by

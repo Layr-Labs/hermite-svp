@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramMulLoad
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramMul
 
@@ -66,14 +67,14 @@ theorem run_capacity (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 732)) :
     Runs Program.image state (capacityEnd state) 3 3 := by
   have first : Runs Program.image state (capacityAdd state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image state 732 (.base (.ADD .x21 .x19 .x20))
+    Runs.ordinary (fetch_fast Program.image state 732 (.base (.ADD .x21 .x19 .x20))
       (by decide) pc (by rfl)) (by rfl)
   have second : Runs Program.image (capacityAdd state) (capacityLimit state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image (capacityAdd state) 733
+    Runs.ordinary (fetch_fast Program.image (capacityAdd state) 733
       (.base (.ADDI .x5 .x0 256)) (by decide)
       (by simp [capacityAdd, execInstrBr, MachineState.setPC, pc]) (by rfl)) (by rfl)
   have third : Runs Program.image (capacityLimit state) (capacityEnd state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image (capacityLimit state) 734
+    Runs.ordinary (fetch_fast Program.image (capacityLimit state) 734
       (.base (.BLTU .x5 .x21 (-880))) (by decide)
       (by simp [capacityLimit, capacityAdd, execInstrBr, MachineState.setPC, pc]) (by rfl)) (by rfl)
   exact (first.thenDo second).thenDo third
@@ -86,7 +87,7 @@ def headerState (state : State) (i : Nat) : State :=
 def headerEnd (state : State) : State := headerState state 7
 
 theorem header_decodes (i : Fin 7) :
-    (Program.image.code[735 + i.val]?).bind decodeInstruction =
+    (fastCode (735 + i.val)).bind decodeInstruction =
       some (.base headerInstructions[i.val]) := by fin_cases i <;> rfl
 
 theorem headerState_next (state : State) (i : Fin 7) :
@@ -144,7 +145,7 @@ theorem run_header (state : State)
         ordinaryStep (headerState state i.val) instruction =
           some (headerState state (i.val + 1)) ∧ instructionCycles instruction = 1 := by
     refine ⟨.base headerInstructions[i.val], ?_, ?_, ?_⟩
-    · apply fetch_of_code Program.image _ (735 + i.val) _ (by omega)
+    · apply fetch_fast Program.image _ (735 + i.val) _ (by omega)
       · rw [headerState_pc, pc, ← BitVec.ofNat_add]
         congr 1
         omega

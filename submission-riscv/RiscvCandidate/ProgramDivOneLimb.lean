@@ -1,6 +1,7 @@
 import RiscvCandidate.ProgramDivSeedHead
 import RiscvCandidate.ProgramDivLoop
 import RiscvCandidate.LimbAddSub
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate
 
@@ -182,9 +183,9 @@ private theorem run_divide (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*1054
   have nextPc : (divide s).pc = BitVec.ofNat 64 (4096+4*1055) := by
     simp [divide,execInstrBr,pcSet,pc]
   have first : Runs Program.image s (divide s) 1 4 :=
-    Runs.ordinary (fetch_of_code Program.image s 1054 _ (by decide) pc (by rfl)) (by rfl)
+    Runs.ordinary (fetch_fast Program.image s 1054 _ (by decide) pc (by rfl)) (by rfl)
   have second : Runs Program.image (divide s) (divideEnd s) 1 4 :=
-    Runs.ordinary (fetch_of_code Program.image (divide s) 1055 _ (by decide) nextPc (by rfl)) (by rfl)
+    Runs.ordinary (fetch_fast Program.image (divide s) 1055 _ (by decide) nextPc (by rfl)) (by rfl)
   exact first.thenDo second
 
 private def writeInstructions : List Instr := [.ADD .x7 .x16 .x5,.SD .x7 .x9 16,.BNE .x20 .x0 (-40)]
@@ -520,7 +521,7 @@ private theorem present_nat (n : Nat) (small : n < limbBase) :
 
 private theorem run_return (s : State) (pc : s.pc=BitVec.ofNat 64 (4096+4*1067)) :
     Runs Program.image s (execInstrBr s (.JAL .x0 (-796))) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image s 1067 _ (by decide) pc (by rfl)) (by rfl)
+  Runs.ordinary (fetch_fast Program.image s 1067 _ (by decide) pc (by rfl)) (by rfl)
 
 private theorem head_off (base : Word) (h : SlotSafe base) :
     base+8 ≠ base ∧ base+16 ≠ base ∧ base+16 ≠ base+8 := by

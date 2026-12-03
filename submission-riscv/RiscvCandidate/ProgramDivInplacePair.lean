@@ -1,5 +1,6 @@
 import RiscvCandidate.ProgramDivBodyCommon
 import RiscvCandidate.ProgramDivSeedHead
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramDivBody.Inplace
 
@@ -74,7 +75,7 @@ private theorem run_store (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*965))
 
 private theorem run_branch (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*969)) :
     Runs Program.image s (branch s) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image s 969 _ (by decide) pc (by rfl)) (by rfl)
+  Runs.ordinary (fetch_fast Program.image s 969 _ (by decide) pc (by rfl)) (by rfl)
 
 def leftWord (s : State) : Word := s.getMem (s.getReg .x7 + 16)
 def rightWord (s : State) : Word := s.getMem (s.getReg .x8 + 16)

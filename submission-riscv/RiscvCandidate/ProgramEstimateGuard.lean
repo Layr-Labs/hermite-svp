@@ -1,5 +1,6 @@
 import RiscvCandidate.ProgramEstimateCommon
 import RiscvCandidate.ProgramEstimateMath
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.QuotientEstimate
 
@@ -538,7 +539,7 @@ private def estimateGuardEnd (s : State) : State := estimateGuardInstructions.fo
 
 private theorem run_wordDivide (s : State) (pc : s.pc=BitVec.ofNat 64 (4096+4*1117)) :
     Runs Program.image s (estimateDiv s) 1 4 :=
-  Runs.ordinary (fetch_of_code Program.image s 1117 _ (by decide) pc (by rfl)) (by rfl)
+  Runs.ordinary (fetch_fast Program.image s 1117 _ (by decide) pc (by rfl)) (by rfl)
 
 private theorem run_checkEstimate (s : State) (pc : s.pc=BitVec.ofNat 64 (4096+4*1118)) :
     Runs Program.image s (estimateGuardEnd s) 3 3 := by

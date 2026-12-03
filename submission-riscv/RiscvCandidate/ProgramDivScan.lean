@@ -2,6 +2,7 @@ import RiscvCandidate.ProgramShiftStored
 import RiscvCandidate.ProgramFrameSpec
 import RiscvCandidate.RestoringDivision
 import RiscvCandidate.FoldProjection
+import RiscvCandidate.ProgramFast
 
 /-!
 The actual division loop reads dividend bits from most significant to least
@@ -39,7 +40,7 @@ def selectedBit (state : State) : Word :=
   (state.getMem (bitAddress state) >>> (bitIndex state &&& 31).toNat) &&& 1
 
 theorem scan_decodes (i : Fin 11) :
-    (Program.image.code[868 + i.val]?).bind decodeInstruction =
+    (fastCode (868 + i.val)).bind decodeInstruction =
       (scanInstructions[i.val]?).map Instruction.base := by
   fin_cases i <;> rfl
 
@@ -97,7 +98,7 @@ theorem run_scan (state : State)
         rw [scanState_pc state i running, pc, ← BitVec.ofNat_add]
         congr 1
         omega
-      apply fetch_of_code Program.image _ (868 + i.val) _ (by omega) here
+      apply fetch_fast Program.image _ (868 + i.val) _ (by omega) here
       simpa [List.getElem?_eq_getElem
         (show i.val < scanInstructions.length by simp [scanInstructions])] using scan_decodes i
     · rw [scanState_next state i]

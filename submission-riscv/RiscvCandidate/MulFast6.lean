@@ -1,11 +1,14 @@
 import RiscvCandidate.MulFast2
 import RiscvCandidate.MulFast6g
 import RiscvCandidate.MulFast6h
+import RiscvCandidate.MulFast7
+import RiscvCandidate.ProgramFast
 
 /-!
 Dispatch for a `mul64` call with an operand above six limbs (image indices 2885..2894 and
-3055..3066). Calls with a side above eight limbs, a zero side, or both sides of seven or eight limbs
-jump to the general routine at 1628. Otherwise the side of seven or eight limbs is made the right
+3055..3066). Calls with a side above eight limbs or a zero side jump to the general routine at
+1628; both sides of seven or eight limbs run the four-word × four-word path at 3330 (`run_ff`).
+Otherwise the side of seven or eight limbs is made the right
 operand (swapping when it is the left), and a left side of one to four limbs runs the two-word ×
 four-word path (`run_df`), five or six limbs the three-word × four-word path (`run_tf`).
 -/
@@ -64,7 +67,7 @@ theorem sltkEnd_fields (state : State) (rs : Reg) (k : BitVec 12) (K L : Nat) (h
 set_option maxRecDepth 100000 in
 theorem run_sltk (state : State) (rs : Reg) (k : BitVec 12) (index : Nat) (hidx : index < 2 ^ 40)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index))
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.SLTIU .x3 rs k))) :
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.SLTIU .x3 rs k))) :
     Runs Program.image state (sltkEnd state rs k) 1 1 := by
   apply run_path [.SLTIU .x3 rs k] [index] state rfl
   · intro i; fin_cases i; exact decoded
@@ -102,7 +105,7 @@ theorem run_swap6 (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3
 def b8Cycles (l r S : Nat) : Nat :=
   if 9 ≤ l ∨ 9 ≤ r then S + 3
   else if l = 0 ∨ r = 0 then S + 5
-  else if 7 ≤ l ∧ 7 ≤ r then S + 9
+  else if 7 ≤ l ∧ 7 ≤ r then 305
   else if l < 7 then (if l < 5 then 193 else 242)
   else (if r < 5 then 201 else 251)
 
@@ -216,15 +219,21 @@ theorem run_b8 (state t : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : Lis
       fun reg a b => by rw [f7.2.2.2 reg a, reg6 reg a b]
     have mem7 : ∀ a, s7.getMem a = state.getMem a := fun a => by rw [f7.2.2.1, mem6]
     by_cases r7 : ¬ rd.length < 7
-    · have run8 := run_beq_taken s7 3056 .x3 .x0 40 pc7 (by decide) rfl
+    · have run8 := run_beq_taken s7 3056 .x3 .x0 1096 pc7 (by decide) rfl
         (by rw [(f7.2.1).2 r7, reg_zero])
-      obtain ⟨finish, steps, cycles, run9, cyc, res⟩ := gen (s7.setPC (s7.pc + signExtend13 40))
-        (by show s7.pc + _ = _; rw [pc7]; decide)
-        (fun reg a b => by rw [reg_pc, reg7 reg a b]) (fun a => by rw [mem_pc, mem7])
+      let s8 := s7.setPC (s7.pc + signExtend13 1096)
+      have reg8 : ∀ reg, reg ≠ .x3 → reg ≠ .x4 → s8.getReg reg = t.getReg reg :=
+        fun reg a b => by rw [reg_pc, reg7 reg a b]
+      obtain ⟨finish, steps, cycles, run9, cyc, res⟩ :=
+        run_ff state s8 D X Y ls rs ld rd sD sX sY (by omega) (by omega) (by omega) (by omega)
+          (by show s7.pc + _ = _; rw [pc7]; decide)
+          (by rw [reg8 _ (by decide) (by decide), x10]) (by rw [reg8 _ (by decide) (by decide), x11])
+          (by rw [reg8 _ (by decide) (by decide), x12]) (by rw [reg8 _ (by decide) (by decide), x13])
+          (by rw [reg8 _ (by decide) (by decide), x14]) (fun a => by rw [mem_pc, mem7]) (keepR s8 reg8) left right
       refine ⟨finish, _, _, (((((((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5).thenDo run6).thenDo
         run7).thenDo run8).thenDo run9, ?_, res⟩
       unfold b8Cycles; rw [if_neg (by omega), if_neg (by omega), if_pos (by omega)]; omega
-    have run8 := run_beq_fall s7 3056 .x3 .x0 40 pc7 (by decide) rfl
+    have run8 := run_beq_fall s7 3056 .x3 .x0 1096 pc7 (by decide) rfl
       (by rw [reg_zero]; intro e; exact r7 ((f7.2.1).1 e))
     let s8 := s7.setPC (BitVec.ofNat 64 (4096 + 4 * (3056 + 1)))
     have reg8 : ∀ reg, reg ≠ .x3 → reg ≠ .x4 → s8.getReg reg = t.getReg reg :=

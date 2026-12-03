@@ -1,5 +1,6 @@
 import RiscvCandidate.ProgramMulProduct
 import RiscvCandidate.ProgramMemory
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramMul
 
@@ -15,7 +16,7 @@ def clearState (state : State) (i : Nat) : State :=
 def clearStep (state : State) : State := clearState state 4
 
 theorem clear_decodes (i : Fin 4) :
-    (Program.image.code[742 + i.val]?).bind decodeInstruction =
+    (fastCode (742 + i.val)).bind decodeInstruction =
       some (.base clearInstructions[i.val]) := by
   fin_cases i <;> rfl
 
@@ -127,7 +128,7 @@ theorem run_clearStep (state : State)
       ∃ instruction, fetch Program.image (clearState state i.val) = some instruction ∧
         ordinaryStep (clearState state i.val) instruction =
           some (clearState state (i.val + 1)) ∧ instructionCycles instruction = 1 := by
-    have fetch := fetch_of_code Program.image (clearState state i.val) (742 + i.val)
+    have fetch := fetch_fast Program.image (clearState state i.val) (742 + i.val)
       (.base clearInstructions[i.val]) (by have := i.isLt; omega)
       (by rw [clearState_pc, pc, ← BitVec.ofNat_add]; congr 1; omega)
       (clear_decodes i)

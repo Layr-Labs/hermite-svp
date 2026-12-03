@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramShift
+import RiscvCandidate.ProgramFast
 
 /-!
 Entry, exit and stack-frame proofs for the concrete `shift_one` subroutine.
@@ -25,7 +26,7 @@ def entryState (state : State) (i : Nat) : State :=
 def entryEnd (state : State) : State := entryState state 12
 
 theorem entry_decodes (i : Fin 12) :
-    (Program.image.code[798 + i.val]?).bind decodeInstruction =
+    (fastCode (798 + i.val)).bind decodeInstruction =
       (entryInstructions[i.val]?).map Instruction.base := by
   fin_cases i <;> rfl
 
@@ -75,7 +76,7 @@ theorem run_entry (state : State)
         rw [entryState_pc state i, pc, ← BitVec.ofNat_add]
         congr 1
         omega
-      apply fetch_of_code Program.image _ (798 + i.val) _ (by omega) here
+      apply fetch_fast Program.image _ (798 + i.val) _ (by omega) here
       simpa [List.getElem?_eq_getElem
         (show i.val < entryInstructions.length by simp [entryInstructions])] using entry_decodes i
     · rw [entryState_next state i]
@@ -194,7 +195,7 @@ def returnState (state : State) (i : Nat) : State :=
 def returnEnd (state : State) : State := returnState state 8
 
 theorem return_decodes (i : Fin 8) :
-    (Program.image.code[828 + i.val]?).bind decodeInstruction =
+    (fastCode (828 + i.val)).bind decodeInstruction =
       (returnInstructions[i.val]?).map Instruction.base := by
   fin_cases i <;> rfl
 
@@ -232,7 +233,7 @@ theorem run_return (state : State)
         rw [returnState_pc state i, pc, ← BitVec.ofNat_add]
         congr 1
         omega
-      apply fetch_of_code Program.image _ (828 + i.val) _ (by omega) here
+      apply fetch_fast Program.image _ (828 + i.val) _ (by omega) here
       simpa [List.getElem?_eq_getElem
         (show i.val < returnInstructions.length by simp [returnInstructions])] using return_decodes i
     · rw [returnState_next state i]

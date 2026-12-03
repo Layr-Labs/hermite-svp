@@ -1,4 +1,5 @@
 import RiscvCandidate.MainReduceProbeBlocks
+import RiscvCandidate.ProgramFast
 
 /-! Counter resets, the empty coefficient prefix, and descending-column control. -/
 namespace HermiteSVP.RiscvCandidate.MainExecution
@@ -10,7 +11,7 @@ set_option maxHeartbeats 1000000
 def reductionReset (state : State) : State := execInstrBr state (.ADDI .x21 .x0 0)
 theorem run_reductionReset (state : State) (pc : state.pc = BitVec.ofNat 64 (4096+4*214)) :
     Runs Program.image state (reductionReset state) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 214 (.base (.ADDI .x21 .x0 0))
+  Runs.ordinary (fetch_fast Program.image state 214 (.base (.ADDI .x21 .x0 0))
     (by decide) pc (by rfl)) (by rfl)
 theorem reductionReset_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096+4*214)) :
     (reductionReset state).pc = BitVec.ofNat 64 (4096+4*215) ∧

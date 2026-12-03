@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramAddSubStore
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramAddSub
 
@@ -105,7 +106,7 @@ theorem loadEnd_preserves_register (left : Bool) (state : State) (reg : Reg)
 theorem optionalLoad_code (left : Bool) (index : Nat)
     (position : (left = true ∧ index = 659) ∨
       (left = false ∧ (index = 631 ∨ index = 662))) (i : Fin 3) :
-    (Program.image.code[index + i.val]?).bind decodeInstruction =
+    (fastCode (index + i.val)).bind decodeInstruction =
       some (.base ((loadInstructions left)[i.val]'(by simp [loadInstructions]))) := by
   rcases position with ⟨rfl, rfl⟩ | ⟨rfl, rfl | rfl⟩ <;> fin_cases i <;> rfl
 
@@ -118,7 +119,7 @@ theorem run_optionalLoad (left : Bool) (state : State) (index : Nat)
     Runs Program.image state (loadEnd left state) (loadSteps left state) (loadSteps left state) := by
   have indexBound : index ≤ 662 := by
     rcases position with ⟨_, rfl⟩ | ⟨_, rfl | rfl⟩ <;> omega
-  have firstFetch := fetch_of_code Program.image state index
+  have firstFetch := fetch_fast Program.image state index
     (.base (.BGEU .x22 (loadLimit left) 12)) (by omega) pc
     (optionalLoad_code left index position ⟨0, by decide⟩)
   have first : Runs Program.image state (loadBranchState left state) 1 1 :=
@@ -132,7 +133,7 @@ theorem run_optionalLoad (left : Bool) (state : State) (index : Nat)
       change BitVec.ofNat 64 _ + BitVec.ofNat 64 4 = _
       rw [← BitVec.ofNat_add]
       congr 1 <;> omega
-    have addFetch := fetch_of_code Program.image (loadBranchState left state) (index + 1)
+    have addFetch := fetch_fast Program.image (loadBranchState left state) (index + 1)
       (.base (.ADD (loadDestination left) (loadBase left) .x5)) (by omega) branchPC
       (optionalLoad_code left index position ⟨1, by decide⟩)
     have addRun : Runs Program.image (loadBranchState left state) (loadAddressState left state) 1 1 :=
@@ -143,7 +144,7 @@ theorem run_optionalLoad (left : Bool) (state : State) (index : Nat)
       change BitVec.ofNat 64 _ + BitVec.ofNat 64 4 = _
       rw [← BitVec.ofNat_add]
       congr 1 <;> omega
-    have loadFetch := fetch_of_code Program.image (loadAddressState left state) (index + 2)
+    have loadFetch := fetch_fast Program.image (loadAddressState left state) (index + 2)
       (.base (.LD (loadDestination left) (loadDestination left) 16)) (by omega) addressPC
       (optionalLoad_code left index position ⟨2, by decide⟩)
     have addressValue : (loadAddressState left state).getReg (loadDestination left) =

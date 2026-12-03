@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramDivHead
+import RiscvCandidate.ProgramFast
 
 /-! Division's argument setup and positive-denominator checks after its frame save. -/
 
@@ -47,7 +48,7 @@ def prepareStepRegister (state : State) (i : Nat) (reg : Reg) : Word :=
   | _ => state.getReg reg
 
 theorem prepare_decodes (i : Fin 12) :
-    (Program.image.code[854 + i.val]?).bind decodeInstruction =
+    (fastCode (854 + i.val)).bind decodeInstruction =
       (prepareInstructions[i.val]?).map Instruction.base := by
   fin_cases i <;> rfl
 
@@ -157,7 +158,7 @@ theorem run_prepare (state : State)
         rw [prepareState_pc state i.val (by omega) positive unsigned, pc, ← BitVec.ofNat_add]
         congr 1
         omega
-      apply fetch_of_code Program.image _ (854 + i.val) _ (by omega) here
+      apply fetch_fast Program.image _ (854 + i.val) _ (by omega) here
       simpa [List.getElem?_eq_getElem
         (show i.val < prepareInstructions.length by simp [prepareInstructions])] using prepare_decodes i
     · rw [prepareState_next state i]

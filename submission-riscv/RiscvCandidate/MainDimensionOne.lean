@@ -1,5 +1,6 @@
 import RiscvCandidate.MainExecution
 import RiscvCandidate.ProgramInitialInput
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.MainExecution.One
 open Riscv RiscvZkvm.Rv64
@@ -25,15 +26,15 @@ theorem execute_copy (state : State)
     simp [s3, execInstrBr, MachineState.setPC, pc2]
   have pc4 : s4.pc = BitVec.ofNat 64 (4096 + 4 * 7) := by
     simp [s4, execInstrBr, MachineState.setPC, pc3]
-  have f0 := fetch_of_code Program.image state 3 (.base (.LD .x6 .x10 8))
+  have f0 := fetch_fast Program.image state 3 (.base (.LD .x6 .x10 8))
     (by decide) (by simpa using pc) (by rfl)
-  have f1 := fetch_of_code Program.image s1 4 (.base (.SD .x11 .x6 0))
+  have f1 := fetch_fast Program.image s1 4 (.base (.SD .x11 .x6 0))
     (by decide) pc1 (by rfl)
-  have f2 := fetch_of_code Program.image s2 5 (.base (.ADDI .x5 .x0 1))
+  have f2 := fetch_fast Program.image s2 5 (.base (.ADDI .x5 .x0 1))
     (by decide) pc2 (by rfl)
-  have f3 := fetch_of_code Program.image s3 6 (.base (.ADDI .x10 .x0 0))
+  have f3 := fetch_fast Program.image s3 6 (.base (.ADDI .x10 .x0 0))
     (by decide) pc3 (by rfl)
-  have f4 := fetch_of_code Program.image s4 7 (.base .ECALL)
+  have f4 := fetch_fast Program.image s4 7 (.base .ECALL)
     (by decide) pc4 (by rfl)
   have r0 : Runs Program.image state s1 1 1 := by
     apply Runs.ordinary f0

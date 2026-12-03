@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramCopy
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramMemory
 
@@ -33,7 +34,7 @@ theorem copyPrologueEnd_eq (state : State) :
 
 private theorem copyPrologue_code :
     ∀ i : Fin 7,
-      (Program.image.code[520 + i.val]?).bind decodeInstruction =
+      (fastCode (520 + i.val)).bind decodeInstruction =
         some (.base (copyPrologueInstructions[i.val]'(by simp [copyPrologueInstructions]))) := by
   intro i
   fin_cases i <;> rfl
@@ -62,7 +63,7 @@ theorem run_copyPrologue (state : State)
         rw [copyPrologueState_pc state i, pc, ← BitVec.ofNat_add]
         congr 1
         omega
-      exact fetch_of_code Program.image _ (520 + i.val) _ (by omega) here
+      exact fetch_fast Program.image _ (520 + i.val) _ (by omega) here
         (copyPrologue_code i)
     · rw [copyPrologueState_next state i]
       fin_cases i <;> try rfl
@@ -189,7 +190,7 @@ theorem run_copy (state : State) (count : Nat) (bounded : count ≤ 256)
     rw [copyDigitsEnd_pc _ count bounded loopCounter,
       copyPrologueEnd_pc state count bounded length, pc]
     by_cases zero : count = 0 <;> simp [zero, Program.copyIndex]
-  have fetched := fetch_of_code Program.image (copyDigitsEnd (copyPrologueEnd state) count)
+  have fetched := fetch_fast Program.image (copyDigitsEnd (copyPrologueEnd state) count)
     533 (.base (.JALR .x0 .x1 0)) (by decide) returnPC (by rfl)
   have returnRun : Runs Program.image (copyDigitsEnd (copyPrologueEnd state) count)
       (copyEnd state count) 1 1 := Runs.ordinary fetched (by rfl)

@@ -1,5 +1,6 @@
 import RiscvCandidate.ProgramAddSubOutput
 import RiscvCandidate.ProgramNormalize
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramAddSub
 
@@ -21,7 +22,7 @@ theorem run_exit (addition : Bool) (state : State)
     Runs Program.image state (exitEnd addition state) 1 1 := by
   apply Runs.ordinary (instruction :=
     .base (.BGEU .x22 (digitLimit addition) (digitExitOffset addition)))
-  · apply fetch_of_code Program.image state (digitLoopIndex addition)
+  · apply fetch_fast Program.image state (digitLoopIndex addition)
     · cases addition <;> decide
     · exact pc
     · cases addition <;> rfl
@@ -98,7 +99,7 @@ theorem run_noCarry (state : State)
     (zero : state.getReg .x23 = 0) :
     Runs Program.image state (noCarryEnd state) 1 1 := by
   apply Runs.ordinary (instruction := .base (.BEQ .x23 .x0 28))
-  · exact fetch_of_code Program.image state 674 _ (by decide) pc (by rfl)
+  · exact fetch_fast Program.image state 674 _ (by decide) pc (by rfl)
   · rfl
 
 theorem carryEnd_pc (state : State) (count : Nat) (bound : count < 256)

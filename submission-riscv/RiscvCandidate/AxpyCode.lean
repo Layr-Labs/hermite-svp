@@ -1,6 +1,7 @@
 import RiscvCandidate.ExactDivCode
 import RiscvCandidate.AxpyMath
 import RiscvCandidate.MainReduceBasisFast
+import RiscvCandidate.ProgramFast
 
 /-!
 Machine segments of the fused update `T ← T - q·S` at image indices 1517..1625.
@@ -792,7 +793,7 @@ theorem run_axAdvance (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4
 theorem run_axLoad (state : State) (T k : Nat) (hT : T < 288) (hk : k ≤ 256)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1613)) (r14 : state.getReg .x14 = tAddr T (k + 1)) :
     Runs Program.image state (ExactDiv.trimLoad state) 1 1 :=
-  Runs.ordinary (fetch_of_code _ _ 1613 (.base (.LD .x13 .x14 (BitVec.ofInt 12 (-8)))) (by decide) pc rfl)
+  Runs.ordinary (fetch_fast _ _ 1613 (.base (.LD .x13 .x14 (BitVec.ofInt 12 (-8)))) (by decide) pc rfl)
     (load_valid state .x13 .x14 _ T (16 + 8 * k) hT (by omega) (by omega)
       (by rw [r14, ExactDiv.extm8, tAddr_pred]; rfl))
 

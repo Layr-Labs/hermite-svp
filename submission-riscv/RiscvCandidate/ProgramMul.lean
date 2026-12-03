@@ -1,5 +1,6 @@
 import RiscvCandidate.ProgramLayout
 import RiscvCandidate.LimbRowCorrectness
+import RiscvCandidate.ProgramFast
 
 /-!
 Refinement of the candidate image's schoolbook multiplication routine.
@@ -14,7 +15,7 @@ set_option maxRecDepth 4096
 
 theorem rowCode (i : Fin 16) :
     Program.image.code[Program.limb_row_blockIndex + i.val]? = limbRowCode[i.val]? := by
-  fin_cases i <;> rfl
+  rw [← fastCode_eq]; fin_cases i <;> rfl
 
 theorem run_row (state : State) (count : Nat) (bounded : count ≤ 256)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * Program.limb_row_blockIndex))

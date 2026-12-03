@@ -3,6 +3,7 @@ import Mathlib.Data.BitVec
 import RiscvCandidate.MainWorkspaceBase
 import RiscvCandidate.ProgramNormalize
 import RiscvCandidate.ExactDivMath
+import RiscvCandidate.ProgramFast
 
 /-!
 Machine-level proof of the exact (Hensel) division routine `exact_div` at
@@ -48,20 +49,20 @@ theorem ext16' : signExtend12 16#12 = 16#64 := by decide
 
 theorem run_bne_taken (state : State) (index : Nat) (rs1 rs2 : Reg) (offset : BitVec 13)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.BNE rs1 rs2 offset)))
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.BNE rs1 rs2 offset)))
     (different : state.getReg rs1 ≠ state.getReg rs2) :
     Runs Program.image state (state.setPC (state.pc + signExtend13 offset)) 1 1 := by
-  have h := Runs.ordinary (fetch_of_code _ state index _ bounded pc decoded)
+  have h := Runs.ordinary (fetch_fast _ state index _ bounded pc decoded)
     (next := state.setPC (state.pc + signExtend13 offset)) (by
       simp [ordinaryStep, memoryArgumentsValid, memAccess, execInstrBr, different])
   simpa [instructionCycles] using h
 
 theorem run_bne_fall (state : State) (index : Nat) (rs1 rs2 : Reg) (offset : BitVec 13)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.BNE rs1 rs2 offset)))
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.BNE rs1 rs2 offset)))
     (same : state.getReg rs1 = state.getReg rs2) :
     Runs Program.image state (state.setPC (BitVec.ofNat 64 (4096 + 4 * (index + 1)))) 1 1 := by
-  have h := Runs.ordinary (fetch_of_code _ state index _ bounded pc decoded)
+  have h := Runs.ordinary (fetch_fast _ state index _ bounded pc decoded)
     (next := state.setPC (BitVec.ofNat 64 (4096 + 4 * (index + 1)))) (by
       simp only [ordinaryStep, memoryArgumentsValid, memAccess, execInstrBr, same, bne_self_eq_false,
         Bool.false_eq_true, ↓reduceIte, pc]
@@ -71,20 +72,20 @@ theorem run_bne_fall (state : State) (index : Nat) (rs1 rs2 : Reg) (offset : Bit
 
 theorem run_beq_taken (state : State) (index : Nat) (rs1 rs2 : Reg) (offset : BitVec 13)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.BEQ rs1 rs2 offset)))
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.BEQ rs1 rs2 offset)))
     (same : state.getReg rs1 = state.getReg rs2) :
     Runs Program.image state (state.setPC (state.pc + signExtend13 offset)) 1 1 := by
-  have h := Runs.ordinary (fetch_of_code _ state index _ bounded pc decoded)
+  have h := Runs.ordinary (fetch_fast _ state index _ bounded pc decoded)
     (next := state.setPC (state.pc + signExtend13 offset)) (by
       simp [ordinaryStep, memoryArgumentsValid, memAccess, execInstrBr, same])
   simpa [instructionCycles] using h
 
 theorem run_beq_fall (state : State) (index : Nat) (rs1 rs2 : Reg) (offset : BitVec 13)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.BEQ rs1 rs2 offset)))
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.BEQ rs1 rs2 offset)))
     (different : state.getReg rs1 ≠ state.getReg rs2) :
     Runs Program.image state (state.setPC (BitVec.ofNat 64 (4096 + 4 * (index + 1)))) 1 1 := by
-  have h := Runs.ordinary (fetch_of_code _ state index _ bounded pc decoded)
+  have h := Runs.ordinary (fetch_fast _ state index _ bounded pc decoded)
     (next := state.setPC (BitVec.ofNat 64 (4096 + 4 * (index + 1)))) (by
       simp only [ordinaryStep, memoryArgumentsValid, memAccess, execInstrBr, beq_iff_eq, different,
         ↓reduceIte, pc]
@@ -115,7 +116,7 @@ def pathCycles (instructions : List Instr) : Nat :=
 theorem run_pathPriced (instructions : List Instr) (positions : List Nat) (state : State)
     (same : positions.length = instructions.length)
     (decoded : ∀ i : Fin instructions.length,
-      (Program.image.code[positions[i.val]'(by omega)]?).bind decodeInstruction =
+      (fastCode (positions[i.val]'(by omega))).bind decodeInstruction =
         some (.base instructions[i.val]))
     (pcs : ∀ i : Fin instructions.length,
       ((instructions.take i.val).foldl execInstrBr state).pc =
@@ -137,7 +138,7 @@ theorem run_pathPriced (instructions : List Instr) (positions : List Nat) (state
       intro i hi
       let j : Fin instructions.length := ⟨i,hi⟩
       refine ⟨.base instructions[i], ?_, ?_, ?_⟩
-      · exact fetch_of_code _ _ _ _ (small j) (pcs j) (decoded j)
+      · exact fetch_fast _ _ _ _ (small j) (pcs j) (decoded j)
       · rw [next j]; exact safe j
       · simp [List.getD_eq_getElem?_getD, hi])
   simpa [pathCycles] using result
@@ -209,7 +210,7 @@ theorem entryLoad_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 
 theorem run_entryLoad (state : State) (num : Nat) (hn : num < 288)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1377)) (r11 : state.getReg .x11 = workSlot num) :
     Runs Program.image state (entryLoad state) 1 1 :=
-  Runs.ordinary (fetch_of_code _ _ 1377 (.base (.LD .x13 .x11 8)) (by decide) pc rfl)
+  Runs.ordinary (fetch_fast _ _ 1377 (.base (.LD .x13 .x11 8)) (by decide) pc rfl)
     (load_valid state .x13 .x11 8 num 8 hn rfl (by decide) (by rw [r11]; rfl))
 
 theorem entryEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1379))
@@ -305,7 +306,7 @@ theorem run_scanLoad (state : State) (den j : Nat) (hv : den < 288) (hj : 16 + 8
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1387))
     (r6 : state.getReg .x6 = wordAddress (workSlot den) (16 + 8 * j)) :
     Runs Program.image state (scanLoad state) 1 1 :=
-  Runs.ordinary (fetch_of_code _ _ 1387 (.base (.LD .x7 .x6 0)) (by decide) pc rfl)
+  Runs.ordinary (fetch_fast _ _ 1387 (.base (.LD .x7 .x6 0)) (by decide) pc rfl)
     (load_valid state .x7 .x6 0 den (16 + 8 * j) hv (by omega) hj (by rw [r6, ext0, BitVec.add_zero]))
 
 theorem scanLoad_fields (state : State) :
@@ -588,7 +589,7 @@ def ctzInit (state : State) : State := execInstrBr state (.ADDI .x4 .x0 0)
 
 theorem run_ctzInit (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1391)) :
     Runs Program.image state (ctzInit state) 1 1 :=
-  Runs.ordinary (fetch_of_code _ _ 1391 (.base (.ADDI .x4 .x0 0)) (by decide) pc rfl) rfl
+  Runs.ordinary (fetch_fast _ _ 1391 (.base (.ADDI .x4 .x0 0)) (by decide) pc rfl) rfl
 
 theorem ctzInit_fields (state : State) :
     (ctzInit state).pc = state.pc + 4#64 ∧ (ctzInit state).getReg .x4 = BitVec.ofNat 64 0 ∧
@@ -939,7 +940,7 @@ theorem run_extract (S T L a t Q : Nat) (f : ℕ → ℕ) (hS : S < 288) (hT : T
       have run2 := run_bne_fall s1 1515 .x9 .x11 _ pc1 (by decide) rfl same
       let s2 := s1.setPC (BitVec.ofNat 64 (4096 + 4 * (1515 + 1)))
       have run3 : Runs Program.image s2 (extractReturn s2) 1 1 :=
-        Runs.ordinary (fetch_of_code _ _ 1516 (.base (.JALR .x0 .x5 0)) (by decide) rfl rfl) rfl
+        Runs.ordinary (fetch_fast _ _ 1516 (.base (.JALR .x0 .x5 0)) (by decide) rfl rfl) rfl
       refine ⟨extractReturn s2, (run1.thenDo run2).thenDo run3, ?_, ?_, ?_, ?_⟩
       · simp only [extractReturn, execInstrBr, pc_set]
         rw [show s2.getReg .x5 = state.getReg .x5 from
@@ -1461,7 +1462,7 @@ theorem run_outer (D : ℕ → ℕ) (inv : BitVec 64) (Q dest : ℕ) (hd : dest 
         memR1 memD1
     -- the tail
     have run3 : Runs Program.image s2 (outerTail s2) 1 1 :=
-      Runs.ordinary (fetch_of_code _ _ 1485 (.base (.ADDI .x12 .x12 8)) (by decide) p2 rfl) rfl
+      Runs.ordinary (fetch_fast _ _ 1485 (.base (.ADDI .x12 .x12 8)) (by decide) p2 rfl) rfl
     let s3 := outerTail s2
     have pc3 : s3.pc = BitVec.ofNat 64 (4096 + 4 * 1486) := by
       show s2.pc + 4#64 = _; rw [p2]; rfl
@@ -1604,7 +1605,7 @@ theorem run_trimAdvance (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 +
 theorem run_trimLoad (state : State) (dest k : Nat) (hd : dest < 288) (hk : 16 + 8 * k + 8 ≤ 4096)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1487)) (r14 : state.getReg .x14 = qAddr dest (k + 1)) :
     Runs Program.image state (trimLoad state) 1 1 :=
-  Runs.ordinary (fetch_of_code _ _ 1487 (.base (.LD .x13 .x14 (BitVec.ofInt 12 (-8)))) (by decide) pc rfl)
+  Runs.ordinary (fetch_fast _ _ 1487 (.base (.LD .x13 .x14 (BitVec.ofInt 12 (-8)))) (by decide) pc rfl)
     (load_valid state .x13 .x14 _ dest (16 + 8 * k) hd (by omega) hk (by rw [r14, extm8, qAddr_pred]; rfl))
 
 /-- Trimming `m` zero digits below position `k`, stopping at a nonzero digit. -/

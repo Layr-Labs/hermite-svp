@@ -71,7 +71,7 @@ theorem exactDivPreCycles_mono {D D' Q Q' : Nat} (hD : D ≤ D') (hQ : Q ≤ Q')
   unfold exactDivPreCycles
   have := hCycles_monoE (E := D) (E' := D') hD Q
   have := hCycles_monoN D' hQ
-  omega
+  split <;> split <;> omega
 
 theorem small_written2 (dest : Nat) (hd : dest < 280) : ∀ w ∈ [dest, 280], w < 288 := by
   intro w hw; simp at hw; omega
@@ -102,7 +102,7 @@ theorem run_workExactDivPre (state : State) (dest num den : Nat) (numerator divi
   by_cases empty : nd = []
   · obtain ⟨finish, steps, run, stored, fpc, keep, frame⟩ :=
       run_exactDivPre_zero state dest num negative nd pc destination numPointer nS hd hn empty
-    refine ⟨finish, steps, 6, run, by unfold exactDivPreBudget exactDivPreCycles; omega, ?_, fpc, ?_⟩
+    refine ⟨finish, steps, 6, run, by unfold exactDivPreBudget exactDivPreCycles; split <;> omega, ?_, fpc, ?_⟩
     · refine ⟨false, [], stored, ?_⟩
       subst empty
       have : numerator = 0 := by rw [← nv]; cases negative <;> simp [signedLimbValue, limbValue]

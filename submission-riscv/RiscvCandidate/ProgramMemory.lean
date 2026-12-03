@@ -1,5 +1,6 @@
 import RiscvCandidate.Program
 import RiscvCandidate.Execution
+import RiscvCandidate.ProgramFast
 
 /-!
 Machine-level proofs for the concrete image's integer storage primitives.
@@ -45,11 +46,11 @@ theorem run_zero (state : State)
     simp [s1, execInstrBr, MachineState.setPC, pc]
   have p2 : s2.pc = BitVec.ofNat 64 (4096 + 4 * 519) := by
     simp [s2, execInstrBr, MachineState.setPC, p1]
-  have f0 := fetch_of_code Program.image state 517 (.base (.SD .x10 .x0 0))
+  have f0 := fetch_fast Program.image state 517 (.base (.SD .x10 .x0 0))
     (by decide) pc (by rfl)
-  have f1 := fetch_of_code Program.image s1 518 (.base (.SD .x10 .x0 8))
+  have f1 := fetch_fast Program.image s1 518 (.base (.SD .x10 .x0 8))
     (by decide) p1 (by rfl)
-  have f2 := fetch_of_code Program.image s2 519 (.base (.JALR .x0 .x1 0))
+  have f2 := fetch_fast Program.image s2 519 (.base (.JALR .x0 .x1 0))
     (by decide) p2 (by rfl)
   have r0 : Runs Program.image state s1 1 1 := by
     apply Runs.ordinary f0
@@ -116,7 +117,7 @@ theorem beq_register (state : State) (left right reg : Reg) (offset : BitVec 13)
 
 private theorem copyDigit_code :
     ∀ i : Fin 6,
-      (Program.image.code[527 + i.val]?).bind decodeInstruction =
+      (fastCode (527 + i.val)).bind decodeInstruction =
         some (.base (copyDigitInstructions[i.val]'(by simp [copyDigitInstructions]))) := by
   intro i
   fin_cases i <;> rfl
@@ -155,7 +156,7 @@ theorem run_copyDigit (state : State)
         rw [copyDigitState_pc state i, pc, ← BitVec.ofNat_add]
         congr 1
         omega
-      apply fetch_of_code Program.image _ (527 + i.val) _ (by omega) here
+      apply fetch_fast Program.image _ (527 + i.val) _ (by omega) here
       exact copyDigit_code i
     · rw [copyDigitState_next state i]
       fin_cases i <;> try rfl

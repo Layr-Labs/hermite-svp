@@ -1,6 +1,7 @@
 import RiscvCandidate.MainReduceBlocks
 import RiscvCandidate.MainReduceQuotientBlocks
 import RiscvCandidate.MainLovaszCompare
+import RiscvCandidate.ProgramFast
 
 /-! Actual control and call setup of the size-reduction test. -/
 namespace HermiteSVP.RiscvCandidate.MainExecution
@@ -12,7 +13,7 @@ set_option maxHeartbeats 1500000
 def probeHeader (state : State) : State := execInstrBr state (.ADDI .x24 .x20 1)
 theorem run_probeHeader (state : State) (pc : state.pc = BitVec.ofNat 64 (4096+4*176)) :
     Runs Program.image state (probeHeader state) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 176 (.base (.ADDI .x24 .x20 1))
+  Runs.ordinary (fetch_fast Program.image state 176 (.base (.ADDI .x24 .x20 1))
     (by decide) pc (by rfl)) (by rfl)
 theorem probeHeader_fields (state : State) (j : Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*176))

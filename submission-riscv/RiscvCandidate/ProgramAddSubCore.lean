@@ -1,5 +1,6 @@
 import RiscvCandidate.Program
 import RiscvCandidate.LimbAddSub
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramAddSub
 
@@ -44,7 +45,7 @@ theorem coreState_pc (addition : Bool) (state : State) (i : Fin 6) :
     simp only [BitVec.add_assoc] <;> rfl
 
 private theorem core_code (addition : Bool) (i : Fin 5) :
-    (Program.image.code[coreIndex addition + i.val]?).bind decodeInstruction =
+    (fastCode (coreIndex addition + i.val)).bind decodeInstruction =
       some (.base ((coreInstructions addition)[i.val]'(by
         cases addition <;> simp [coreInstructions, addCoreInstructions, subCoreInstructions]))) := by
   cases addition <;> fin_cases i <;> rfl
@@ -67,7 +68,7 @@ theorem run_core (addition : Bool) (state : State)
         rw [position, pc, ← BitVec.ofNat_add]
         congr 1
         omega
-      exact fetch_of_code Program.image _ (coreIndex addition + i.val) _
+      exact fetch_fast Program.image _ (coreIndex addition + i.val) _
         (by have bound : coreIndex addition ≤ 665 := by cases addition <;> decide
             omega) here (core_code addition i)
     · rw [coreState_next]

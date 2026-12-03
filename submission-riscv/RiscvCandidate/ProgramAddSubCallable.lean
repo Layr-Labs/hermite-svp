@@ -58,7 +58,7 @@ theorem entryEnd_frameBase (subtract : Bool) (state : State) :
 
 /-- Worst-case cycles of one ADD/SUB call over operands of at most `m` limbs:
 the two entry instructions (the jump goes straight to 1712) and the frame-free `addsub64` block. -/
-def callCycles (m : Nat) : Nat := 16 * m + 46
+def callCycles (m : Nat) : Nat := 14 * m + 53
 
 /-- The delivered ADD/SUB entry points implement exact signed integer addition
 and subtraction, with all instruction and memory checks in the protected RV64

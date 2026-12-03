@@ -93,10 +93,8 @@ theorem nqTEnd_fields (state : State) (index L V s d W a n : Nat) (hi : index 鈮
   路 first | trivial | rfl
   路 first | trivial | rfl
   路 unfold wordAddress
-    apply BitVec.eq_of_toNat_eq
-    have := workSlot_toNat 256 (by omega)
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, this]
-    omega
+    generalize workSlot 256 = X
+    bv_omega
   路 first | trivial | rfl
   路 first | trivial | rfl
   路 first | trivial | rfl

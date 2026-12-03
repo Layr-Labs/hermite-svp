@@ -1,6 +1,7 @@
 import RiscvCandidate.ProgramDivBodyCommon
 import RiscvCandidate.ProgramMulStored
 import RiscvCandidate.RestoringDivision
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramDivFinish
 
@@ -44,12 +45,12 @@ theorem run_signBranch (state : State)
     Runs Program.image state (signBranch state) 2 2 := by
   have first : Runs Program.image state (signLoad state) 1 1 := by
     apply Runs.ordinary (instruction := .base (.LD .x5 .x16 8))
-    · exact fetch_of_code Program.image state 907 _ (by decide) pc (by rfl)
+    · exact fetch_fast Program.image state 907 _ (by decide) pc (by rfl)
     · change (if accessValid (state.getReg .x16 + signExtend12 8) 8 then some _ else none) = _
       apply if_pos
       exact slotWord_access safe 1 (by decide)
   have second : Runs Program.image (signLoad state) (signBranch state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image (signLoad state) 908
+    Runs.ordinary (fetch_fast Program.image (signLoad state) 908
       (.base (.BEQ .x5 .x0 12)) (by decide)
       (by simp [signLoad, execInstrBr, MachineState.setPC, pc]) (by rfl)) (by rfl)
   exact first.thenDo second
@@ -76,11 +77,11 @@ theorem run_signWrite (state : State)
     (safe : SlotSafe (state.getReg .x16)) :
     Runs Program.image state (signWrite state) 2 2 := by
   have first : Runs Program.image state (signSet state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image state 909 (.base (.ADDI .x5 .x0 1))
+    Runs.ordinary (fetch_fast Program.image state 909 (.base (.ADDI .x5 .x0 1))
       (by decide) pc (by rfl)) (by rfl)
   have second : Runs Program.image (signSet state) (signWrite state) 1 1 := by
     apply Runs.ordinary (instruction := .base (.SD .x16 .x5 0))
-    · exact fetch_of_code Program.image (signSet state) 910 _ (by decide)
+    · exact fetch_fast Program.image (signSet state) 910 _ (by decide)
         (by simp [signSet, execInstrBr, MachineState.setPC, pc]) (by rfl)
     · change (if accessValid ((signSet state).getReg .x16 + signExtend12 0) 8
         then some _ else none) = _

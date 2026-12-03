@@ -1,6 +1,7 @@
 import RiscvCandidate.ProgramMulResult
 import RiscvCandidate.ProgramFrameSpec
 import RiscvCandidate.MulFast4
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramMul
 
@@ -74,7 +75,7 @@ theorem multiplicationCallBudget_mono {l r lmax rmax : Nat}
 set_option maxRecDepth 10000 in
 theorem jump_mul64 (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * Program.mulIndex)) :
     Runs Program.image state (execInstrBr state (.JAL .x0 6916)) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 707 (.base (.JAL .x0 6916))
+  Runs.ordinary (fetch_fast Program.image state 707 (.base (.JAL .x0 6916))
     (by decide) pc (by rfl)) (by rfl)
 
 set_option maxRecDepth 10000 in

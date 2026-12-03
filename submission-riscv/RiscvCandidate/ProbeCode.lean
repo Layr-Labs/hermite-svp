@@ -2,6 +2,7 @@ import RiscvCandidate.LcmpCode
 import RiscvCandidate.ExactDivWork
 import RiscvCandidate.AddSubWideRun
 import RiscvCandidate.MainLovaszBlocks
+import RiscvCandidate.ProgramFast
 
 /-!
 Inline size-reduction probe at image indices 2194..2240 (entered by the jump at 177): store
@@ -307,14 +308,14 @@ theorem exit_nq (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 222
 theorem run_bltu (state : State) (index : Nat) (rs1 rs2 : Reg) (off : BitVec 13) (x y : Nat)
     (hx : x < 2 ^ 64) (hy : y < 2 ^ 64)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.BLTU rs1 rs2 off)))
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.BLTU rs1 rs2 off)))
     (r1 : state.getReg rs1 = BitVec.ofNat 64 x) (r2 : state.getReg rs2 = BitVec.ofNat 64 y) :
     Runs Program.image state (execInstrBr state (.BLTU rs1 rs2 off)) 1 1 ∧
       (execInstrBr state (.BLTU rs1 rs2 off)).pc =
         (if x < y then state.pc + signExtend13 off else state.pc + 4) ∧
       (∀ a, (execInstrBr state (.BLTU rs1 rs2 off)).getMem a = state.getMem a) ∧
       (∀ reg, (execInstrBr state (.BLTU rs1 rs2 off)).getReg reg = state.getReg reg) := by
-  refine ⟨Runs.ordinary (fetch_of_code Program.image state index _ bounded pc decoded) (by rfl), ?_, ?_, ?_⟩
+  refine ⟨Runs.ordinary (fetch_fast Program.image state index _ bounded pc decoded) (by rfl), ?_, ?_, ?_⟩
   · simp only [execInstrBr, r1, r2, AddSubWide.ult_ofNat x y hx hy]
     by_cases h : x < y <;> simp [h, pc_set]
   · intro a; simp only [execInstrBr]; split <;> rfl

@@ -1,5 +1,6 @@
 import RiscvCandidate.MainInput
 import RiscvCandidate.DimensionOne
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.MainOutput
 
@@ -145,7 +146,7 @@ theorem execute_outputHalt (state : State) (extra : Nat)
     execute Program.image (3 + extra) state =
       { exit := .success, state := haltEnd state, cycles := 3 } := by
   have run := (run_haltSetup state pc).halt_success
-    (fetch_of_code Program.image (haltEnd state) 513 (.base .ECALL) (by decide)
+    (fetch_fast Program.image (haltEnd state) 513 (.base .ECALL) (by decide)
       (by simp [haltEnd, haltInstructions, execInstrBr, MachineState.setPC, pc]) (by rfl))
     (by rfl) (by rfl) extra
   simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using run

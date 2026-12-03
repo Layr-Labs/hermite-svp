@@ -1,4 +1,5 @@
 import RiscvCandidate.AxpyCode2
+import RiscvCandidate.ProgramFast
 
 /-! Limb-array helpers shared by the fused update and the Lovász test. -/
 namespace HermiteSVP.RiscvCandidate.Axpy
@@ -29,9 +30,9 @@ theorem arrVal_stored (d : List Nat) (valid : ValidLimbs d) (n : Nat) (hn : d.le
 
 theorem run_jalZ (state : State) (index : Nat) (offset : BitVec 21)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.JAL .x0 offset))) :
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.JAL .x0 offset))) :
     Runs Program.image state (execInstrBr state (.JAL .x0 offset)) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state index _ bounded pc decoded) (by rfl)
+  Runs.ordinary (fetch_fast Program.image state index _ bounded pc decoded) (by rfl)
 
 theorem jalZ_regs (state : State) (offset : BitVec 21) (reg : Reg) :
     (execInstrBr state (.JAL .x0 offset)).getReg reg = state.getReg reg := by

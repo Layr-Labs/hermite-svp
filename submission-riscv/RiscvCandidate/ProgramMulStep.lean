@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramMulRow
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramMul
 
@@ -64,11 +65,11 @@ theorem backedge_pc (state : State) (row leftCount : Nat)
 theorem run_backedge (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 772)) :
     Runs Program.image state (backedgeEnd state) 2 2 := by
-  have firstFetch := fetch_of_code Program.image state 772 (.base (.ADDI .x21 .x21 1))
+  have firstFetch := fetch_fast Program.image state 772 (.base (.ADDI .x21 .x21 1))
     (by decide) pc (by rfl)
   have nextPc : (backedgeBump state).pc = BitVec.ofNat 64 (4096 + 4 * 773) := by
     simp [backedgeBump, execInstrBr, MachineState.setPC, pc]
-  have lastFetch := fetch_of_code Program.image (backedgeBump state) 773
+  have lastFetch := fetch_fast Program.image (backedgeBump state) 773
     (.base (.BLTU .x21 .x19 (-104))) (by decide) nextPc (by rfl)
   have first : Runs Program.image state (backedgeBump state) 1 1 :=
     Runs.ordinary firstFetch (by rfl)

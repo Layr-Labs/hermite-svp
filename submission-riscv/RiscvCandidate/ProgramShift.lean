@@ -1,5 +1,6 @@
 import RiscvCandidate.Program
 import RiscvCandidate.LimbShift
+import RiscvCandidate.ProgramFast
 
 /-!
 Execution of the concrete image's in-place left shift by one bit.
@@ -27,7 +28,7 @@ def digitState (state : State) (i : Nat) : State :=
 def digitEnd (state : State) : State := digitState state 12
 
 theorem digit_decodes (i : Fin 12) :
-    (Program.image.code[810 + i.val]?).bind decodeInstruction =
+    (fastCode (810 + i.val)).bind decodeInstruction =
       (digitInstructions[i.val]?).map Instruction.base := by
   fin_cases i <;> rfl
 
@@ -69,7 +70,7 @@ theorem run_digit (state : State)
         rw [digitState_pc state i running, pc, ← BitVec.ofNat_add]
         congr 1
         omega
-      apply fetch_of_code Program.image _ (810 + i.val) _ (by omega) here
+      apply fetch_fast Program.image _ (810 + i.val) _ (by omega) here
       simpa [List.getElem?_eq_getElem
         (show i.val < digitInstructions.length by simp [digitInstructions])] using digit_decodes i
     · rw [digitState_next state i]

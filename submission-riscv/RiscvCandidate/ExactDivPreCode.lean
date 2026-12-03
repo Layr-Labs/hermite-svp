@@ -1,4 +1,5 @@
 import RiscvCandidate.ExactDivWork
+import RiscvCandidate.ProgramFast
 
 /-!
 Machine segments of the prepared exact-division entry (image words 3291..3323).
@@ -29,7 +30,7 @@ theorem preLoad_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 
 theorem run_preLoad (state : State) (num : Nat) (hn : num < 288)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3291)) (r11 : state.getReg .x11 = workSlot num) :
     Runs Program.image state (entryLoad state) 1 1 :=
-  Runs.ordinary (fetch_of_code _ _ 3291 (.base (.LD .x13 .x11 8)) (by decide) pc rfl)
+  Runs.ordinary (fetch_fast _ _ 3291 (.base (.LD .x13 .x11 8)) (by decide) pc rfl)
     (load_valid state .x13 .x11 8 num 8 hn rfl (by decide) (by rw [r11]; rfl))
 
 /-- First part of the entry setup (3294..3308): sign, lengths, cached shift and limb address. -/
@@ -40,13 +41,18 @@ def preA1Instructions : List Instr :=
    .ADD .x6 .x6 .x11, .SLLI .x13 .x13 3, .ADD .x13 .x13 .x11, .ADDI .x7 .x13 16]
 def preA1End (state : State) : State := preA1Instructions.foldl execInstrBr state
 
-/-- Second part (3309..3318): drop the window's top limb when the numerator's top limb is below
-the divisor's, then the window pointers and the extraction call. -/
+/-- Second part (3309..3316): drop the window's top limb when the numerator's top limb is below
+the divisor's, scale the window to bytes, and test for a window of at most two limbs. -/
 def preA2Instructions : List Instr :=
   [.SLLI .x9 .x14 3, .ADD .x9 .x9 .x12, .LD .x9 .x9 8, .LD .x8 .x13 8, .SLTU .x8 .x8 .x9,
-   .SUB .x15 .x15 .x8, .SLLI .x15 .x15 3, .ADDI .x9 .x10 16, .ADD .x11 .x9 .x15,
-   .JAL .x5 (BitVec.ofInt 21 (-3896))]
+   .SUB .x15 .x15 .x8, .SLLI .x15 .x15 3, .SLTIU .x8 .x15 17]
 def preA2End (state : State) : State := preA2Instructions.foldl execInstrBr state
+
+/-- Third part (3557..3559, reached through the jump at 3318): the window pointers and the
+extraction call. -/
+def preA3Instructions : List Instr :=
+  [.ADDI .x9 .x10 16, .ADD .x11 .x9 .x15, .JAL .x5 (BitVec.ofInt 21 (-4860))]
+def preA3End (state : State) : State := preA3Instructions.foldl execInstrBr state
 
 theorem cacheLoad8 : 0x21A000#64 + (0#64 - 8#64) = cAddr 4088 := by decide
 theorem cacheLoad16 : 0x21A000#64 + (0#64 - 16#64) = cAddr 4080 := by decide
@@ -119,43 +125,51 @@ theorem run_preA1 (state : State) (dest num den : Nat) (hd : dest < 288) (hn : n
     all_goals rfl
   · intro i; fin_cases i <;> rfl
 
+theorem ext17 : signExtend12 (17 : BitVec 12) = 17#64 := by decide
+
 theorem preA2End_fields (state : State) (dest num den N D nT dT : Nat)
     (hd : dest < 288) (hn : num < 288) (hv : den < 288)
     (hD1 : 1 ≤ D) (hD : D ≤ N) (hN : N ≤ 256) (hnT : nT < 2 ^ 32) (hdT : dT < 2 ^ 32)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3309))
-    (r10 : state.getReg .x10 = workSlot dest) (r12 : state.getReg .x12 = workSlot den)
+    (r12 : state.getReg .x12 = workSlot den)
     (r13 : state.getReg .x13 = wordAddress (workSlot num) (8 * N))
     (r14 : state.getReg .x14 = BitVec.ofNat 64 D) (r15 : state.getReg .x15 = BitVec.ofNat 64 (N - D + 1))
     (ntop : state.getMem (wordAddress (workSlot num) (16 + 8 * (N - 1))) = BitVec.ofNat 64 nT)
     (dtop : state.getMem (wordAddress (workSlot den) (16 + 8 * (D - 1))) = BitVec.ofNat 64 dT) :
-    (preA2End state).pc = BitVec.ofNat 64 (4096 + 4 * 2344) ∧
-    (preA2End state).getReg .x5 = BitVec.ofNat 64 (4096 + 4 * 3319) ∧
-    (preA2End state).getReg .x9 = wordAddress (workSlot dest) 16 ∧
-    (preA2End state).getReg .x11 =
-      wordAddress (workSlot dest) (16 + 8 * (N - D + 1 - (if nT < dT then 1 else 0))) ∧
+    (preA2End state).pc = BitVec.ofNat 64 (4096 + 4 * 3317) ∧
+    (preA2End state).getReg .x15 = BitVec.ofNat 64 (8 * (N - D + 1 - (if nT < dT then 1 else 0))) ∧
+    (preA2End state).getReg .x8 = (if N - D + 1 - (if nT < dT then 1 else 0) ≤ 2 then 1#64 else 0#64) ∧
     (∀ address, (preA2End state).getMem address = state.getMem address) ∧
-    (∀ reg, reg ≠ .x5 → reg ≠ .x8 → reg ≠ .x9 → reg ≠ .x11 → reg ≠ .x15 →
+    (∀ reg, reg ≠ .x8 → reg ≠ .x9 → reg ≠ .x15 →
       (preA2End state).getReg reg = state.getReg reg) := by
   have ult : (BitVec.ofNat 64 nT).ult (BitVec.ofNat 64 dT) = decide (nT < dT) := by
     simp only [BitVec.ult, BitVec.toNat_ofNat]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  simp only [preA2End, preA2Instructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
-    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, r10, r12, r13, r14, r15,
-    ext8, ext16', shl3, dtop_address den D hv hD1 (by omega), ntop_address num N hn (by omega) hN,
-    dtop, ntop, ult]
-  refine ⟨?_, ?_, ?_, ?_, fun _ => by first | rfl | trivial, ?_⟩
-  all_goals try (simp [signExtend21]; done)
-  all_goals try (first | rfl | trivial | (simp [signExtend21]; rfl))
-  · rw [show signExtend12 (16 : BitVec 12) = 16#64 by decide]
-    unfold wordAddress workSlot indexedSlot Program.basisBase
+  have x15v : (BitVec.ofNat 64 (N - D + 1) - (if decide (nT < dT) = true then (1 : BitVec 64) else 0)) * 8#64 =
+      BitVec.ofNat 64 (8 * (N - D + 1 - (if nT < dT then 1 else 0))) := by
     by_cases lt : nT < dT
-    · simp only [lt, decide_true, if_true]
-      have : N - D + 1 - 1 = N - D := by omega
-      rw [this]
-      bv_omega
-    · simp only [lt, decide_false, if_false, Bool.false_eq_true, Nat.sub_zero]
-      bv_omega
-  · intro reg h5 h8 h9 h11 h15; cases reg <;> simp_all [reg_zero]
+    · simp only [lt, decide_true, if_true]; bv_omega
+    · simp only [lt, decide_false, Bool.false_eq_true, if_false]; bv_omega
+  have x8v : (if (BitVec.ofNat 64 (8 * (N - D + 1 - (if nT < dT then 1 else 0)))).ult 17#64 = true
+      then (1 : BitVec 64) else 0) = (if N - D + 1 - (if nT < dT then 1 else 0) ≤ 2 then 1#64 else 0#64) := by
+    by_cases h : N - D + 1 - (if nT < dT then 1 else 0) ≤ 2
+    · have u : (BitVec.ofNat 64 (8 * (N - D + 1 - (if nT < dT then 1 else 0)))).ult 17#64 = true := by
+        simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat]
+        rw [Nat.mod_eq_of_lt (by split <;> omega)]; norm_num; omega
+      rw [u, if_pos rfl, if_pos h]; rfl
+    · have u : (BitVec.ofNat 64 (8 * (N - D + 1 - (if nT < dT then 1 else 0)))).ult 17#64 = false := by
+        simp only [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat]
+        rw [Nat.mod_eq_of_lt (by split <;> omega)]; norm_num; omega
+      rw [u, if_neg (by simp), if_neg h]; rfl
+  simp only [preA2End, preA2Instructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
+    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, r12, r13, r14, r15,
+    ext8, ext17, shl3, dtop_address den D hv hD1 (by omega), ntop_address num N hn (by omega) hN,
+    dtop, ntop, ult]
+  refine ⟨?_, ?_, ?_, fun _ => by first | rfl | trivial, ?_⟩
+  · rfl
+  · exact x15v
+  · rw [x15v]; exact x8v
+  · intro reg h8 h9 h15; cases reg <;> simp_all [reg_zero]
 
 theorem run_preA2 (state : State) (num den N D : Nat) (hn : num < 288) (hv : den < 288)
     (hD1 : 1 ≤ D) (hD : D ≤ N) (hN : N ≤ 256)
@@ -163,8 +177,8 @@ theorem run_preA2 (state : State) (num den N D : Nat) (hn : num < 288) (hv : den
     (r12 : state.getReg .x12 = workSlot den)
     (r13 : state.getReg .x13 = wordAddress (workSlot num) (8 * N))
     (r14 : state.getReg .x14 = BitVec.ofNat 64 D) :
-    Runs Program.image state (preA2End state) 10 10 := by
-  apply run_path preA2Instructions [3309,3310,3311,3312,3313,3314,3315,3316,3317,3318] state rfl
+    Runs Program.image state (preA2End state) 8 8 := by
+  apply run_path preA2Instructions [3309,3310,3311,3312,3313,3314,3315,3316] state rfl
   · intro i; fin_cases i <;> rfl
   · intro i; fin_cases i <;>
       simp [preA2Instructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
@@ -183,12 +197,40 @@ theorem run_preA2 (state : State) (num den N D : Nat) (hn : num < 288) (hv : den
     all_goals rfl
   · intro i; fin_cases i <;> rfl
 
+theorem preA3End_fields (state : State) (dest Q : Nat) (hd : dest < 288) (hQ : Q ≤ 256)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3557))
+    (r10 : state.getReg .x10 = workSlot dest) (r15 : state.getReg .x15 = BitVec.ofNat 64 (8 * Q)) :
+    (preA3End state).pc = BitVec.ofNat 64 (4096 + 4 * 2344) ∧
+    (preA3End state).getReg .x5 = BitVec.ofNat 64 (4096 + 4 * 3560) ∧
+    (preA3End state).getReg .x9 = wordAddress (workSlot dest) 16 ∧
+    (preA3End state).getReg .x11 = wordAddress (workSlot dest) (16 + 8 * Q) ∧
+    (∀ address, (preA3End state).getMem address = state.getMem address) ∧
+    (∀ reg, reg ≠ .x5 → reg ≠ .x9 → reg ≠ .x11 →
+      (preA3End state).getReg reg = state.getReg reg) := by
+  simp only [preA3End, preA3Instructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
+    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, r10, r15, ext16']
+  refine ⟨?_, ?_, ?_, ?_, fun _ => by first | rfl | trivial, ?_⟩
+  all_goals try (simp [signExtend21]; done)
+  all_goals try (first | rfl | trivial | (simp [signExtend21]; rfl))
+  · unfold wordAddress; rw [BitVec.add_assoc, ext16, BitVec.ofNat_add_ofNat]
+  · intro reg h5 h9 h11; cases reg <;> simp_all [reg_zero]
+
+theorem run_preA3 (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3557)) :
+    Runs Program.image state (preA3End state) 3 3 := by
+  apply run_path preA3Instructions [3557, 3558, 3559] state rfl
+  · intro i; fin_cases i <;> rfl
+  · intro i; fin_cases i <;>
+      simp [preA3Instructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
+  · intro i; fin_cases i <;> decide
+  · intro i; fin_cases i <;> rfl
+  · intro i; fin_cases i <;> rfl
+
 def preBInstructions : List Instr :=
   [.ADDI .x14 .x11 0, .LUI .x8 538, .LD .x7 .x8 (BitVec.ofInt 12 (-24)), .LD .x11 .x8 (BitVec.ofInt 12 (-32)),
-   .JAL .x0 (BitVec.ofInt 21 (-5928))]
+   .JAL .x0 (BitVec.ofInt 21 (-6892))]
 def preBEnd (state : State) : State := preBInstructions.foldl execInstrBr state
 
-theorem preBEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3319)) :
+theorem preBEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3560)) :
     (preBEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1841) ∧
     (preBEnd state).getReg .x14 = state.getReg .x11 ∧
     (preBEnd state).getReg .x7 = state.getMem (cAddr 4072) ∧
@@ -204,9 +246,9 @@ theorem preBEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 
   all_goals try (first | rfl | trivial | (simp [signExtend21]; rfl))
   intro reg h7 h8 h11 h14; cases reg <;> simp_all [reg_zero]
 
-theorem run_preB (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3319)) :
+theorem run_preB (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3560)) :
     Runs Program.image state (preBEnd state) 5 5 := by
-  apply run_path preBInstructions [3319, 3320, 3321, 3322, 3323] state rfl
+  apply run_path preBInstructions [3560, 3561, 3562, 3563, 3564] state rfl
   · intro i; fin_cases i <;> rfl
   · intro i; fin_cases i <;>
       simp [preBInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega

@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramAddSubLoad
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramAddSub
 
@@ -64,7 +65,7 @@ theorem setupTailState_pc (addition : Bool) (state : State)
     simp only [BitVec.add_assoc] <;> rfl
 
 private theorem setupTail_code (addition : Bool) (i : Fin (setupTailCount addition)) :
-    (Program.image.code[digitLoopIndex addition + 1 + i.val]?).bind decodeInstruction =
+    (fastCode (digitLoopIndex addition + 1 + i.val)).bind decodeInstruction =
       some (.base ((setupTailInstructions addition)[i.val]'(by
         cases addition <;> simpa [setupTailCount, setupTailInstructions] using i.isLt))) := by
   cases addition <;> fin_cases i <;> rfl
@@ -89,7 +90,7 @@ theorem run_setupTail (addition : Bool) (state : State)
           state.pc + BitVec.ofNat 64 (4 * i.val) at position
         rw [position, pc, ← BitVec.ofNat_add]
         congr 1 <;> omega
-      exact fetch_of_code Program.image _ (digitLoopIndex addition + 1 + i.val) _
+      exact fetch_fast Program.image _ (digitLoopIndex addition + 1 + i.val) _
         (by have countBound : setupTailCount addition ≤ 4 := by cases addition <;> decide
             have indexBound : digitLoopIndex addition ≤ 655 := by cases addition <;> decide
             have := i.isLt
@@ -148,7 +149,7 @@ theorem run_setup (addition : Bool) (state : State)
       accessValid (state.getReg .x17 + (state.getReg .x22 <<< 3) + 16) 8 = true) :
     Runs Program.image state (setupEnd addition state)
       (1 + setupTailCount addition) (1 + setupTailCount addition) := by
-  have fetched := fetch_of_code Program.image state (digitLoopIndex addition)
+  have fetched := fetch_fast Program.image state (digitLoopIndex addition)
     (.base (.BGEU .x22 (digitLimit addition) (digitExitOffset addition)))
     (by cases addition <;> decide) pc (by cases addition <;> rfl)
   have guard : Runs Program.image state (digitGuardState addition state) 1 1 :=

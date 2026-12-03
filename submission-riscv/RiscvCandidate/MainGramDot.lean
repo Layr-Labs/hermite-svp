@@ -1,4 +1,5 @@
 import RiscvCandidate.MainGramSign
+import RiscvCandidate.ProgramFast
 
 /-! One concrete multiplication-and-accumulation iteration of the Gram loop. -/
 namespace HermiteSVP.RiscvCandidate.MainExecution
@@ -16,7 +17,7 @@ theorem run_gramDotTail (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 63)) :
     Runs Program.image state (gramDotTailEnd state) 4 7 := by
   have multiply : Runs Program.image state (gramDotMulEnd state) 1 4 :=
-    Runs.ordinary (fetch_of_code _ _ 63 (.base (.MUL .x6 .x6 .x7)) (by decide) pc rfl) rfl
+    Runs.ordinary (fetch_fast _ _ 63 (.base (.MUL .x6 .x6 .x7)) (by decide) pc rfl) rfl
   have rest : Runs Program.image (gramDotMulEnd state) (gramDotTailEnd state) 3 3 := by
     apply run_path gramDotTailInstructions [64,65,66] (gramDotMulEnd state) rfl
     · intro i; fin_cases i <;> rfl

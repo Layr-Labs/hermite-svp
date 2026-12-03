@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramMulPrepare
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramMul
 
@@ -38,10 +39,10 @@ theorem run_zeroCall (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 777)) :
     Runs Program.image state (zeroCallEnd state) 2 2 := by
   have first : Runs Program.image state (zeroCallFirst state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image state 777 (.base (.ADDI .x10 .x16 0))
+    Runs.ordinary (fetch_fast Program.image state 777 (.base (.ADDI .x10 .x16 0))
       (by decide) pc (by rfl)) (by rfl)
   have second : Runs Program.image (zeroCallFirst state) (zeroCallEnd state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image (zeroCallFirst state) 778
+    Runs.ordinary (fetch_fast Program.image (zeroCallFirst state) 778
       (.base (.JAL .x1 (-1044))) (by decide)
       (by simp [zeroCallFirst, execInstrBr, MachineState.setPC, pc]) (by rfl)) (by rfl)
   exact first.thenDo second
@@ -96,7 +97,7 @@ theorem run_zeroDispatch (state : State)
       (∀ address, finish.getMem address = state.getMem address) := by
   by_cases left : state.getReg .x19 = 0#64
   · refine ⟨nonzeroFirst state, 1,
-      Runs.ordinary (fetch_of_code Program.image state 730 (.base (.BEQ .x19 .x0 188))
+      Runs.ordinary (fetch_fast Program.image state 730 (.base (.BEQ .x19 .x0 188))
         (by decide) pc (by rfl)) (by rfl), by decide,
       nonzeroFirst_zero_pc state pc left, ?_, ?_⟩
     · intro reg

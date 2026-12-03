@@ -1,4 +1,5 @@
 import RiscvCandidate.MainSwapLaterLoop
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.MainLovasz
 
@@ -47,21 +48,21 @@ theorem retreatBack_fields (state : State)
 theorem run_retreatBack (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*487)) :
     Runs Program.image state (retreatBack state) 2 2 := by
   have first : Runs Program.image state (execInstrBr state (.ADDI .x19 .x19 (-1))) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image state 487 (.base (.ADDI .x19 .x19 (-1)))
+    Runs.ordinary (fetch_fast Program.image state 487 (.base (.ADDI .x19 .x19 (-1)))
       (by decide) pc rfl) rfl
   have second : Runs Program.image (execInstrBr state (.ADDI .x19 .x19 (-1))) (retreatBack state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image _ 488 (.base (.JAL .x0 (-1236)))
+    Runs.ordinary (fetch_fast Program.image _ 488 (.base (.JAL .x0 (-1236)))
       (by decide) (by simp [execInstrBr,pc_set,pc]) rfl) rfl
   exact first.thenDo second
 
 theorem run_retreatStart (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*485)) :
     Runs Program.image state (retreatStart state) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 485 (.base (.ADDI .x5 .x0 1))
+  Runs.ordinary (fetch_fast Program.image state 485 (.base (.ADDI .x5 .x0 1))
     (by decide) pc rfl) rfl
 
 theorem run_retreatBranch (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*486)) :
     Runs Program.image state (retreatBranch state) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 486 (.base (.BEQ .x19 .x5 (-1256)))
+  Runs.ordinary (fetch_fast Program.image state 486 (.base (.BEQ .x19 .x5 (-1256)))
     (by decide) pc rfl) rfl
 
 attribute [irreducible] retreatStart retreatBranch retreatBack

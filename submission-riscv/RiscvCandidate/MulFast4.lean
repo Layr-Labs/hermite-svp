@@ -4,6 +4,7 @@ import RiscvCandidate.MulFast4b
 import RiscvCandidate.MulFast4c
 import RiscvCandidate.MulFast5
 import RiscvCandidate.MulFast6
+import RiscvCandidate.ProgramFast
 
 /-!
 Fourth fast path of `mul64` (image indices 2628..2755). For operands where one side has
@@ -295,7 +296,7 @@ theorem slt5End_fields (state : State) (rs : Reg) (L : Nat) (hL : L < 2 ^ 64)
 set_option maxRecDepth 100000 in
 theorem run_slt5 (state : State) (rs : Reg) (index : Nat) (hidx : index < 2 ^ 40)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index))
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.SLTIU .x3 rs 5))) :
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.SLTIU .x3 rs 5))) :
     Runs Program.image state (slt5End state rs) 1 1 := by
   apply run_path [.SLTIU .x3 rs 5] [index] state rfl
   · intro i; fin_cases i; exact decoded

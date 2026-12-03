@@ -1,4 +1,5 @@
 import RiscvCandidate.ExactColCode
+import RiscvCandidate.ProgramFast
 
 /-!
 Straight-line segments of the packed 64-bit column Hensel loop `h64` (image words 3202..3282).
@@ -28,20 +29,20 @@ theorem sh32 : (32 : BitVec 6).toNat = 32 := rfl
 
 theorem run_bltu_taken' (state : State) (index : Nat) (rs1 rs2 : Reg) (offset : BitVec 13)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.BLTU rs1 rs2 offset)))
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.BLTU rs1 rs2 offset)))
     (less : BitVec.ult (state.getReg rs1) (state.getReg rs2) = true) :
     Runs Program.image state (state.setPC (state.pc + signExtend13 offset)) 1 1 := by
-  have h := Runs.ordinary (fetch_of_code _ state index _ bounded pc decoded)
+  have h := Runs.ordinary (fetch_fast _ state index _ bounded pc decoded)
     (next := state.setPC (state.pc + signExtend13 offset)) (by
       simp [ordinaryStep, memoryArgumentsValid, memAccess, execInstrBr, less])
   simpa [instructionCycles] using h
 
 theorem run_bltu_fall' (state : State) (index : Nat) (rs1 rs2 : Reg) (offset : BitVec 13)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.BLTU rs1 rs2 offset)))
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.BLTU rs1 rs2 offset)))
     (notLess : BitVec.ult (state.getReg rs1) (state.getReg rs2) = false) :
     Runs Program.image state (state.setPC (BitVec.ofNat 64 (4096 + 4 * (index + 1)))) 1 1 := by
-  have h := Runs.ordinary (fetch_of_code _ state index _ bounded pc decoded)
+  have h := Runs.ordinary (fetch_fast _ state index _ bounded pc decoded)
     (next := state.setPC (BitVec.ofNat 64 (4096 + 4 * (index + 1)))) (by
       simp only [ordinaryStep, memoryArgumentsValid, memAccess, execInstrBr, notLess,
         Bool.false_eq_true, ↓reduceIte, pc]

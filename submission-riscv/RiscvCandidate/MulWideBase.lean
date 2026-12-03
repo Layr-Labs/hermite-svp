@@ -1,5 +1,6 @@
 import RiscvCandidate.ProgramNormalize
 import RiscvCandidate.MulWideMath
+import RiscvCandidate.ProgramFast
 
 /-!
 Generic machine-step helpers for the `mul64` block (independent of the main
@@ -42,20 +43,20 @@ theorem ext16' : signExtend12 16#12 = 16#64 := by decide
 
 theorem run_bne_taken (state : State) (index : Nat) (rs1 rs2 : Reg) (offset : BitVec 13)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.BNE rs1 rs2 offset)))
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.BNE rs1 rs2 offset)))
     (different : state.getReg rs1 ≠ state.getReg rs2) :
     Runs Program.image state (state.setPC (state.pc + signExtend13 offset)) 1 1 := by
-  have h := Runs.ordinary (fetch_of_code _ state index _ bounded pc decoded)
+  have h := Runs.ordinary (fetch_fast _ state index _ bounded pc decoded)
     (next := state.setPC (state.pc + signExtend13 offset)) (by
       simp [ordinaryStep, memoryArgumentsValid, memAccess, execInstrBr, different])
   simpa [instructionCycles] using h
 
 theorem run_bne_fall (state : State) (index : Nat) (rs1 rs2 : Reg) (offset : BitVec 13)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.BNE rs1 rs2 offset)))
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.BNE rs1 rs2 offset)))
     (same : state.getReg rs1 = state.getReg rs2) :
     Runs Program.image state (state.setPC (BitVec.ofNat 64 (4096 + 4 * (index + 1)))) 1 1 := by
-  have h := Runs.ordinary (fetch_of_code _ state index _ bounded pc decoded)
+  have h := Runs.ordinary (fetch_fast _ state index _ bounded pc decoded)
     (next := state.setPC (BitVec.ofNat 64 (4096 + 4 * (index + 1)))) (by
       simp only [ordinaryStep, memoryArgumentsValid, memAccess, execInstrBr, same, bne_self_eq_false,
         Bool.false_eq_true, ↓reduceIte, pc]
@@ -65,20 +66,20 @@ theorem run_bne_fall (state : State) (index : Nat) (rs1 rs2 : Reg) (offset : Bit
 
 theorem run_beq_taken (state : State) (index : Nat) (rs1 rs2 : Reg) (offset : BitVec 13)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.BEQ rs1 rs2 offset)))
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.BEQ rs1 rs2 offset)))
     (same : state.getReg rs1 = state.getReg rs2) :
     Runs Program.image state (state.setPC (state.pc + signExtend13 offset)) 1 1 := by
-  have h := Runs.ordinary (fetch_of_code _ state index _ bounded pc decoded)
+  have h := Runs.ordinary (fetch_fast _ state index _ bounded pc decoded)
     (next := state.setPC (state.pc + signExtend13 offset)) (by
       simp [ordinaryStep, memoryArgumentsValid, memAccess, execInstrBr, same])
   simpa [instructionCycles] using h
 
 theorem run_beq_fall (state : State) (index : Nat) (rs1 rs2 : Reg) (offset : BitVec 13)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.BEQ rs1 rs2 offset)))
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.BEQ rs1 rs2 offset)))
     (different : state.getReg rs1 ≠ state.getReg rs2) :
     Runs Program.image state (state.setPC (BitVec.ofNat 64 (4096 + 4 * (index + 1)))) 1 1 := by
-  have h := Runs.ordinary (fetch_of_code _ state index _ bounded pc decoded)
+  have h := Runs.ordinary (fetch_fast _ state index _ bounded pc decoded)
     (next := state.setPC (BitVec.ofNat 64 (4096 + 4 * (index + 1)))) (by
       simp only [ordinaryStep, memoryArgumentsValid, memAccess, execInstrBr, beq_iff_eq, different,
         ↓reduceIte, pc]
@@ -109,7 +110,7 @@ def pathCycles (instructions : List Instr) : Nat :=
 theorem run_pathPriced (instructions : List Instr) (positions : List Nat) (state : State)
     (same : positions.length = instructions.length)
     (decoded : ∀ i : Fin instructions.length,
-      (Program.image.code[positions[i.val]'(by omega)]?).bind decodeInstruction =
+      (fastCode (positions[i.val]'(by omega))).bind decodeInstruction =
         some (.base instructions[i.val]))
     (pcs : ∀ i : Fin instructions.length,
       ((instructions.take i.val).foldl execInstrBr state).pc =
@@ -131,7 +132,7 @@ theorem run_pathPriced (instructions : List Instr) (positions : List Nat) (state
       intro i hi
       let j : Fin instructions.length := ⟨i,hi⟩
       refine ⟨.base instructions[i], ?_, ?_, ?_⟩
-      · exact fetch_of_code _ _ _ _ (small j) (pcs j) (decoded j)
+      · exact fetch_fast _ _ _ _ (small j) (pcs j) (decoded j)
       · rw [next j]; exact safe j
       · simp [List.getD_eq_getElem?_getD, hi])
   simpa [pathCycles] using result
@@ -139,20 +140,20 @@ theorem run_pathPriced (instructions : List Instr) (positions : List Nat) (state
 
 theorem run_bltu_taken (state : State) (index : Nat) (rs1 rs2 : Reg) (offset : BitVec 13)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.BLTU rs1 rs2 offset)))
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.BLTU rs1 rs2 offset)))
     (less : BitVec.ult (state.getReg rs1) (state.getReg rs2) = true) :
     Runs Program.image state (state.setPC (state.pc + signExtend13 offset)) 1 1 := by
-  have h := Runs.ordinary (fetch_of_code _ state index _ bounded pc decoded)
+  have h := Runs.ordinary (fetch_fast _ state index _ bounded pc decoded)
     (next := state.setPC (state.pc + signExtend13 offset)) (by
       simp [ordinaryStep, memoryArgumentsValid, memAccess, execInstrBr, less])
   simpa [instructionCycles] using h
 
 theorem run_bltu_fall (state : State) (index : Nat) (rs1 rs2 : Reg) (offset : BitVec 13)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.BLTU rs1 rs2 offset)))
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.BLTU rs1 rs2 offset)))
     (notLess : BitVec.ult (state.getReg rs1) (state.getReg rs2) = false) :
     Runs Program.image state (state.setPC (BitVec.ofNat 64 (4096 + 4 * (index + 1)))) 1 1 := by
-  have h := Runs.ordinary (fetch_of_code _ state index _ bounded pc decoded)
+  have h := Runs.ordinary (fetch_fast _ state index _ bounded pc decoded)
     (next := state.setPC (BitVec.ofNat 64 (4096 + 4 * (index + 1)))) (by
       simp only [ordinaryStep, memoryArgumentsValid, memAccess, execInstrBr, notLess,
         Bool.false_eq_true, ↓reduceIte, pc]

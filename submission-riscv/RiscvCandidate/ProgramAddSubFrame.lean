@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramCompare
+import RiscvCandidate.ProgramFast
 
 /-! Concrete sign selection before the signed addition/subtraction digit loops.
 The shared 144-byte save/restore frame is handled separately. -/
@@ -59,7 +60,7 @@ def signBranch (state : State) : State := execInstrBr state (.BEQ .x19 .x20 136)
 
 theorem run_signBranch (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*614)) :
     Runs Program.image state (signBranch state) 1 1 := by
-  exact Runs.ordinary (fetch_of_code Program.image state 614 (.base (.BEQ .x19 .x20 136)) (by decide) pc (by rfl)) (by rfl)
+  exact Runs.ordinary (fetch_fast Program.image state 614 (.base (.BEQ .x19 .x20 136)) (by decide) pc (by rfl)) (by rfl)
 
 theorem signBranch_pc (state : State) :
     (signBranch state).pc=state.pc+(if state.getReg .x19=state.getReg .x20 then 136#64 else 4#64) := by
@@ -75,7 +76,7 @@ def callCompare (state : State) : State := execInstrBr state (.JAL .x1 (-196))
 
 theorem run_callCompare (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*615)) :
     Runs Program.image state (callCompare state) 1 1 := by
-  exact Runs.ordinary (fetch_of_code Program.image state 615 (.base (.JAL .x1 (-196))) (by decide) pc (by rfl)) (by rfl)
+  exact Runs.ordinary (fetch_fast Program.image state 615 (.base (.JAL .x1 (-196))) (by decide) pc (by rfl)) (by rfl)
 
 theorem callCompare_fields (state : State) :
     (callCompare state).pc=state.pc+signExtend21 (-196) ∧

@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramMulStored
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramMul
 
@@ -39,10 +40,10 @@ theorem run_normalizeCall (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 774)) :
     Runs Program.image state (normalizeCallEnd state) 2 2 := by
   have first : Runs Program.image state (normalizeCallFirst state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image state 774 (.base (.ADDI .x10 .x16 0))
+    Runs.ordinary (fetch_fast Program.image state 774 (.base (.ADDI .x10 .x16 0))
       (by decide) pc (by rfl)) (by rfl)
   have second : Runs Program.image (normalizeCallFirst state) (normalizeCallEnd state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image (normalizeCallFirst state) 775
+    Runs.ordinary (fetch_fast Program.image (normalizeCallFirst state) 775
       (.base (.JAL .x1 (-892))) (by decide)
       (by simp [normalizeCallFirst, execInstrBr, MachineState.setPC, pc]) (by rfl)) (by rfl)
   exact first.thenDo second
@@ -64,7 +65,7 @@ theorem normalizeReturn_registers (state : State) (reg : Reg) :
 theorem run_normalizeReturn (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 776)) :
     Runs Program.image state (normalizeReturnEnd state) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 776 (.base (.JAL .x0 12))
+  Runs.ordinary (fetch_fast Program.image state 776 (.base (.JAL .x0 12))
     (by decide) pc (by rfl)) (by rfl)
 
 def NormalizedProduct (start finish : State) (negative : Bool) (digits : List Nat) : Prop :=

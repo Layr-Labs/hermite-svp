@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramDivInplacePair
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramDivBody.Inplace
 
@@ -70,12 +71,12 @@ def jumpBitEnd (state : State) : State := execInstrBr state (.JAL .x0 (-320))
 theorem run_normalizeCall (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*970)) :
     Runs Program.image state (normalizeCallEnd state) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 970 _ (by decide) pc (by rfl)) (by rfl)
+  Runs.ordinary (fetch_fast Program.image state 970 _ (by decide) pc (by rfl)) (by rfl)
 
 theorem run_jumpBit (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*971)) :
     Runs Program.image state (jumpBitEnd state) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 971 _ (by decide) pc (by rfl)) (by rfl)
+  Runs.ordinary (fetch_fast Program.image state 971 _ (by decide) pc (by rfl)) (by rfl)
 
 theorem normalizeCall_fields (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*970)) :

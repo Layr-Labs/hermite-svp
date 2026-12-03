@@ -2,6 +2,7 @@ import RiscvCandidate.MainReduceRowLoop
 import RiscvCandidate.MainReduceBasisFast
 import RiscvCandidate.ExactDivCode
 import RiscvCandidate.ProgramSetWordStored
+import RiscvCandidate.ProgramFast
 
 /-!
 Size reduction of one basis row in a single block.
@@ -427,7 +428,7 @@ theorem run_reduceBasisRow (state : State) (k j n : Nat) (quotient : Int) (sourc
   -- entry jump
   let s1 := execInstrBr state (.JAL .x0 7092)
   have run1 : Runs Program.image state s1 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image state 215 _ (by decide) pc rfl) (by rfl)
+    Runs.ordinary (fetch_fast Program.image state 215 _ (by decide) pc rfl) (by rfl)
   obtain ⟨p1, m1, g1⟩ := brow_jal_fields state 7092
   have pc1 : s1.pc = BitVec.ofNat 64 (4096 + 4 * 1988) := by
     show (execInstrBr state (.JAL .x0 7092)).pc = _
@@ -466,14 +467,14 @@ theorem run_reduceBasisRow (state : State) (k j n : Nat) (quotient : Int) (sourc
   -- tail
   let s4 := execInstrBr fin (.ADDI .x21 .x18 0)
   have run4 : Runs Program.image fin s4 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image fin 2010 _ (by decide) pc3 rfl) (by rfl)
+    Runs.ordinary (fetch_fast Program.image fin 2010 _ (by decide) pc3 rfl) (by rfl)
   obtain ⟨p4, c4, m4, g4⟩ := brow_tail_fields fin
   let s5 := execInstrBr s4 (.JAL .x0 (BitVec.ofInt 21 (-7084)))
   have pc4 : s4.pc = BitVec.ofNat 64 (4096 + 4 * 2011) := by
     show (execInstrBr fin (.ADDI .x21 .x18 0)).pc = _
     rw [p4, pc3]; decide
   have run5 : Runs Program.image s4 s5 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image s4 2011 _ (by decide) pc4 rfl) (by rfl)
+    Runs.ordinary (fetch_fast Program.image s4 2011 _ (by decide) pc4 rfl) (by rfl)
   obtain ⟨p5, m5, g5⟩ := brow_jal_fields s4 (BitVec.ofInt 21 (-7084))
   have frame45 (address : BitVec 64) : SlotMemoryEq fin s5 address := by
     intro offset _; rw [m5, m4]

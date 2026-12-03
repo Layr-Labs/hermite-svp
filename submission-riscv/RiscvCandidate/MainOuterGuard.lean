@@ -1,5 +1,6 @@
 import RiscvCandidate.MainReduceEffect
 import RiscvCandidate.MainLovaszControl
+import RiscvCandidate.ProgramFast
 
 /-! Exact outer-loop termination guard and fuel accounting. -/
 namespace HermiteSVP.RiscvCandidate.MainExecution
@@ -11,7 +12,7 @@ set_option maxHeartbeats 1000000
 def outerTest (state : State) : State := execInstrBr state (.BGEU .x19 .x18 24)
 theorem run_outerTest (state : State) (pc : state.pc = BitVec.ofNat 64 (4096+4*172)) :
     Runs Program.image state (outerTest state) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 172 (.base (.BGEU .x19 .x18 24))
+  Runs.ordinary (fetch_fast Program.image state 172 (.base (.BGEU .x19 .x18 24))
     (by decide) pc (by rfl)) (by rfl)
 
 theorem outerTest_fields (state : State) (n k : Nat)

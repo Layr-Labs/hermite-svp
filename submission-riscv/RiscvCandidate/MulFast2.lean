@@ -1,4 +1,5 @@
 import RiscvCandidate.MulFastBits
+import RiscvCandidate.ProgramFast
 
 /-!
 Second fast path of `mul64` (image indices 2484..2551): one operand of at most two
@@ -141,7 +142,7 @@ theorem smallEnd_fields (state : State) (rs : Reg) (L : Nat) (hL : L < 2 ^ 64)
 
 theorem run_small (state : State) (rs : Reg) (index : Nat) (hidx : index < 2 ^ 40)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index))
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.SLTIU .x3 rs 3))) :
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.SLTIU .x3 rs 3))) :
     Runs Program.image state (smallEnd state rs) 1 1 := by
   apply run_path [.SLTIU .x3 rs 3] [index] state rfl
   · intro i; fin_cases i; exact decoded

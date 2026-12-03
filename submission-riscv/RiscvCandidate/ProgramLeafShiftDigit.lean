@@ -1,5 +1,6 @@
 import RiscvCandidate.ProgramDivSeedHead
 import RiscvCandidate.ProgramLeafShiftMath
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.LeafShift
 
@@ -35,7 +36,7 @@ private theorem branch_only_pc (s : State) :
 private theorem load_run (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*979))
     (access : accessValid (s.getReg .x7+16) 8 = true) :
     Runs Program.image s (load s) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image s 979 _ (by decide) pc (by rfl))
+  Runs.ordinary (fetch_fast Program.image s 979 _ (by decide) pc (by rfl))
     (ordinary_load _ .x8 .x7 16 (by simpa [signExtend12] using access))
 
 private theorem calc_run (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*980)) :
@@ -60,7 +61,7 @@ private theorem write_run (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*984))
 
 private theorem branch_run (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*987)) :
     Runs Program.image s (branch s) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image s 987 _ (by decide) pc (by rfl)) (by rfl)
+  Runs.ordinary (fetch_fast Program.image s 987 _ (by decide) pc (by rfl)) (by rfl)
 
 private theorem load_pc (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*979)) :
     (load s).pc = BitVec.ofNat 64 (4096+4*980) := by

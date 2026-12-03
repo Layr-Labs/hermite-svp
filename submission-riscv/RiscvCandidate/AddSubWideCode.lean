@@ -1,5 +1,6 @@
 import RiscvCandidate.MulWideCode
 import RiscvCandidate.AddSubWideMath
+import RiscvCandidate.ProgramFast
 
 /-!
 Machine segments of the frame-free signed addition/subtraction block `addsub`
@@ -57,9 +58,9 @@ theorem sub_lo (a b c : ℕ) (ha : a < B) (hb : b < B) (hc : c ≤ 1) :
 
 theorem run_jal (state : State) (index : Nat) (offset : BitVec 21)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.JAL .x0 offset))) :
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.JAL .x0 offset))) :
     Runs Program.image state (execInstrBr state (.JAL .x0 offset)) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state index _ bounded pc decoded) (by rfl)
+  Runs.ordinary (fetch_fast Program.image state index _ bounded pc decoded) (by rfl)
 
 theorem jal_regs (state : State) (offset : BitVec 21) (reg : Reg) :
     (execInstrBr state (.JAL .x0 offset)).getReg reg = state.getReg reg := by
@@ -398,7 +399,7 @@ theorem run_com (sub : Bool) (D X Y : BitVec 64) (sD : SlotSafe D) (sX : SlotSaf
       · intro e; by_contra h; exact limbA_ne' sY _ _ (by omega) (by omega) h e
       · intro e; rw [e]
     have bne_dec : ∀ off : BitVec 13, off = BitVec.ofInt 13 (-40) →
-        (Program.image.code[comBase sub + 10]?).bind decodeInstruction = some (.base (.BNE .x12 .x9 off)) := by
+        (fastCode (comBase sub + 10)).bind decodeInstruction = some (.base (.BNE .x12 .x9 off)) := by
       intro off e; subst e; cases sub <;> rfl
     by_cases last : count = 0
     · subst last
@@ -551,7 +552,7 @@ theorem run_tail (sub : Bool) (D X : BitVec 64) (sD : SlotSafe D) (sX : SlotSafe
       · intro e; by_contra h; exact limbA_ne' sX _ _ (by omega) (by omega) h e
       · intro e; rw [e]
     have bne_dec : ∀ off : BitVec 13, off = BitVec.ofInt 13 (-28) →
-        (Program.image.code[tailBase sub + 7]?).bind decodeInstruction = some (.base (.BNE .x11 .x15 off)) := by
+        (fastCode (tailBase sub + 7)).bind decodeInstruction = some (.base (.BNE .x11 .x15 off)) := by
       intro off e; subst e; cases sub <;> rfl
     by_cases last : count = 0
     · subst last
@@ -628,7 +629,7 @@ theorem run_go (sub : Bool) (state : State) (D X Y : BitVec 64) (sD : SlotSafe D
       (∀ address, (∀ x < lb, address ≠ limbA D x) → s2.getMem address = s1.getMem address) ∧
       (∀ reg, reg ≠ .x4 → reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x11 → reg ≠ .x12 → reg ≠ .x14 →
         s2.getReg reg = s1.getReg reg) := by
-    have dec : (Program.image.code[goBase sub + 13]?).bind decodeInstruction = some (.base (.BEQ .x12 .x9 48)) := by
+    have dec : (fastCode (goBase sub + 13)).bind decodeInstruction = some (.base (.BEQ .x12 .x9 48)) := by
       cases sub <;> rfl
     by_cases z : lb = 0
     · subst z
@@ -657,7 +658,7 @@ theorem run_go (sub : Bool) (state : State) (D X Y : BitVec 64) (sD : SlotSafe D
   -- phase 2: the tail loop
   have x15b : s2.getReg .x15 = limbA X la := by
     rw [reg2 .x15 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), fS.2.2.2.1]
-  have dec2 : (Program.image.code[goBase sub + 25]?).bind decodeInstruction = some (.base (.BEQ .x11 .x15 36)) := by
+  have dec2 : (fastCode (goBase sub + 25)).bind decodeInstruction = some (.base (.BEQ .x11 .x15 36)) := by
     cases sub <;> rfl
   have mem2D : s2.getMem D = state.getReg .x5 := by
     rw [frame2 D (fun x _ e => nD x (by omega) e.symm), dS]
@@ -965,9 +966,9 @@ theorem sfinEnd_fields (state : State) (D : BitVec 64) (r10 : state.getReg .x10 
   cases reg <;> simp_all [reg_zero]
 
 theorem run_sfin (state : State) (D : BitVec 64) (sD : SlotSafe D)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1819)) (r10 : state.getReg .x10 = D) :
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1755)) (r10 : state.getReg .x10 = D) :
     Runs Program.image state (sfinEnd state) 2 2 := by
-  apply run_path sfinInstructions [1819, 1820] state rfl
+  apply run_path sfinInstructions [1755, 1756] state rfl
   · intro i; fin_cases i <;> rfl
   · intro i; fin_cases i <;>
       simp [sfinInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
@@ -1010,94 +1011,122 @@ theorem ofNat_pred (t : Nat) (h : t < 2 ^ 20) : BitVec.ofNat 64 (t + 1) + BitVec
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_ofNat, Nat.add_mod_right]
 
-def trimStepInstructions : List Instr := [.ADDI .x7 .x7 (BitVec.ofInt 12 (-1)), .ADDI .x14 .x14 (BitVec.ofInt 12 (-8))]
+def trimLdInstructions : List Instr := [.LD .x5 .x14 (BitVec.ofInt 12 (-8)), .ADDI .x14 .x14 (BitVec.ofInt 12 (-8))]
 
 theorem run_trim (D : BitVec 64) (sD : SlotSafe D) (o : ℕ → ℕ) (ho : ∀ x, o x < B) :
     ∀ (t : Nat) (state : State), t < 256 →
       state.pc = BitVec.ofNat 64 (4096 + 4 * 1814) →
-      state.getReg .x14 = limbA D t → state.getReg .x7 = BitVec.ofNat 64 t →
+      state.getReg .x14 = limbA D t →
       (∀ x < t, state.getMem (limbA D x) = BitVec.ofNat 64 (o x)) →
       (∃ x < t, o x ≠ 0) →
       ∃ finish steps, Runs Program.image state finish steps steps ∧
         (∀ address, finish.getMem address = state.getMem address) ∧
-        (∀ reg, reg ≠ .x5 → reg ≠ .x7 → reg ≠ .x14 → finish.getReg reg = state.getReg reg) ∧
-        finish.pc = BitVec.ofNat 64 (4096 + 4 * 1819) ∧
+        (∀ reg, reg ≠ .x5 → reg ≠ .x14 → finish.getReg reg = state.getReg reg) ∧
+        finish.pc = BitVec.ofNat 64 (4096 + 4 * 1817) ∧
         ∃ t', 1 ≤ t' ∧ t' ≤ t ∧ o (t' - 1) ≠ 0 ∧ (∀ x, t' ≤ x → x < t → o x = 0) ∧
-          steps = 5 * (t - t') + 2 ∧ finish.getReg .x7 = BitVec.ofNat 64 t' := by
+          steps = 3 * (t - t') + 3 ∧ finish.getReg .x14 = limbA D (t' - 1) := by
   intro t
   induction t with
-  | zero => intro state _ _ _ _ _ ⟨x, hx, _⟩; omega
+  | zero => intro state _ _ _ _ ⟨x, hx, _⟩; omega
   | succ t ih =>
-    intro state ht pc r14 r7 dmem nz
-    let s1 := execInstrBr state (.LD .x5 .x14 (BitVec.ofInt 12 (-8)))
-    have run1 : Runs Program.image state s1 1 1 := by
-      have := run_path [.LD .x5 .x14 (BitVec.ofInt 12 (-8))] [1814] state rfl
-        (by intro i; fin_cases i; rfl) (by intro i; fin_cases i; simpa using pc) (by intro i; fin_cases i; decide)
-        (by
-          intro i; fin_cases i
-          exact load_ok _ _ _ _ D (16 + 8 * t) sD (by omega) (by omega) (by
-            simp only [List.take, List.foldl_nil, List.getElem_cons_zero, Fin.val_zero]
-            rw [r14, extm8, limbA_pred]; rfl))
-        (by intro i; fin_cases i; rfl)
-      exact this
-    have pc1 : s1.pc = BitVec.ofNat 64 (4096 + 4 * 1815) := by
-      simp [s1, execInstrBr, MachineState.setPC, MachineState.setReg, pc]
-    have x5 : s1.getReg .x5 = BitVec.ofNat 64 (o t) := by
-      show (execInstrBr state _).getReg .x5 = _
-      simp only [execInstrBr, reg_pc, reg_set, reduceCtorEq, ↓reduceIte, extm8, r14, limbA_pred,
-        dmem t (by omega)]
-    have regs1 : ∀ reg, reg ≠ .x5 → s1.getReg reg = state.getReg reg := by
-      intro reg h
-      by_cases r0 : reg = .x0
-      · subst r0; rfl
-      · simp only [s1, execInstrBr, reg_pc, reg_set, r0, h, ↓reduceIte]
-    have mem1 : ∀ address, s1.getMem address = state.getMem address := fun _ => rfl
+    intro state ht pc r14 dmem nz
+    let s1 := trimLdInstructions.foldl execInstrBr state
+    have run1 : Runs Program.image state s1 2 2 := by
+      apply run_path trimLdInstructions [1814, 1815] state rfl
+      · intro i; fin_cases i <;> rfl
+      · intro i; fin_cases i <;>
+          simp [trimLdInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
+      · intro i; fin_cases i <;> decide
+      · intro i; fin_cases i
+        · exact load_ok _ _ _ _ D (16 + 8 * t) sD (by omega) (by omega) (by
+            simp only [trimLdInstructions, List.take, List.foldl_nil, List.getElem_cons_zero, Fin.val_zero]
+            rw [r14, extm8, limbA_pred]; rfl)
+        · rfl
+      · intro i; fin_cases i <;> rfl
+    have f1 : s1.pc = BitVec.ofNat 64 (4096 + 4 * 1816) ∧
+        s1.getReg .x5 = BitVec.ofNat 64 (o t) ∧ s1.getReg .x14 = limbA D t ∧
+        (∀ address, s1.getMem address = state.getMem address) ∧
+        (∀ reg, reg ≠ .x5 → reg ≠ .x14 → s1.getReg reg = state.getReg reg) := by
+      simp only [s1, trimLdInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set,
+        reg_pc, reg_set, mem_pc, reduceCtorEq, ↓reduceIte, extm8]
+      refine ⟨by rw [pc]; bv_omega, ?_, ?_, fun _ => rfl, ?_⟩
+      · rw [r14, limbA_pred, dmem t (by omega)]
+      · rw [r14, limbA_pred]
+      · intro reg a b
+        by_cases r0 : reg = .x0
+        · subst r0; rfl
+        · simp only [r0, a, b, ↓reduceIte]
     by_cases z : o t = 0
-    · have run2 := run_bne_fall s1 1815 .x5 .x0 16 pc1 (by decide) rfl (by rw [x5, z, reg_zero])
-      let s2 := s1.setPC (BitVec.ofNat 64 (4096 + 4 * (1815 + 1)))
-      let s3 := trimStepInstructions.foldl execInstrBr s2
-      have run3 : Runs Program.image s2 s3 2 2 := by
-        apply run_path trimStepInstructions [1816, 1817] s2 rfl
-        · intro i; fin_cases i <;> rfl
-        · intro i; fin_cases i <;>
-            simp [s2, trimStepInstructions, execInstrBr, MachineState.setPC, MachineState.setReg] <;> (try bv_omega)
-        · intro i; fin_cases i <;> decide
-        · intro i; fin_cases i <;> rfl
-        · intro i; fin_cases i <;> rfl
-      have f3 : s3.pc = BitVec.ofNat 64 (4096 + 4 * 1818) ∧
-          s3.getReg .x7 = BitVec.ofNat 64 t ∧ s3.getReg .x14 = limbA D t ∧
-          (∀ address, s3.getMem address = state.getMem address) ∧
-          (∀ reg, reg ≠ .x5 → reg ≠ .x7 → reg ≠ .x14 → s3.getReg reg = state.getReg reg) := by
-        simp only [s3, s2, trimStepInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set,
-          reg_pc, reg_set, mem_pc, reduceCtorEq, ↓reduceIte, extm1, extm8]
-        refine ⟨by bv_omega, ?_, ?_, fun _ => rfl, ?_⟩
-        · rw [regs1 .x7 (by decide), r7, ofNat_pred t (by omega)]
-        · rw [regs1 .x14 (by decide), r14, limbA_pred]
-        · intro reg a b c
-          by_cases r0 : reg = .x0
-          · subst r0; rfl
-          · simp only [r0, a, b, c, ↓reduceIte]; exact regs1 reg a
-      have run4 := run_jal s3 1818 (BitVec.ofInt 21 (-16)) f3.1 (by decide) rfl
-      let s4 := execInstrBr s3 (.JAL .x0 (BitVec.ofInt 21 (-16)))
-      have pc4 : s4.pc = BitVec.ofNat 64 (4096 + 4 * 1814) := by rw [jal_pc, f3.1]; decide
-      obtain ⟨finish, steps, run5, mem5, reg5, p5, t', h1, h2, h3, h4, h5, h6⟩ :=
-        ih s4 (by omega) pc4 (by rw [jal_regs, f3.2.2.1]) (by rw [jal_regs, f3.2.1])
-          (by intro x hx; rw [jal_mem, f3.2.2.2.1, dmem x (by omega)])
+    · have run2 := run_beq_taken s1 1816 .x5 .x0 (BitVec.ofInt 13 (-8)) f1.1 (by decide) rfl
+        (by rw [f1.2.1, z, reg_zero])
+      let s2 := s1.setPC (s1.pc + signExtend13 (BitVec.ofInt 13 (-8)))
+      have pc2 : s2.pc = BitVec.ofNat 64 (4096 + 4 * 1814) := by
+        show s1.pc + _ = _; rw [f1.1]; decide
+      obtain ⟨finish, steps, run3, mem3, reg3, p3, t', h1, h2, h3, h4, h5, h6⟩ :=
+        ih s2 (by omega) pc2 (by rw [reg_pc, f1.2.2.1])
+          (by intro x hx; rw [mem_pc, f1.2.2.2.1, dmem x (by omega)])
           (by obtain ⟨x, hx, nx⟩ := nz; exact ⟨x, by by_contra h; exact nx (by rw [show x = t by omega]; exact z), nx⟩)
-      refine ⟨finish, _, (((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5, ?_, ?_, p5,
+      refine ⟨finish, _, (run1.thenDo run2).thenDo run3, ?_, ?_, p3,
         t', h1, by omega, h3, ?_, by omega, h6⟩
-      · intro address; rw [mem5, jal_mem, f3.2.2.2.1]
-      · intro reg a b c; rw [reg5 reg a b c, jal_regs, f3.2.2.2.2 reg a b c]
+      · intro address; rw [mem3, mem_pc, f1.2.2.2.1]
+      · intro reg a b; rw [reg3 reg a b, reg_pc, f1.2.2.2.2 reg a b]
       · intro x hx1 hx2
         by_cases e : x = t
         · rw [e]; exact z
         · exact h4 x hx1 (by omega)
-    · have run2 := run_bne_taken s1 1815 .x5 .x0 16 pc1 (by decide) rfl (by
-        rw [x5, reg_zero]; intro e; exact z ((ofNat_inj_B _ 0 (ho t) B_pos).mp e))
-      refine ⟨_, _, run1.thenDo run2, fun _ => by rw [mem_pc, mem1], ?_, ?_, t + 1, by omega, le_rfl,
+    · have run2 := run_beq_fall s1 1816 .x5 .x0 (BitVec.ofInt 13 (-8)) f1.1 (by decide) rfl (by
+        rw [f1.2.1, reg_zero]; intro e; exact z ((ofNat_inj_B _ 0 (ho t) B_pos).mp e))
+      refine ⟨_, _, run1.thenDo run2, fun _ => by rw [mem_pc, f1.2.2.2.1], ?_, rfl, t + 1, by omega, le_rfl,
         by simpa using z, fun x h1 h2 => absurd h2 (by omega), by omega, ?_⟩
-      · intro reg a b c; rw [reg_pc, regs1 reg a]
-      · show s1.pc + _ = _; rw [pc1]; decide
-      · rw [reg_pc, regs1 .x7 (by decide), r7]
+      · intro reg a b; rw [reg_pc, f1.2.2.2.2 reg a b]
+      · rw [reg_pc, f1.2.2.1]; rfl
+
+def tlenInstructions : List Instr := [.SUB .x7 .x14 .x10, .SRLI .x7 .x7 3, .ADDI .x7 .x7 (BitVec.ofInt 12 (-1))]
+
+theorem tlen_value (D : BitVec 64) (t : Nat) (ht : t < 256) :
+    (limbA D t - D) >>> (3 : BitVec 6).toNat + signExtend12 (BitVec.ofInt 12 (-1)) = BitVec.ofNat 64 (t + 1) := by
+  have e : limbA D t - D = BitVec.ofNat 64 (16 + 8 * t) := by
+    unfold limbA wordAddress; rw [BitVec.add_comm, BitVec.add_sub_cancel]
+  rw [extm1, e]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, BitVec.toNat_allOnes, BitVec.toNat_ofNat,
+    Nat.shiftRight_eq_div_pow, show (3 : BitVec 6).toNat = 3 from rfl]
+  omega
+
+/-- The length of the trimmed difference from the pointer to its top digit, then the jump to the
+shared length store at 1755. -/
+theorem run_tlen (state : State) (D : BitVec 64) (t : Nat) (ht : t < 256)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1817))
+    (r10 : state.getReg .x10 = D) (r14 : state.getReg .x14 = limbA D t) :
+    ∃ finish, Runs Program.image state finish 4 4 ∧
+      finish.pc = BitVec.ofNat 64 (4096 + 4 * 1755) ∧
+      finish.getReg .x7 = BitVec.ofNat 64 (t + 1) ∧
+      (∀ address, finish.getMem address = state.getMem address) ∧
+      (∀ reg, reg ≠ .x7 → finish.getReg reg = state.getReg reg) := by
+  let s1 := tlenInstructions.foldl execInstrBr state
+  have run1 : Runs Program.image state s1 3 3 := by
+    apply run_path tlenInstructions [1817, 1818, 1819] state rfl
+    · intro i; fin_cases i <;> rfl
+    · intro i; fin_cases i <;>
+        simp [tlenInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
+    · intro i; fin_cases i <;> decide
+    · intro i; fin_cases i <;> rfl
+    · intro i; fin_cases i <;> rfl
+  have f1 : s1.pc = BitVec.ofNat 64 (4096 + 4 * 1820) ∧ s1.getReg .x7 = BitVec.ofNat 64 (t + 1) ∧
+      (∀ address, s1.getMem address = state.getMem address) ∧
+      (∀ reg, reg ≠ .x7 → s1.getReg reg = state.getReg reg) := by
+    simp only [s1, tlenInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set,
+      reg_pc, reg_set, mem_pc, reduceCtorEq, ↓reduceIte, r10, r14]
+    refine ⟨by rw [pc]; bv_omega, tlen_value D t ht, fun _ => rfl, ?_⟩
+    intro reg a
+    by_cases r0 : reg = .x0
+    · subst r0; rfl
+    · simp only [r0, a, ↓reduceIte]
+  have run2 := run_jal s1 1820 (BitVec.ofInt 21 (-260)) f1.1 (by decide) rfl
+  refine ⟨_, run1.thenDo run2, ?_, ?_, ?_, ?_⟩
+  · rw [jal_pc, f1.1]; decide
+  · rw [jal_regs, f1.2.1]
+  · intro address; rw [jal_mem, f1.2.2.1]
+  · intro reg a; rw [jal_regs, f1.2.2.2 reg a]
 
 end HermiteSVP.RiscvCandidate.AddSubWide

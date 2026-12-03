@@ -1,5 +1,6 @@
 import RiscvCandidate.ProgramMulClear
 import RiscvCandidate.ProgramMulNormalize
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramMul
 
@@ -25,7 +26,7 @@ theorem resetRow_memory (state : State) (address : BitVec 64) :
 theorem run_resetRow (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 746)) :
     Runs Program.image state (resetRow state) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 746 (.base (.ADDI .x21 .x0 0))
+  Runs.ordinary (fetch_fast Program.image state 746 (.base (.ADDI .x21 .x0 0))
     (by decide) pc (by rfl)) (by rfl)
 
 def clearRowsEnd (leftCount rightCount : Nat) (state : State) : State :=

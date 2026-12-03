@@ -1,5 +1,6 @@
 import RiscvCandidate.ProgramShiftFrame
 import RiscvCandidate.ShiftCanonical
+import RiscvCandidate.ProgramFast
 
 /-!
 The shift loop's exit test and optional final carry digit, using the actual
@@ -39,7 +40,7 @@ theorem run_exit (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 810)) :
     Runs Program.image state (exitEnd state) 1 1 := by
   apply Runs.ordinary (instruction := .base (.BGEU .x18 .x17 48))
-  · exact fetch_of_code Program.image state 810 _ (by decide) pc (by rfl)
+  · exact fetch_fast Program.image state 810 _ (by decide) pc (by rfl)
   · rfl
 
 theorem exitEnd_pc (state : State)
@@ -71,7 +72,7 @@ def finishEnd (state : State) : State :=
 def finishCycles (state : State) : Nat := if state.getReg .x6 = 0 then 1 else 6
 
 theorem finish_decodes (i : Fin 6) :
-    (Program.image.code[822 + i.val]?).bind decodeInstruction =
+    (fastCode (822 + i.val)).bind decodeInstruction =
       (finishInstructions[i.val]?).map Instruction.base := by
   fin_cases i <;> rfl
 
@@ -110,7 +111,7 @@ theorem run_finish (state : State)
   by_cases zero : state.getReg .x6 = 0
   · simp only [finishEnd, finishCycles, if_pos zero]
     apply Runs.ordinary (instruction := .base (.BEQ .x6 .x0 24))
-    · exact fetch_of_code Program.image state 822 _ (by decide) pc (by rfl)
+    · exact fetch_fast Program.image state 822 _ (by decide) pc (by rfl)
     · simp only [finishState, finishInstructions, List.take_succ_cons, List.take_zero,
         List.foldl_cons, List.foldl_nil, ordinaryStep, memoryArgumentsValid, memAccess, ↓reduceIte]
   · have condition : (state.getReg .x17).ult (256 : BitVec 64) = true := by
@@ -129,7 +130,7 @@ theorem run_finish (state : State)
           rw [finishState_pc state i zero room, pc, ← BitVec.ofNat_add]
           congr 1
           omega
-        apply fetch_of_code Program.image _ (822 + i.val) _ (by omega) here
+        apply fetch_fast Program.image _ (822 + i.val) _ (by omega) here
         simpa [List.getElem?_eq_getElem
           (show i.val < finishInstructions.length by simp [finishInstructions])] using
           finish_decodes i

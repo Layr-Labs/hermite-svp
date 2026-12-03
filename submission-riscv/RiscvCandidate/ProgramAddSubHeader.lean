@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramAddSubFinishBlocks
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramAddSub
 
@@ -121,7 +122,7 @@ theorem run_afterNormalize (addition : Bool) (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * afterNormalizeIndex addition)) :
     Runs Program.image state (afterNormalizeEnd addition state) 1 1 := by
   apply Runs.ordinary (instruction := .base (.JAL .x0 (if addition then 12 else 164)))
-  · apply fetch_of_code Program.image state (afterNormalizeIndex addition)
+  · apply fetch_fast Program.image state (afterNormalizeIndex addition)
     · cases addition <;> decide
     · exact pc
     · cases addition <;> rfl

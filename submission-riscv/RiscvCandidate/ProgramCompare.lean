@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramNormalize
+import RiscvCandidate.ProgramFast
 
 /-! Concrete unsigned-magnitude comparison for canonical signed integer slots. -/
 namespace HermiteSVP.RiscvCandidate.ProgramCompare
@@ -281,7 +282,7 @@ theorem empty_loop (state:State) (pc:state.pc=BitVec.ofNat 64 (4096+4*570))
     ∃finish,Runs Program.image state finish 3 3 ∧ Result state finish 0 0 ∧ finish.getReg .x5=0#64:=by
   let branch:=execInstrBr state (.BEQ .x5 .x0 56)
   have step:Runs Program.image state branch 1 1:=
-    Runs.ordinary (fetch_of_code Program.image state 570 (.base (.BEQ .x5 .x0 56)) (by decide) pc (by rfl)) (by rfl)
+    Runs.ordinary (fetch_fast Program.image state 570 (.base (.BEQ .x5 .x0 56)) (by decide) pc (by rfl)) (by rfl)
   have bpc:branch.pc=BitVec.ofNat 64 (4096+4*584):=by
     have raw:state.regs .x5=0#64:=counter
     simp [branch,execInstrBr,MachineState.getReg,MachineState.setPC,raw,pc,signExtend13]

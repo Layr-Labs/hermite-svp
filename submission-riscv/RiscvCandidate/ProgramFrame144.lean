@@ -1,6 +1,7 @@
 import RiscvCandidate.ProgramLayout
 import RiscvCandidate.Execution
 import RiscvCandidate.PrefixWrites
+import RiscvCandidate.ProgramFast
 
 /-!
 The identical 144-byte stack frame used by signed addition, multiplication and
@@ -49,7 +50,7 @@ def saveInstruction (i : Nat) : Instr :=
 
 theorem save_decodes (index : Nat) (location : False ∨ False ∨ index = 836)
     (i : Fin 18) :
-    (Program.image.code[index + i.val]?).bind decodeInstruction =
+    (fastCode (index + i.val)).bind decodeInstruction =
       some (.base (saveInstruction i.val)) := by
   rcases location with hf | hf | rfl <;> (try exact absurd hf id) <;> fin_cases i <;> rfl
 
@@ -116,7 +117,7 @@ theorem run_save (state : State) (index : Nat)
     Runs Program.image state (saveEnd state) 18 18 := by
   have startRun : Runs Program.image state (saveStart state) 1 1 := by
     apply Runs.ordinary (instruction := .base (.ADDI .x2 .x2 (-144)))
-    · apply fetch_of_code Program.image state index _ (by rcases location with hf | hf | rfl <;> (try exact absurd hf id) <;> decide) pc
+    · apply fetch_fast Program.image state index _ (by rcases location with hf | hf | rfl <;> (try exact absurd hf id) <;> decide) pc
       exact save_decodes index location ⟨0, by decide⟩
     · rfl
   have trace (i : Fin 17) :
@@ -129,7 +130,7 @@ theorem run_save (state : State) (index : Nat)
         rw [saveState_pc, pc, ← BitVec.ofNat_add]
         congr 1
         omega
-      apply fetch_of_code Program.image _ (index + (i.val + 1)) _
+      apply fetch_fast Program.image _ (index + (i.val + 1)) _
         (by rcases location with hf | hf | rfl <;> (try exact absurd hf id) <;> omega) here
       have code := save_decodes index location ⟨i.val + 1, by omega⟩
       simpa [saveInstruction] using code

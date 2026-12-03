@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramMul
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramMul
 
@@ -17,7 +18,7 @@ def setupState (state : State) (index : Nat) : State :=
 def setupEnd (state : State) : State := setupState state 9
 
 theorem setup_decodes (i : Fin 9) :
-    (Program.image.code[747 + i.val]?).bind decodeInstruction =
+    (fastCode (747 + i.val)).bind decodeInstruction =
       (setupInstructions[i.val]?).map Instruction.base := by
   fin_cases i <;> rfl
 
@@ -101,7 +102,7 @@ theorem run_setup (state : State) (row : Nat)
         rw [setupState_pc state i, pc, ← BitVec.ofNat_add]
         congr 1
         omega
-      apply fetch_of_code Program.image _ (747 + i.val) _ (by omega) here
+      apply fetch_fast Program.image _ (747 + i.val) _ (by omega) here
       simpa [List.getElem?_eq_getElem
         (show i.val < setupInstructions.length by simp [setupInstructions])] using setup_decodes i
     · rw [setupState_next state i]

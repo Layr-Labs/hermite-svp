@@ -1,5 +1,6 @@
 import RiscvCandidate.ExactDivCode
 import RiscvCandidate.ExactColMath
+import RiscvCandidate.ProgramFast
 
 /-!
 Machine-level proof of the column Hensel loop of `exact_div` (image index 1832
@@ -16,9 +17,9 @@ set_option maxHeartbeats 4000000
 
 theorem run_jal0 (state : State) (index : Nat) (offset : BitVec 21)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.JAL .x0 offset))) :
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.JAL .x0 offset))) :
     Runs Program.image state (execInstrBr state (.JAL .x0 offset)) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state index _ bounded pc decoded) (by rfl)
+  Runs.ordinary (fetch_fast Program.image state index _ bounded pc decoded) (by rfl)
 
 theorem jal0_regs (state : State) (offset : BitVec 21) (reg : Reg) :
     (execInstrBr state (.JAL .x0 offset)).getReg reg = state.getReg reg := by
@@ -486,9 +487,9 @@ def colStep (E c : Nat) : Nat := 27 + 12 * min c (E - 1)
 
 theorem run_addi_one (state : State) (index : Nat) (rd rs : Reg) (imm : BitVec 12)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.ADDI rd rs imm))) :
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.ADDI rd rs imm))) :
     Runs Program.image state (execInstrBr state (.ADDI rd rs imm)) 1 1 :=
-  Runs.ordinary (fetch_of_code _ state index _ bounded pc decoded) rfl
+  Runs.ordinary (fetch_fast _ state index _ bounded pc decoded) rfl
 
 open ExactDivMath in
 theorem run_column (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (hd : dest < 280)

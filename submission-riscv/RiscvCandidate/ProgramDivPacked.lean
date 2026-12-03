@@ -1,5 +1,6 @@
 import RiscvCandidate.ProgramLeafShiftMath
 import RiscvCandidate.ProgramDivLoop
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate
 open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramDivSeed
@@ -381,13 +382,13 @@ private theorem run_divBlock (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*10
   have rPc : r.pc = BitVec.ofNat 64 (4096+4*1022) := by simp [r,execInstrBr,pcSet,qPc]
   have aPc : a.pc = BitVec.ofNat 64 (4096+4*1023) := by simp [a,execInstrBr,pcSet,rPc]
   have qRun : Runs Program.image s q 1 4 :=
-    Runs.ordinary (fetch_of_code Program.image s 1020 _ (by decide) pc (by rfl)) (by rfl)
+    Runs.ordinary (fetch_fast Program.image s 1020 _ (by decide) pc (by rfl)) (by rfl)
   have rRun : Runs Program.image q r 1 4 :=
-    Runs.ordinary (fetch_of_code Program.image q 1021 _ (by decide) qPc (by rfl)) (by rfl)
+    Runs.ordinary (fetch_fast Program.image q 1021 _ (by decide) qPc (by rfl)) (by rfl)
   have aRun : Runs Program.image r a 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image r 1022 _ (by decide) rPc (by rfl)) (by rfl)
+    Runs.ordinary (fetch_fast Program.image r 1022 _ (by decide) rPc (by rfl)) (by rfl)
   have bRun : Runs Program.image a b 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image a 1023 _ (by decide) aPc (by rfl)) (by rfl)
+    Runs.ordinary (fetch_fast Program.image a 1023 _ (by decide) aPc (by rfl)) (by rfl)
   exact ((qRun.thenDo rRun).thenDo aRun).thenDo bRun
 
 private theorem div_fields (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*1020)) :

@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramLeafShiftLoop
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.LeafShift
 
@@ -86,7 +87,7 @@ private theorem branch_fields (s : State) :
 
 private theorem branch_run (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*988)) :
     Runs Program.image s (carryBranch s) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image s 988 _ (by decide) pc (by rfl)) (by rfl)
+  Runs.ordinary (fetch_fast Program.image s 988 _ (by decide) pc (by rfl)) (by rfl)
 
 private theorem carry_run (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*989))
     (digit : accessValid (s.getReg .x7+16) 8 = true)
@@ -105,7 +106,7 @@ private theorem carry_run (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*989))
 
 private theorem return_run (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*992)) :
     Runs Program.image s (returnEnd s) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image s 992 _ (by decide) pc (by rfl)) (by rfl)
+  Runs.ordinary (fetch_fast Program.image s 992 _ (by decide) pc (by rfl)) (by rfl)
 
 private theorem carry_pc (s : State) (pc : s.pc = BitVec.ofNat 64 (4096+4*989)) :
     (carryEnd s).pc = BitVec.ofNat 64 (4096+4*992) := by

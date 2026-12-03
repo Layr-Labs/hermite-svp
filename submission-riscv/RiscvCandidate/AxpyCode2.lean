@@ -1,4 +1,5 @@
 import RiscvCandidate.AxpyCode
+import RiscvCandidate.ProgramFast
 
 /-!
 Machine segments of the second fused-update core at image indices 2052..2131 (entered by the
@@ -821,7 +822,7 @@ theorem run_p2t (T n : ℕ) (hT : T < 288) (hn : n ≤ 256) (W : ℕ → ℕ) (h
         have r := run_beq_fall s1 2115 .x13 .x0 8 f1.1 (by decide) rfl ne
         let s1a := s1.setPC (BitVec.ofNat 64 (4096 + 4 * (2115 + 1)))
         have ra : Runs Program.image s1a (execInstrBr s1a (.ADDI .x14 .x6 0)) 1 1 :=
-          Runs.ordinary (fetch_of_code Program.image s1a 2116 _ (by decide) rfl rfl) (by rfl)
+          Runs.ordinary (fetch_fast Program.image s1a 2116 _ (by decide) rfl rfl) (by rfl)
         obtain ⟨tp, t14, tm, tr⟩ := track_fields s1a
         refine ⟨_, _, _, r.thenDo ra, by omega, ?_, ?_, ?_, ?_⟩
         · rw [tp]; show BitVec.ofNat 64 (4096 + 4 * (2115 + 1)) + 4 = _; decide

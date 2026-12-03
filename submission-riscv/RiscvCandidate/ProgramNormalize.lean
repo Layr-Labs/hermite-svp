@@ -2,6 +2,7 @@ import RiscvCandidate.ProgramMemory
 import RiscvCandidate.ProgramLayout
 import RiscvCandidate.ShiftCanonical
 import Std.Tactic.BVDecide
+import RiscvCandidate.ProgramFast
 
 /-! Concrete normalization of signed integer slots, including removal of high
 zero limbs. No arithmetic oracle is added: each block checks Program.image. -/
@@ -44,7 +45,7 @@ private theorem natWord_zero {n : Nat} (bound : n ≤ 256) :
 theorem run_path (instructions : List Instr) (positions : List Nat) (state : State)
     (same : positions.length = instructions.length)
     (decoded : ∀ i : Fin instructions.length,
-      (Program.image.code[positions[i.val]'(by omega)]?).bind decodeInstruction =
+      (fastCode (positions[i.val]'(by omega))).bind decodeInstruction =
         some (.base instructions[i.val]))
     (pcs : ∀ i : Fin instructions.length,
       ((instructions.take i.val).foldl execInstrBr state).pc =
@@ -67,7 +68,7 @@ theorem run_path (instructions : List Instr) (positions : List Nat) (state : Sta
       intro i hi
       let j : Fin instructions.length := ⟨i,hi⟩
       refine ⟨.base instructions[i], ?_, ?_, prices j⟩
-      · exact fetch_of_code _ _ _ _ (small j) (pcs j) (decoded j)
+      · exact fetch_fast _ _ _ _ (small j) (pcs j) (decoded j)
       · rw [next j]; exact safe j)
   simpa using result
 

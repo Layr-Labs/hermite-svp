@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramFrame144
+import RiscvCandidate.ProgramFast
 
 /-! Shared restoration and return from the candidate's 144-byte frames. -/
 
@@ -25,7 +26,7 @@ def returnInstruction (i : Nat) : Instr :=
 
 theorem return_decodes (index : Nat) (location : index = 688 ∨ index = 779 ∨ index = 911)
     (i : Fin 19) :
-    (Program.image.code[index + i.val]?).bind decodeInstruction =
+    (fastCode (index + i.val)).bind decodeInstruction =
       some (.base (returnInstruction i.val)) := by
   rcases location with rfl | rfl | rfl <;> fin_cases i <;> rfl
 
@@ -134,7 +135,7 @@ theorem run_return (state : State) (index : Nat)
         rw [returnState_pc, pc, ← BitVec.ofNat_add]
         congr 1
         omega
-      apply fetch_of_code Program.image _ (index + i.val) _
+      apply fetch_fast Program.image _ (index + i.val) _
         (by rcases location with rfl | rfl | rfl <;> omega) here
       have code := return_decodes index location ⟨i.val, by omega⟩
       simpa only [returnInstruction, if_pos i.isLt] using code
@@ -148,7 +149,7 @@ theorem run_return (state : State) (index : Nat)
   rw [returnState_zero] at loads
   have popRun : Runs Program.image (returnState state 17) (returnPop state) 1 1 := by
     apply Runs.ordinary (instruction := .base (.ADDI .x2 .x2 144))
-    · apply fetch_of_code Program.image _ (index + 17) _
+    · apply fetch_fast Program.image _ (index + 17) _
         (by rcases location with rfl | rfl | rfl <;> decide)
       · rw [returnState_pc, pc, ← BitVec.ofNat_add]
         congr 1
@@ -156,7 +157,7 @@ theorem run_return (state : State) (index : Nat)
     · simp only [returnPop, ordinaryStep, memoryArgumentsValid, memAccess, ↓reduceIte]
   have jumpRun : Runs Program.image (returnPop state) (returnEnd state) 1 1 := by
     apply Runs.ordinary (instruction := .base (.JALR .x0 .x1 0))
-    · apply fetch_of_code Program.image _ (index + 18) _
+    · apply fetch_fast Program.image _ (index + 18) _
         (by rcases location with rfl | rfl | rfl <;> decide)
       · rw [returnPop_pc, pc]
         change BitVec.ofNat 64 (4096 + 4 * index) + BitVec.ofNat 64 72 = _

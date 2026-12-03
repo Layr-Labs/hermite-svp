@@ -1,4 +1,5 @@
 import RiscvCandidate.MulWideCode
+import RiscvCandidate.ProgramFast
 
 /-!
 First product row of `mul64` (image indices 2241..2272, entered from word 1651).
@@ -18,9 +19,9 @@ set_option maxHeartbeats 4000000
 
 theorem run_jal0' (state : State) (index : Nat) (offset : BitVec 21)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index)) (bounded : index < 2 ^ 40)
-    (decoded : (Program.image.code[index]?).bind decodeInstruction = some (.base (.JAL .x0 offset))) :
+    (decoded : (fastCode (index)).bind decodeInstruction = some (.base (.JAL .x0 offset))) :
     Runs Program.image state (execInstrBr state (.JAL .x0 offset)) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state index _ bounded pc decoded) (by rfl)
+  Runs.ordinary (fetch_fast Program.image state index _ bounded pc decoded) (by rfl)
 
 theorem jal0_regs' (state : State) (offset : BitVec 21) (reg : Reg) :
     (execInstrBr state (.JAL .x0 offset)).getReg reg = state.getReg reg := by
@@ -50,7 +51,7 @@ theorem endPtr_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4
 
 theorem run_endPtr (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1650)) :
     Runs Program.image state (endPtr state) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 1650 (.base (.ADDI .x8 .x7 0)) (by decide) pc (by rfl))
+  Runs.ordinary (fetch_fast Program.image state 1650 (.base (.ADDI .x8 .x7 0)) (by decide) pc (by rfl))
     (by rfl)
 
 /-! ### Length store and row pointers (2241..2247) -/

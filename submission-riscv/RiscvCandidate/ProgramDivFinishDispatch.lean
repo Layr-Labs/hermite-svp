@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramDivFinishIncrement
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramDivFinish
 
@@ -28,7 +29,7 @@ theorem signDispatch_registers (state : State) (reg : Reg) :
 theorem run_signDispatch (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 896)) :
     Runs Program.image state (signDispatch state) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 896 (.base (.BEQ .x19 .x0 60))
+  Runs.ordinary (fetch_fast Program.image state 896 (.base (.BEQ .x19 .x0 60))
     (by decide) pc (by rfl)) (by rfl)
 
 theorem remainderTest_memory (state : State) (address : Word) :
@@ -61,11 +62,11 @@ theorem run_remainderTest (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 897)) :
     Runs Program.image state (remainderTest state) 3 3 := by
   have first : Runs Program.image state (remainderPointer state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image state 897 (.base (.LUI .x5 536))
+    Runs.ordinary (fetch_fast Program.image state 897 (.base (.LUI .x5 536))
       (by decide) pc (by rfl)) (by rfl)
   have second : Runs Program.image (remainderPointer state) (remainderLength state) 1 1 := by
     apply Runs.ordinary (instruction := .base (.LD .x5 .x5 8))
-    · exact fetch_of_code Program.image (remainderPointer state) 898 _ (by decide)
+    · exact fetch_fast Program.image (remainderPointer state) 898 _ (by decide)
         (by simp [remainderPointer, execInstrBr, MachineState.setPC, pc]) (by rfl)
     · change (if accessValid ((remainderPointer state).getReg .x5 + signExtend12 8) 8
         then some _ else none) = _
@@ -74,7 +75,7 @@ theorem run_remainderTest (state : State)
       rw [pointer]
       decide
   have third : Runs Program.image (remainderLength state) (remainderTest state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image (remainderLength state) 899
+    Runs.ordinary (fetch_fast Program.image (remainderLength state) 899
       (.base (.BEQ .x5 .x0 32)) (by decide)
       (by simp [remainderLength, remainderPointer, execInstrBr, MachineState.setPC, pc]) (by rfl)) (by rfl)
   exact (first.thenDo second).thenDo third

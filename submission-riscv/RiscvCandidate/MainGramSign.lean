@@ -1,4 +1,5 @@
 import RiscvCandidate.MainGramRead
+import RiscvCandidate.ProgramFast
 
 /-! Signed decoding and actual execution of each initial Gram-matrix input load. -/
 namespace HermiteSVP.RiscvCandidate.MainExecution
@@ -96,7 +97,7 @@ theorem run_gramRead (right : Bool) (state : State) (row col : Nat) (value : Int
   have fields := gramReadPrefix_fields right state row col pc rowReg colReg
   have sign := fields.2.2.1.trans stored.2.1
   have branch : Runs Program.image (gramReadPrefix right state) (gramReadBranch right state) 1 1 := by
-    apply Runs.ordinary (fetch_of_code _ _ (gramReadIndex right + 7)
+    apply Runs.ordinary (fetch_fast _ _ (gramReadIndex right + 7)
       (.base (.BEQ (gramReadSign right) .x0 8))
       (by cases right <;> decide) fields.1 (by cases right <;> rfl))
     rfl
@@ -110,7 +111,7 @@ theorem run_gramRead (right : Bool) (state : State) (row col : Nat) (value : Int
       cases right <;> decide
     have subtract : Runs Program.image (gramReadBranch right state) (gramReadEnd right state) 1 1 := by
       rw [gramReadEnd, if_neg nonzero]
-      apply Runs.ordinary (fetch_of_code _ _ (gramReadIndex right + 8)
+      apply Runs.ordinary (fetch_fast _ _ (gramReadIndex right + 8)
         (.base (.SUB (gramReadValue right) .x0 (gramReadValue right)))
         (by cases right <;> decide) next (by cases right <;> rfl))
       rfl

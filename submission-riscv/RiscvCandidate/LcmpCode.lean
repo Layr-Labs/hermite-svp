@@ -1,4 +1,5 @@
 import RiscvCandidate.AxpyRunBase
+import RiscvCandidate.ProgramFast
 
 /-!
 Fused Lovász test at image indices 2132..2193 (entered by the jump at 329): the sign of
@@ -673,7 +674,7 @@ theorem phaseEnd (state : State) (c : ℤ) (h1 : -2^63 ≤ c) (h2 : c < 2^63)
       finish.pc = BitVec.ofNat 64 (4096 + 4 * if c < 0 then 339 else 337) ∧
       (∀ address, finish.getMem address = state.getMem address) ∧
       (∀ reg, finish.getReg reg = state.getReg reg) := by
-  have run1 := Runs.ordinary (fetch_of_code Program.image state 2191 (.base (.BLT .x4 .x0 8))
+  have run1 := Runs.ordinary (fetch_fast Program.image state 2191 (.base (.BLT .x4 .x0 8))
     (by decide) pc (by rfl)) (by rfl)
   set s1 := execInstrBr state (.BLT .x4 .x0 8)
   have p1 : s1.pc = BitVec.ofNat 64 (4096 + 4 * if c < 0 then 2193 else 2192) := by

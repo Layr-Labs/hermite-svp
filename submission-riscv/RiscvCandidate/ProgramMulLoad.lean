@@ -1,4 +1,5 @@
 import RiscvCandidate.ProgramMulCore
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.ProgramMul
 
@@ -13,7 +14,7 @@ def loadState (state : State) (i : Nat) : State :=
 def loadEnd (state : State) : State := loadState state 5
 
 theorem load_decodes (i : Fin 5) :
-    (Program.image.code[725 + i.val]?).bind decodeInstruction =
+    (fastCode (725 + i.val)).bind decodeInstruction =
       some (.base loadInstructions[i.val]) := by fin_cases i <;> rfl
 
 theorem loadState_next (state : State) (i : Fin 5) :
@@ -64,7 +65,7 @@ theorem run_load (state : State)
         ordinaryStep (loadState state i.val) instruction =
           some (loadState state (i.val + 1)) ∧ instructionCycles instruction = 1 := by
     refine ⟨.base loadInstructions[i.val], ?_, ?_, ?_⟩
-    · apply fetch_of_code Program.image _ (725 + i.val) _ (by omega)
+    · apply fetch_fast Program.image _ (725 + i.val) _ (by omega)
       · rw [loadState_pc, pc, ← BitVec.ofNat_add]
         congr 1
         omega
@@ -127,10 +128,10 @@ theorem run_nonzero (state : State)
     (left : state.getReg .x19 ≠ 0#64) :
     Runs Program.image state (nonzeroEnd state) 2 2 := by
   have first : Runs Program.image state (nonzeroFirst state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image state 730 (.base (.BEQ .x19 .x0 188))
+    Runs.ordinary (fetch_fast Program.image state 730 (.base (.BEQ .x19 .x0 188))
       (by decide) pc (by rfl)) (by rfl)
   have second : Runs Program.image (nonzeroFirst state) (nonzeroEnd state) 1 1 :=
-    Runs.ordinary (fetch_of_code Program.image (nonzeroFirst state) 731
+    Runs.ordinary (fetch_fast Program.image (nonzeroFirst state) 731
       (.base (.BEQ .x20 .x0 184)) (by decide)
       (by rw [nonzeroFirst_pc _ left, pc]; rfl) (by rfl)) (by rfl)
   exact first.thenDo second

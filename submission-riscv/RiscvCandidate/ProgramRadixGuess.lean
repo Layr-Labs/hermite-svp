@@ -1,6 +1,7 @@
 import RiscvCandidate.ProgramRadixCommon
 import RiscvCandidate.ProgramRadixWindowMath
 import RiscvCandidate.ProgramEstimateMath
+import RiscvCandidate.ProgramFast
 
 namespace HermiteSVP.RiscvCandidate.RadixDivision
 
@@ -178,7 +179,7 @@ theorem run_clampedEstimate (s : State) (n d : Nat)
   let i := Instr.DIVU .x21 .x15 .x12
   let divided := execInstrBr s i
   have divideRun : Runs Program.image s divided 1 4 :=
-    Runs.ordinary (fetch_of_code Program.image s 1249 _ (by decide) pc (by rfl)) (by rfl)
+    Runs.ordinary (fetch_fast Program.image s 1249 _ (by decide) pc (by rfl)) (by rfl)
   have nextPc : divided.pc=BitVec.ofNat 64 (4096+4*1250) := by simp [divided,i,execInstrBr,pcSet,pc]
   have stable (reg : Reg) (diff : reg≠.x21) : divided.getReg reg=s.getReg reg := by
     simp [divided,i,execInstrBr,regSetReg,MachineState.getReg_setPC,diff]
