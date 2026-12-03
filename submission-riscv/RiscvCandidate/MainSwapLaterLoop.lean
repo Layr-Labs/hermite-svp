@@ -34,7 +34,7 @@ theorem untouched_row {k stop slot : Nat} (untouched : Untouched k (stop+1) slot
 
 theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int) (a b : Nat → Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
     (positiveIndex : 0<k) (hk : k<n) (hn : n≤8) (within : k+1+count≤n)
-    (pc : state.pc=BitVec.ofNat 64 (4096+4*(if k+1<n then 419 else 485)))
+    (pc : state.pc=BitVec.ofNat 64 (4096+4*(if k+1<n then 423 else 485)))
     (control : MainSwapRows.Control state n k (k+1))
     (stable : StableStored state k previous next B den)
     (stored : PrefixStored state n k (k+1) previous next B den a b)
@@ -47,8 +47,8 @@ theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int)
       ((previous*a i+B*b i)/den).natAbs ≤ 2^swapCoefficientBits k denBits pB nB (k-1) ∧
       ((next*b i-B*a i)/den).natAbs ≤ 2^swapCoefficientBits k denBits pB nB k)
     (divisible : ∀ i, i < n → k < i → den ∣ previous*a i+B*b i ∧ den ∣ next*b i-B*a i) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapLaterIterationBudget k denBits pB nB*count ∧
-      finish.pc=BitVec.ofNat 64 (4096+4*(if k+1+count<n then 419 else 485)) ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles + count ≤ swapLaterIterationBudget k denBits pB nB*count ∧
+      finish.pc=BitVec.ofNat 64 (4096+4*(if k+1+count<n then 423 else 485)) ∧
       MainSwapRows.Control finish n k (k+1+count) ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧
       PrefixStored finish n k (k+1+count) previous next B den a b ∧
@@ -127,19 +127,38 @@ theorem run_loop (state : State) (n k j : Nat) (previous next B den : Int) (a b 
     simp only [show ¬r<k+1 by omega,↓reduceIte]
     exact ⟨(stored r hr later).1.frame (fun _ _ => fields.2.2.2 _),
       (stored r hr later).2.frame (fun _ _ => fields.2.2.2 _)⟩
+  -- When a later row exists, the jump at 419 enters the first call block at 423.
+  obtain ⟨entered,jSteps,jRun,jBound,jPc,jRegs,jMem⟩ : ∃ entered jSteps,
+      Runs Program.image (entryEnd state) entered jSteps jSteps ∧ jSteps ≤ (if k+1<n then 1 else 0) ∧
+      entered.pc=BitVec.ofNat 64 (4096+4*(if k+1<n then 423 else 485)) ∧
+      (∀ reg,entered.getReg reg=(entryEnd state).getReg reg) ∧
+      (∀ address,entered.getMem address=(entryEnd state).getMem address) := by
+    by_cases more : k+1<n
+    · have epc : (entryEnd state).pc=BitVec.ofNat 64 (4096+4*419) := by simpa [more] using fields.1
+      have jf := jumpEnd_fields (entryEnd state) epc
+      exact ⟨jumpEnd (entryEnd state),1,run_jump _ epc,by simp [more],by simpa [more] using jf.1,jf.2.1,jf.2.2⟩
+    · exact ⟨entryEnd state,0,Runs.zero _ _,by simp,by simpa [more] using fields.1,fun _ => rfl,fun _ => rfl⟩
+  have jMain : MainExceptColumn (entryEnd state) entered := fun reg _ _ => jRegs reg
+  have jControl : MainSwapRows.Control entered n k (k+1) :=
+    fields.2.1.after (fun reg _ => jRegs reg)
+  have jStored : PrefixStored entered n k (k+1) previous next B den a b := by
+    intro r hr later
+    exact ⟨(initialStored r hr later).1.frame (fun _ _ => jMem _),
+      (initialStored r hr later).2.frame (fun _ _ => jMem _)⟩
   obtain ⟨finish,steps,cycles,run,budget,finishPc,finishControl,main,finishStable,finishStored,memory⟩ :=
-    run_prefix (entryEnd state) n k (n-(k+1)) previous next B den a b denBits denBitsCap positiveIndex hk hn
-      (by omega) fields.1 fields.2.1 (stable.frame fields.2.2.2) initialStored
+    run_prefix entered n k (n-(k+1)) previous next B den a b denBits denBitsCap positiveIndex hk hn
+      (by omega) jPc jControl ((stable.frame fields.2.2.2).frame jMem) jStored
       pB nB pBcap nBcap pairCap previousBound nextBound BBound denBound positive aBound bBound quotientBounds divisible
   have total : k+1+(n-(k+1))=n := by omega
   rw [total] at finishPc finishControl finishStored memory
-  refine ⟨finish,2+steps,2+cycles,beginRun.thenDo run,by omega,?_,finishControl,
-    fields.2.2.1.trans main,finishStable,?_,?_⟩
+  have jCost : jSteps ≤ n-(k+1) := by split_ifs at jBound <;> omega
+  refine ⟨finish,2+jSteps+steps,2+jSteps+cycles,(beginRun.thenDo jRun).thenDo run,by omega,?_,finishControl,
+    (fields.2.2.1.trans jMain).trans main,finishStable,?_,?_⟩
   · simpa only [lt_self_iff_false,↓reduceIte] using finishPc
   · intro r hr later
     simpa only [if_pos hr] using finishStored r hr later
   · intro slot inside untouched
-    exact (show SlotMemoryEq state (entryEnd state) (workSlot slot) from
-      fun _ _ => fields.2.2.2 _).trans (memory slot inside untouched)
+    exact (show SlotMemoryEq state entered (workSlot slot) from
+      fun _ _ => (jMem _).trans (fields.2.2.2 _)).trans (memory slot inside untouched)
 
 end HermiteSVP.RiscvCandidate.MainSwapLater

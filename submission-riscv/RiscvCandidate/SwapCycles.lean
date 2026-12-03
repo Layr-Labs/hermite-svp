@@ -36,24 +36,20 @@ def swapLaterPreviousBudget (k denBits P N : Nat) : Nat :=
   swapProductBudget P (swapCoefficientBits k denBits P N k) +
     swapProductBudget (denBits-1) (swapCoefficientBits k denBits P N (k- 1)) +
     ExactDiv.exactDivPreBudget denBits (swapCoefficientBits k denBits P N (k-1)) +
-    MainExecution.addSubCallBudget (swapPreviousNumeratorBits k denBits P N) + 32
+    MainExecution.addSubCallBudget (swapPreviousNumeratorBits k denBits P N) + 30
 
 def swapLaterCurrentBudget (k denBits P N : Nat) : Nat :=
   swapProductBudget N (swapCoefficientBits k denBits P N (k- 1)) +
     swapProductBudget (denBits-1) (swapCoefficientBits k denBits P N k) +
     ExactDiv.exactDivPreBudget denBits (swapCoefficientBits k denBits P N k) +
-    MainExecution.addSubCallBudget (swapCurrentNumeratorBits k denBits P N) + 32
-
-def swapLaterCopyBudget (k denBits P N : Nat) : Nat :=
-  MainExecution.copyCallBudget (swapCoefficientBits k denBits P N (k-1)) + 8
+    MainExecution.addSubCallBudget (swapCurrentNumeratorBits k denBits P N) + 30
 
 def swapPivotCopyBudget (denBits : Nat) : Nat :=
   2 * MainExecution.copyCallBudget denBits +
     MainExecution.copyCallBudget (denBits-1) + 4*10
 
 def swapLaterIterationBudget (k denBits P N : Nat) : Nat :=
-  swapLaterPreviousBudget k denBits P N + swapLaterCurrentBudget k denBits P N +
-    swapLaterCopyBudget k denBits P N + 2
+  swapLaterPreviousBudget k denBits P N + swapLaterCurrentBudget k denBits P N + 3
 
 theorem swapCoefficientBits_mono {k denBits P N P' N' c : Nat} (hP : P ≤ P') (hN : N ≤ N') :
     swapCoefficientBits k denBits P N c ≤ swapCoefficientBits k denBits P' N' c := by
@@ -89,7 +85,7 @@ theorem swapLaterIterationBudget_mono {k denBits P N P' N' : Nat} (hP : P ≤ P'
     unfold swapPreviousNumeratorBits swapNumeratorBits; omega
   have cn : swapCurrentNumeratorBits k denBits P N ≤ swapCurrentNumeratorBits k denBits P' N' := by
     unfold swapCurrentNumeratorBits swapNumeratorBits; omega
-  unfold swapLaterIterationBudget swapLaterPreviousBudget swapLaterCurrentBudget swapLaterCopyBudget
+  unfold swapLaterIterationBudget swapLaterPreviousBudget swapLaterCurrentBudget
   have := swapProductBudget_mono hP c1
   have := swapProductBudget_mono (le_refl (denBits-1)) c0
   have := swapProductBudget_mono hN c0
@@ -98,7 +94,6 @@ theorem swapLaterIterationBudget_mono {k denBits P N P' N' : Nat} (hP : P ≤ P'
   have := exactDivPreBudget_mono_right (d := denBits) c1
   have := addSubCallBudget_mono' pn
   have := addSubCallBudget_mono' cn
-  have := copyCallBudget_mono' c0
   omega
 
 /-- The `j`-th sample of the split of `2b+1` determinant bits between `d_(k-1)` and `d_(k+1)`:

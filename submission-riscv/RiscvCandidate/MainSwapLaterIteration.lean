@@ -39,7 +39,7 @@ theorem StableStored.frame {start finish : State} {k : Nat} {previous next B den
 
 theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
     (positiveIndex : 0<k) (hk : k<8) (hi : i<8) (hn : n≤8)
-    (pc : state.pc=BitVec.ofNat 64 (4096+4*419))
+    (pc : state.pc=BitVec.ofNat 64 (4096+4*423))
     (control : MainSwapRows.Control state n k i)
     (stable : StableStored state k previous next B den)
     (aStored : StoresInt state (workSlot (64+8*i+k)) a)
@@ -51,8 +51,8 @@ theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : I
     (previousQuotientBound : ((previous*a+B*b)/den).natAbs ≤ 2^swapCoefficientBits k denBits pB nB (k-1))
     (currentQuotientBound : ((next*b-B*a)/den).natAbs ≤ 2^swapCoefficientBits k denBits pB nB k)
     (previousDivisible : den ∣ previous*a+B*b) (currentDivisible : den ∣ next*b-B*a) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapLaterIterationBudget k denBits pB nB ∧
-      finish.pc=BitVec.ofNat 64 (4096+4*(if i+1<n then 419 else 485)) ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles + 1 ≤ swapLaterIterationBudget k denBits pB nB ∧
+      finish.pc=BitVec.ofNat 64 (4096+4*(if i+1<n then 423 else 485)) ∧
       MainSwapRows.Control finish n k (i+1) ∧ MainExceptColumn state finish ∧
       StableStored finish k previous next B den ∧
       StoresInt finish (workSlot (64+8*i+(k-1))) ((previous*a+B*b)/den) ∧

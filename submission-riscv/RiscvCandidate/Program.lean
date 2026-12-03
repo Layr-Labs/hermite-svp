@@ -475,72 +475,72 @@ def code : List (BitVec 32) := [
   0x00198a93, -- addi x21,x19,1
   0x112af663, -- bgeu x21,x18,swap_done
   -- swap_later:
-  0x00000013, -- lrow: addi 0 0 0
-  0x00200537, -- lrow: lui 10 512
-  0x00ca1593, -- lrow: slli 11 20 12
-  0x001c07b7, -- lrow: lui 15 448
-  0x00f585b3, -- lrow: add 11 11 15
-  0x003a9613, -- lrow: slli 12 21 3
-  0x01360633, -- lrow: add 12 12 19
-  0x00c61613, -- lrow: slli 12 12 12
-  0x001407b7, -- lrow: lui 15 320
-  0x00f60633, -- lrow: add 12 12 15
-  0x458000ef, -- lrow: jal 1 ('abs', 707)
-  0x00201537, -- lrow: lui 10 513
-  0x002125b7, -- lrow: lui 11 530
-  0x003a9613, -- lrow: slli 12 21 3
-  0x01460633, -- lrow: add 12 12 20
-  0x00c61613, -- lrow: slli 12 12 12
-  0x001407b7, -- lrow: lui 15 320
-  0x00f60633, -- lrow: add 12 12 15
-  0x438000ef, -- lrow: jal 1 ('abs', 707)
-  0x00202537, -- lrow: lui 10 514
-  0x002005b7, -- lrow: lui 11 512
-  0x00201637, -- lrow: lui 12 513
-  0x244000ef, -- lrow: jal 1 ('abs', 586)
-  0x00215537, -- lrow: lui 10 533
-  0x002025b7, -- lrow: lui 11 514
-  0x00211637, -- lrow: lui 12 529
-  0x5f9010ef, -- jal 1 pre_2363
-  0x00200537, -- lrow: lui 10 512
-  0x00cc1593, -- lrow: slli 11 24 12
-  0x001c07b7, -- lrow: lui 15 448
-  0x00f585b3, -- lrow: add 11 11 15
-  0x003a9613, -- lrow: slli 12 21 3
-  0x01460633, -- lrow: add 12 12 20
-  0x00c61613, -- lrow: slli 12 12 12
-  0x001407b7, -- lrow: lui 15 320
-  0x00f60633, -- lrow: add 12 12 15
-  0x3f0000ef, -- lrow: jal 1 ('abs', 707)
-  0x00201537, -- lrow: lui 10 513
-  0x002125b7, -- lrow: lui 11 530
-  0x003a9613, -- lrow: slli 12 21 3
-  0x01360633, -- lrow: add 12 12 19
-  0x00c61613, -- lrow: slli 12 12 12
-  0x001407b7, -- lrow: lui 15 320
-  0x00f60633, -- lrow: add 12 12 15
-  0x3d0000ef, -- lrow: jal 1 ('abs', 707)
-  0x00202537, -- lrow: lui 10 514
-  0x002005b7, -- lrow: lui 11 512
-  0x00201637, -- lrow: lui 12 513
-  0x1e4000ef, -- lrow: jal 1 ('abs', 588)
-  0x003a9513, -- lrow: slli 10 21 3
-  0x01350533, -- lrow: add 10 10 19
-  0x00c51513, -- lrow: slli 10 10 12
-  0x001407b7, -- lrow: lui 15 320
-  0x00f50533, -- lrow: add 10 10 15
-  0x002025b7, -- lrow: lui 11 514
-  0x00211637, -- lrow: lui 12 529
-  0x581010ef, -- jal 1 pre_2363
-  0x003a9513, -- lrow: slli 10 21 3
-  0x01450533, -- lrow: add 10 10 20
-  0x00c51513, -- lrow: slli 10 10 12
-  0x001407b7, -- lrow: lui 15 320
-  0x00f50533, -- lrow: add 10 10 15
-  0x002155b7, -- lrow: lui 11 533
-  0x098000ef, -- lrow: jal 1 ('abs', 520)
-  0x001a8a93, -- addi x21,x21,1
-  0xef2aeee3, -- bltu x21,x18,swap_later
+  0x0100006f, -- jal 0 423
+  0x00000013, -- nop
+  0x00000013, -- nop
+  0x00000013, -- nop
+  0x00200537, -- lui 10 512
+  0x00ca1593, -- slli 11 20 12
+  0x001c07b7, -- lui 15 448
+  0x00f585b3, -- add 11 11 15
+  0x003a9613, -- slli 12 21 3
+  0x01360633, -- add 12 12 19
+  0x00c61613, -- slli 12 12 12
+  0x001407b7, -- lui 15 320
+  0x00f60633, -- add 12 12 15
+  0x44c000ef, -- jal 1 707
+  0x00201537, -- lui 10 513
+  0x002125b7, -- lui 11 530
+  0x003a9613, -- slli 12 21 3
+  0x01460633, -- add 12 12 20
+  0x00c61613, -- slli 12 12 12
+  0x001407b7, -- lui 15 320
+  0x00f60633, -- add 12 12 15
+  0x42c000ef, -- jal 1 707
+  0x00202537, -- lui 10 514
+  0x002005b7, -- lui 11 512
+  0x00201637, -- lui 12 513
+  0x238000ef, -- jal 1 586
+  0x00200537, -- lui 10 512
+  0x00cc1593, -- slli 11 24 12
+  0x001c07b7, -- lui 15 448
+  0x00f585b3, -- add 11 11 15
+  0x003a9613, -- slli 12 21 3
+  0x01460633, -- add 12 12 20
+  0x00c61613, -- slli 12 12 12
+  0x001407b7, -- lui 15 320
+  0x00f60633, -- add 12 12 15
+  0x3f4000ef, -- jal 1 707
+  0x00201537, -- lui 10 513
+  0x002125b7, -- lui 11 530
+  0x003a9613, -- slli 12 21 3
+  0x01360633, -- add 12 12 19
+  0x00c61613, -- slli 12 12 12
+  0x001407b7, -- lui 15 320
+  0x00f60633, -- add 12 12 15
+  0x3d4000ef, -- jal 1 707
+  0x003a9513, -- slli 10 21 3
+  0x01450533, -- add 10 10 20
+  0x00c51513, -- slli 10 10 12
+  0x001407b7, -- lui 15 320
+  0x00f50533, -- add 10 10 15
+  0x002025b7, -- lui 11 514
+  0x00211637, -- lui 12 529
+  0x595010ef, -- jal 1 2363
+  0x00202537, -- lui 10 514
+  0x002005b7, -- lui 11 512
+  0x00201637, -- lui 12 513
+  0x1c8000ef, -- jal 1 588
+  0x003a9513, -- slli 10 21 3
+  0x01350533, -- add 10 10 19
+  0x00c51513, -- slli 10 10 12
+  0x001407b7, -- lui 15 320
+  0x00f50533, -- add 10 10 15
+  0x002025b7, -- lui 11 514
+  0x00211637, -- lui 12 529
+  0x565010ef, -- jal 1 2363
+  0x001a8a93, -- addi 21 21 1
+  0xf12ae6e3, -- bltu 21 18 423
   -- swap_done:
   0x00100293, -- addi x5,x0,1
   0xb0598ce3, -- beq x19,x5,lll_outer
