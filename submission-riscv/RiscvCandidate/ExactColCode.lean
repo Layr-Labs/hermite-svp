@@ -93,7 +93,7 @@ def qAddr' (dest x : Nat) : BitVec 64 := wordAddress (workSlot dest) (16 + 8 * x
 
 def hsInstructions : List Instr :=
   [.LUI .x6 536, .SD .x6 .x1 0, .ADDI .x1 .x14 0, .ADDI .x12 .x11 0,
-   .LUI .x9 537, .LD .x11 .x9 16, .ADDI .x9 .x9 24, .ADDI .x14 .x10 16, .ADDI .x4 .x0 0]
+   .LUI .x9 537, .LD .x11 .x9 16, .ADDI .x9 .x9 24, .ADDI .x14 .x10 16]
 def hsEnd (state : State) : State := hsInstructions.foldl execInstrBr state
 
 theorem ext24 : signExtend12 (24 : BitVec 12) = 24#64 := by decide
@@ -105,8 +105,7 @@ theorem hsEnd_fields (state : State) (dest Q E : Nat) (hQ : Q ≤ 256)
     (r10 : state.getReg .x10 = workSlot dest)
     (r11 : state.getReg .x11 = dAddr E)
     (r14 : state.getReg .x14 = qAddr dest Q) :
-    (hsEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1850) ∧
-    (hsEnd state).getReg .x4 = BitVec.ofNat 64 0 ∧
+    (hsEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1849) ∧
     (hsEnd state).getReg .x9 = dAddr 1 ∧
     (hsEnd state).getReg .x11 = state.getMem (dAddr 0) ∧
     (hsEnd state).getReg .x12 = dAddr E ∧
@@ -114,23 +113,23 @@ theorem hsEnd_fields (state : State) (dest Q E : Nat) (hQ : Q ≤ 256)
     (hsEnd state).getReg .x1 = qAddr dest Q ∧
     (∀ address, (hsEnd state).getMem address =
       if address = workSlot 280 then state.getReg .x1 else state.getMem address) ∧
-    (∀ reg, reg ≠ .x1 → reg ≠ .x4 → reg ≠ .x6 → reg ≠ .x9 → reg ≠ .x11 → reg ≠ .x12 → reg ≠ .x14 →
+    (∀ reg, reg ≠ .x1 → reg ≠ .x6 → reg ≠ .x9 → reg ≠ .x11 → reg ≠ .x12 → reg ≠ .x14 →
       (hsEnd state).getReg reg = state.getReg reg) := by
   simp only [hsEnd, hsInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
     reg_set, mem_pc, MachineState.getMem_setReg, reg_setMem, pc_setMem, mem_set,
     reduceCtorEq, ↓reduceIte, pc, ext0, ext16, ext24, lui536, lui537, BitVec.add_zero, reg_zero, r14, slot280]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun address => ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun address => ?_, ?_⟩
   all_goals try (first | rfl | trivial)
   all_goals try (simp only [dAddr, wordAddress, slot281]; bv_omega)
   all_goals try (rw [if_neg (show (0x219000#64 + 16#64) ≠ 0x218000#64 by decide)]; rfl)
   all_goals try (rw [if_neg (show (0x219000#64 + 16#64) ≠ 0x218000#64 by decide)]; congr 1)
   all_goals try (rw [r11]; done)
   all_goals try (rw [r10]; rfl)
-  all_goals try (intro reg h1 h4 h6 h9 h11 h12 h14; cases reg <;> simp_all [reg_zero]; done)
+  all_goals try (intro reg h1 h6 h9 h11 h12 h14; cases reg <;> simp_all [reg_zero]; done)
 
 theorem run_hs (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1841)) :
-    Runs Program.image state (hsEnd state) 9 9 := by
-  apply run_path hsInstructions [1841,1842,1843,1844,1845,1846,1847,1848,1849] state rfl
+    Runs Program.image state (hsEnd state) 8 8 := by
+  apply run_path hsInstructions [1841,1842,1843,1844,1845,1846,1847,1848] state rfl
   · intro i; fin_cases i <;> rfl
   · intro i; fin_cases i <;>
       simp [hsInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega

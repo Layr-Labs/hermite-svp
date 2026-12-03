@@ -61,8 +61,8 @@ def exactDivPreBudget (divisorBits quotientBits : Nat) : Nat :=
 theorem exactDivPreCycles_mono {D D' Q Q' : Nat} (hD : D ≤ D') (hQ : Q ≤ Q') :
     exactDivPreCycles D Q ≤ exactDivPreCycles D' Q' := by
   unfold exactDivPreCycles
-  have := colCycles_monoE (E := D) (E' := D') hD Q 0
-  have := colCycles_monoN D' hQ 0
+  have := hCycles_monoE (E := D) (E' := D') hD Q
+  have := hCycles_monoN D' hQ
   omega
 
 theorem small_written2 (dest : Nat) (hd : dest < 280) : ∀ w ∈ [dest, 280], w < 288 := by

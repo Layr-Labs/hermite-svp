@@ -27,8 +27,8 @@ theorem outerCycles_mono {a b : Nat} (h : a ≤ b) : outerCycles a ≤ outerCycl
 theorem exactDivCycles_mono {D D' Q Q' : Nat} (hD : D ≤ D') (hQ : Q ≤ Q') :
     exactDivCycles D Q ≤ exactDivCycles D' Q' := by
   unfold exactDivCycles
-  have := colCycles_monoE (E := D) (E' := D') hD Q 0
-  have := colCycles_monoN D' hQ 0
+  have := hCycles_monoE (E := D) (E' := D') hD Q
+  have := hCycles_monoN D' hQ
   omega
 
 theorem B_pow (e : Nat) : B ^ e = 2 ^ (32 * e) := by
