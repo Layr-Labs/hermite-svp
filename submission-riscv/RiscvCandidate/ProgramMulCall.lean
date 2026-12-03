@@ -1,6 +1,6 @@
 import RiscvCandidate.ProgramMulResult
 import RiscvCandidate.ProgramFrameSpec
-import RiscvCandidate.MulFast2
+import RiscvCandidate.MulFast3
 
 namespace HermiteSVP.RiscvCandidate.ProgramMul
 
