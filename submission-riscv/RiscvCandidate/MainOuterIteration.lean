@@ -27,8 +27,48 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
   let k : Fin n := currentRow position running
   let reduced := position.state.sizeReduce k.val
   have kpos : 0<k.val := position.index_pos
-  obtain ⟨tested,testSteps,testCycles,testRun,testCost,testResult⟩ :=
+  let den := position.state.d.get ⟨k.val, Nat.lt_succ_of_lt k.isLt⟩
+  let denBits := chargedDivisorBits k.val den
+  have capEarly : den ≤ 2 ^ denBits :=
+    chargedDivisorBits_bound (nativeOuter_gramDet_bound basis hn nle fits independent processed _)
+  have goodEarly := nativeOuter_good basis hn independent processed
+  have capP : position.state.d.get ⟨k.val-1,Nat.lt_succ_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) k.isLt)⟩ ≤
+      2 ^ min (gramDetBits (k.val-1)) (Nat.size (previousDeterminant reduced k)) := by
+    have e : previousDeterminant reduced k =
+        position.state.d.get ⟨k.val-1,Nat.lt_succ_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) k.isLt)⟩ := by
+      simp only [previousDeterminant, reduced, LLLState.sizeReduce_d]
+    rcases Nat.le_total (gramDetBits (k.val-1)) (Nat.size (previousDeterminant reduced k)) with h|h
+    · rw [min_eq_left h]
+      simpa [gramDetBits] using nativeOuter_gramDet_bound basis hn nle fits independent processed
+        ⟨k.val-1,Nat.lt_succ_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) k.isLt)⟩
+    · rw [min_eq_right h, ← e]; exact le_pow_size _
+  have capN : position.state.d.get ⟨k.val+1,Nat.succ_lt_succ k.isLt⟩ ≤
+      2 ^ min (gramDetBits (k.val+1)) (Nat.size (nextDeterminant reduced k)) := by
+    have e : nextDeterminant reduced k = position.state.d.get ⟨k.val+1,Nat.succ_lt_succ k.isLt⟩ := by
+      simp only [nextDeterminant, reduced, LLLState.sizeReduce_d]
+    rcases Nat.le_total (gramDetBits (k.val+1)) (Nat.size (nextDeterminant reduced k)) with h|h
+    · rw [min_eq_left h]
+      simpa [gramDetBits] using nativeOuter_gramDet_bound basis hn nle fits independent processed
+        ⟨k.val+1,Nat.succ_lt_succ k.isLt⟩
+    · rw [min_eq_right h, ← e]; exact le_pow_size _
+  have pivotCapT : pivotDeterminant reduced k ≤ 2^denBits := by
+    simpa only [pivotDeterminant, reduced, LLLState.sizeReduce_d] using capEarly
+  have coefficientCapT : (pivotCoefficient reduced k).natAbs ≤ 2^(denBits-1) := by
+    have h := (outerReduced_bounds basis hn nle fits independent processed running denBits capEarly _ _ capP capN).2.2.2
+    rw [show (NativeSwap.valuesOf reduced).coefficient k.val (k.val-1) =
+        (reduced.ν.getRow k).get ⟨k.val-1,by omega⟩ from
+        NativeSwap.values_coefficient reduced k ⟨k.val-1,by omega⟩] at h
+    exact h
+  have nextPositiveT : 0 < nextDeterminant reduced k := by
+    have := stored_gram_positive position.state goodEarly.1 goodEarly.2 ⟨k.val+1, Nat.succ_lt_succ k.isLt⟩
+    simpa only [nextDeterminant, reduced, LLLState.sizeReduce_d] using this
+  have previousPositiveT : 0 < previousDeterminant reduced k := by
+    have := stored_gram_positive position.state goodEarly.1 goodEarly.2
+      ⟨k.val-1, Nat.lt_succ_of_lt (previousRow k).isLt⟩
+    simpa only [previousDeterminant, reduced, LLLState.sizeReduce_d] using this
+  obtain ⟨tested,testSteps,testCycles,testRun,testCost,testSwapCost,testResult⟩ :=
     run_outerIterationTest state basis hn nle fits independent processed within running stored
+      denBits pivotCapT coefficientCapT nextPositiveT previousPositiveT
   change testCycles + outerCredit state basis hn processed ≤
     reductionSweepBudget k.val k.val + outerLovaszBudget k.val at testCost
   by_cases fails : leftValue reduced k < rightValue reduced k
@@ -38,8 +78,9 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
           rightValue ((nativeOuter basis hn processed).state.sizeReduce
           (nativeOuter basis hn processed).index) (currentRow _ running) := fails
       simpa only [condition,ite_true] using testResult.pc
-    let den := position.state.d.get ⟨k.val, Nat.lt_succ_of_lt k.isLt⟩
-    let denBits := chargedDivisorBits k.val den
+    have swapTestCost := testSwapCost fails
+    change testCycles + outerCredit state basis hn processed ≤
+      reductionSweepBudget k.val k.val + lovaszSwapBudget k.val denBits at swapTestCost
     have denRoom : denBits ≤ gramDetBits k.val := chargedDivisorBits_rank _ _
     have denBound : (NativeSwap.valuesOf reduced).determinant k.val =
         (den : Int) := by
@@ -51,8 +92,8 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
       rw [denBound, Int.natAbs_natCast]
       exact cap
     obtain ⟨determinantBound,pivotPositive,coefficientBound,pivotCoefficientBound⟩ :=
-      outerReduced_bounds basis hn nle fits independent processed running denBits cap
-    have quotientBounds := outer_swap_quotient_caps basis hn nle fits independent processed running denBits cap fails
+      outerReduced_bounds basis hn nle fits independent processed running denBits cap _ _ capP capN
+    have quotientBounds := outer_swap_quotient_caps basis hn nle fits independent processed running denBits cap _ _ capP capN fails
     have goodNow := nativeOuter_good basis hn independent processed
     have divisible := NativeSwap.reduced_swap_divisible position.state goodNow.1 goodNow.2 k kpos
     have rowBounds := native_swap_row_bounds hn nle basis fits independent processed k rfl
@@ -99,13 +140,39 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
           (position.state.d.get ⟨k.val-1, Nat.lt_succ_of_lt (previousRow k).isLt⟩ : Int) := by
         exact mul_pos (by exact_mod_cast p1) (by exact_mod_cast p2)
       omega
+    have pairLt := fails_pair_lt reduced k denBits pivotCapT fails
+    have sizes := size_sum_le nextPositiveT previousPositiveT pairLt
+    have previousWidth : ((NativeSwap.valuesOf reduced).determinant (k.val-1)).natAbs ≤
+        2 ^ min (gramDetBits (k.val-1)) (Nat.size (previousDeterminant reduced k)) := by
+      have g := determinantBound (k.val-1) (by omega)
+      have e : ((NativeSwap.valuesOf reduced).determinant (k.val-1)).natAbs = previousDeterminant reduced k := by
+        rw [NativeSwap.values_determinant reduced ⟨k.val-1, by omega⟩, Int.natAbs_natCast]; rfl
+      rw [e] at g ⊢
+      rcases Nat.le_total (gramDetBits (k.val-1)) (Nat.size (previousDeterminant reduced k)) with h|h
+      · rw [min_eq_left h]; exact g
+      · rw [min_eq_right h]; exact le_pow_size _
+    have nextWidth : ((NativeSwap.valuesOf reduced).determinant (k.val+1)).natAbs ≤
+        2 ^ min (gramDetBits (k.val+1)) (Nat.size (nextDeterminant reduced k)) := by
+      have g := determinantBound (k.val+1) (by omega)
+      have e : ((NativeSwap.valuesOf reduced).determinant (k.val+1)).natAbs = nextDeterminant reduced k := by
+        rw [NativeSwap.values_determinant reduced ⟨k.val+1, by omega⟩, Int.natAbs_natCast]; rfl
+      rw [e] at g ⊢
+      rcases Nat.le_total (gramDetBits (k.val+1)) (Nat.size (nextDeterminant reduced k)) with h|h
+      · rw [min_eq_left h]; exact g
+      · rw [min_eq_right h]; exact le_pow_size _
+    have pairCap : min (gramDetBits (k.val-1)) (Nat.size (previousDeterminant reduced k)) +
+        min (gramDetBits (k.val+1)) (Nat.size (nextDeterminant reduced k)) ≤ 2*denBits+1 := by
+      have := min_le_right (gramDetBits (k.val-1)) (Nat.size (previousDeterminant reduced k))
+      have := min_le_right (gramDetBits (k.val+1)) (Nat.size (nextDeterminant reduced k))
+      omega
     obtain ⟨finish,swapSteps,swapCycles,swapRun,swapCost,swapPc,swapIndex,swapRegs,swapOutput⟩ :=
       MainSwap.run_swap tested n k.val (NativeSwap.valuesOf reduced) denBits denRoom kpos k.isLt nle pc
         testResult.control testResult.dimension (NativeSwap.input_of_native tested reduced testResult.native)
         (by
           rw [NativeSwap.numerator_values]
           exact testResult.numerator)
-        (constants_one testResult.constants) determinantBound quotientBounds.1 denCap pivotPositive coefficientBound pivotCoefficientBound
+        (constants_one testResult.constants) determinantBound
+        _ _ (min_le_left _ _) (min_le_left _ _) pairCap previousWidth nextWidth quotientBounds.1 denCap pivotPositive coefficientBound pivotCoefficientBound
         quotientBounds.2.1 quotientBounds.2.2 divisible.1 numeratorNonzero divisible.2 basisSmall prefixSmall
     have next := nativeNext_swap position running fails
     have successor := nativeOuter_succ basis hn processed _ next

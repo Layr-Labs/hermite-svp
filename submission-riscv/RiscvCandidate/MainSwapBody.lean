@@ -15,15 +15,17 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
     (numStored : StoresInt state (workSlot 278) (numerator values k))
     (oneStored : StoresInt state (workSlot 282) 1)
     (detBound : ∀ j,j≤n → (values.determinant j).natAbs ≤ 2 ^ gramDetBits j)
+    (pB nB : Nat) (pBcap : pB ≤ gramDetBits (k - 1)) (nBcap : nB ≤ gramDetBits (k + 1)) (pairCap : pB + nB ≤ 2*denBits+1)
+    (previousWidth : (values.determinant (k-1)).natAbs ≤ 2 ^ pB) (nextWidth : (values.determinant (k+1)).natAbs ≤ 2 ^ nB)
     (numeratorBound : (numerator values k).natAbs ≤ 2 ^ (2*denBits))
     (denWidth : (values.determinant k).natAbs ≤ 2 ^ denBits)
     (pivotPositive : 0<values.determinant k)
-    (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs ≤ 2 ^ swapCoefficientBits k denBits c)
+    (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs ≤ 2 ^ swapCoefficientBits k denBits pB nB c)
     (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2 ^ (denBits-1))
     (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ denBits)
     (laterQuotientBounds : ∀ r, k < r → r < n →
-      (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits (k-1) ∧
-      (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits k)
+      (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits pB nB (k-1) ∧
+      (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits pB nB k)
     (pivotDivisible : values.determinant k ∣ numerator values k)
     (numeratorNonzero : numerator values k ≠ 0)
     (laterDivisible : ∀ r, k < r → r < n →
@@ -35,7 +37,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
       (values.basis k c).natAbs ≤ 2^19 ∧ (values.basis (k-1) c).natAbs ≤ 2^19)
     (prefixSmall : ∀ c, c<k-1 →
       (values.coefficient k c).natAbs ≤ 2^210 ∧ (values.coefficient (k-1) c).natAbs ≤ 2^210) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + swapRowsBudget n k + 2 + swapLaterIterationBudget k denBits * (n - (k + 1)) ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + swapRowsBudget n k + 2 + swapLaterSplitBudget k denBits * (n - (k + 1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧ MainSwapRows.Control finish n k n ∧
       MainSwapRows.MainExceptColumn state finish ∧ OutputStored state finish n k values := by
   have bound : k<8 := by omega
@@ -48,7 +50,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
       (values.determinant (k+1)) (values.coefficient k (k-1)) (values.determinant k)
       (fun r => values.coefficient r k) (fun r => values.coefficient r (k-1))
       denBits denBitsCap positiveIndex hk hn front.pc front.control front.stable front.later
-      (detBound _ (by omega)) (detBound _ (by omega)) pivotCoefficientBound
+      pB nB pBcap nBcap pairCap previousWidth nextWidth pivotCoefficientBound
       denWidth pivotPositive
       (fun r hr lower => coefficientBound r hr lower k lower)
       (fun r hr lower => coefficientBound r hr lower (k-1) (by omega))
@@ -56,7 +58,8 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
       (fun r hr lower => laterDivisible r lower hr)
   refine ⟨finish,frontSteps+steps,frontCycles+cycles,frontRun.thenDo run,?_,finishPc,
     finishControl,front.main.trans main,⟨?_,?_,?_,?_,?_,?_⟩⟩
-  · omega
+  · have split := Nat.mul_le_mul_right (n - (k + 1)) (swapLaterSplit_le pBcap nBcap pairCap)
+    omega
   · exact front.pivot.frame (memory _ (by omega)
       (laterClean_large n k _ hn bound (by omega) (by simp [MainSwapLater.temporaryIndices]; omega)))
   · intro c hc

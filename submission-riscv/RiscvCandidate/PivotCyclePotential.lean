@@ -85,8 +85,8 @@ private theorem pivotFuel_decreases {k before after : Nat} (beforePositive : 0 <
 
 /-- Largest number of contractions at index `k` from a Hadamard-bounded determinant. -/
 def swapCountBound (k : Nat) : Nat :=
-  if k ≤ 1 then 292 else if k = 2 then 352 else if k = 3 then 367 else if k = 4 then 369
-  else if k = 5 then 335 else if k = 6 then 343 else 230
+  if k ≤ 1 then 292 else if k = 2 then 352 else if k = 3 then 344 else if k = 4 then 351
+  else if k = 5 then 335 else if k = 6 then 343 else 260
 
 private theorem pivotFuel_initial {k d : Nat} (positive : 0 < k) (small : k ≤ 7)
     (size : d ≤ 2 ^ (35 * k)) : pivotFuel k d ≤ swapCountBound k := by
@@ -100,16 +100,16 @@ private theorem pivotFuel_initial {k d : Nat} (positive : 0 < k) (small : k ≤ 
 open Hex Hex.Internal
 
 def swapAllowanceAt (k denBits : Nat) : Nat :=
-  (reductionSweepBudget k k + outerLovaszBudget k + swapContinuationBudget 8 k denBits +
+  (reductionSweepBudget k k + lovaszSwapBudget k denBits + swapContinuationBudget 8 k denBits +
     (advancePrefixCost k - advancePrefixCost (max (k - 1) 1))) - guaranteedRetreatCredit k
 
 theorem swap_cost_with_prefix {n k : Nat} (denBits : Nat) (positive : 0 < k) (inside : k < n) (dim : n ≤ 8) :
-    reductionSweepBudget k k + outerLovaszBudget k + swapContinuationBudget n k denBits + advancePrefixCost k ≤
+    reductionSweepBudget k k + lovaszSwapBudget k denBits + swapContinuationBudget n k denBits + advancePrefixCost k ≤
       swapAllowanceAt k denBits + advancePrefixCost (max (k - 1) 1) + guaranteedRetreatCredit k := by
   have small : k ≤ 7 := by omega
   have prefixOrder : advancePrefixCost (max (k - 1) 1) ≤ advancePrefixCost k := by
     interval_cases k <;> decide
-  have rows := Nat.mul_le_mul_left (swapLaterIterationBudget k denBits)
+  have rows := Nat.mul_le_mul_left (swapLaterSplitBudget k denBits)
     (Nat.sub_le_sub_right dim (k + 1))
   unfold swapAllowanceAt swapContinuationBudget swapRowsBudget
   omega
@@ -207,7 +207,7 @@ theorem pivotPotential_swap {n m : Nat} (a b : LLLState n m) (k : Nat)
 set_option maxHeartbeats 1200000 in
 theorem pivotPotential_initial {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 26897561 := by
+    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 23603720 := by
   have stored (i : Fin 7) :
       pivotCharge (LLLState.ofBasis basis) i ≤ chargeSum (i.val + 1) (swapCountBound (i.val + 1)) := by
     unfold pivotCharge

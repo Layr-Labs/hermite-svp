@@ -111,23 +111,38 @@ theorem outerReduced_bounds {n : Nat} (basis : Hex.Matrix Int n n) (hn : 0<n) (n
     (running : (nativeOuter basis hn processed).index<n) (denBits : Nat)
     (cap : let position := nativeOuter basis hn processed
       let k := currentRow position running
-      position.state.d.get ⟨k.val,Nat.lt_succ_of_lt k.isLt⟩ ≤ 2 ^ denBits) :
+      position.state.d.get ⟨k.val,Nat.lt_succ_of_lt k.isLt⟩ ≤ 2 ^ denBits)
+    (P N : Nat)
+    (capP : let position := nativeOuter basis hn processed
+      let k := currentRow position running
+      position.state.d.get ⟨k.val-1,Nat.lt_succ_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) k.isLt)⟩ ≤ 2 ^ P)
+    (capN : let position := nativeOuter basis hn processed
+      let k := currentRow position running
+      position.state.d.get ⟨k.val+1,Nat.succ_lt_succ k.isLt⟩ ≤ 2 ^ N) :
     let position := nativeOuter basis hn processed
     let k := currentRow position running
     let reduced := position.state.sizeReduce k.val
     (∀ i,i≤n → ((NativeSwap.valuesOf reduced).determinant i).natAbs ≤ 2 ^ gramDetBits i) ∧
     0<(NativeSwap.valuesOf reduced).determinant k.val ∧
-    (∀ r,r<n → k.val<r → ∀ c,c<r → ((NativeSwap.valuesOf reduced).coefficient r c).natAbs ≤ 2 ^ swapCoefficientBits k.val denBits c) ∧
+    (∀ r,r<n → k.val<r → ∀ c,c<r → ((NativeSwap.valuesOf reduced).coefficient r c).natAbs ≤ 2 ^ swapCoefficientBits k.val denBits P N c) ∧
     ((NativeSwap.valuesOf reduced).coefficient k.val (k.val - 1)).natAbs ≤ 2 ^ (denBits-1) := by
   dsimp only
   let k : Fin n := currentRow (nativeOuter basis hn processed) running
   let reduced := (nativeOuter basis hn processed).state.sizeReduce k.val
-  have detBounds (i : Fin (n+1)) : reduced.d.get i ≤ 2 ^ swapDetBits k.val denBits i.val := by
+  have detBounds (i : Fin (n+1)) : reduced.d.get i ≤ 2 ^ swapDetBits k.val denBits P N i.val := by
     by_cases pivot : i.val = k.val
     · have equal : i = ⟨k.val,Nat.lt_succ_of_lt k.isLt⟩ := Fin.ext pivot
       subst i
       simpa only [swapDetBits,ite_true,reduced,LLLState.sizeReduce_d] using cap
-    · simpa only [swapDetBits,if_neg pivot] using
+    by_cases prev : i.val + 1 = k.val
+    · have equal : i = ⟨k.val-1,Nat.lt_succ_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) k.isLt)⟩ := Fin.ext (by simp; omega)
+      subst i
+      simpa only [swapDetBits,if_neg pivot,if_pos prev,reduced,LLLState.sizeReduce_d] using capP
+    by_cases nxt : i.val = k.val + 1
+    · have equal : i = ⟨k.val+1,Nat.succ_lt_succ k.isLt⟩ := Fin.ext nxt
+      subst i
+      simpa only [swapDetBits,if_neg pivot,if_neg prev,if_pos nxt,ite_true,reduced,LLLState.sizeReduce_d] using capN
+    · simpa only [swapDetBits,if_neg pivot,if_neg prev,if_neg nxt] using
         native_sizeReduced_gramDet_width basis hn nle fits independent processed k.val i
   have numeric := native_sizeReduced_bounds hn nle basis fits independent processed k.val
   refine ⟨?_,?_,?_,?_⟩
@@ -146,7 +161,7 @@ theorem outerReduced_bounds {n : Nat} (basis : Hex.Matrix Int n n) (hn : 0<n) (n
       (reduced.ν.getRow ⟨r,hr⟩).get ⟨c,cn⟩ from
         NativeSwap.values_coefficient reduced ⟨r,hr⟩ ⟨c,cn⟩]
     exact native_sizeReduced_laterCoefficient_width basis hn nle fits independent processed k.val
-      (swapDetBits k.val denBits) detBounds ⟨r,hr⟩ ⟨c,cn⟩ later hc
+      (swapDetBits k.val denBits P N) detBounds ⟨r,hr⟩ ⟨c,cn⟩ later hc
   · have equal := NativeSwap.values_coefficient reduced k (previousRow k)
     change (NativeSwap.valuesOf reduced).coefficient k.val (k.val - 1) =
       pivotCoefficient reduced k at equal
@@ -209,6 +224,13 @@ theorem outer_swap_quotient_caps {n : Nat} (basis : Hex.Matrix Int n n)
     (cap : let current := nativeOuter basis hn processed
       let k := currentRow current running
       current.state.d.get ⟨k.val,Nat.lt_succ_of_lt k.isLt⟩ ≤ 2 ^ denBits)
+    (P N : Nat)
+    (capP : let current := nativeOuter basis hn processed
+      let k := currentRow current running
+      current.state.d.get ⟨k.val-1,Nat.lt_succ_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) k.isLt)⟩ ≤ 2 ^ P)
+    (capN : let current := nativeOuter basis hn processed
+      let k := currentRow current running
+      current.state.d.get ⟨k.val+1,Nat.succ_lt_succ k.isLt⟩ ≤ 2 ^ N)
     (fails : let current := nativeOuter basis hn processed
       let k := currentRow current running
       let reduced := current.state.sizeReduce k.val
@@ -219,8 +241,8 @@ theorem outer_swap_quotient_caps {n : Nat} (basis : Hex.Matrix Int n n)
     (MainSwap.numerator values k.val).natAbs ≤ 2^(2*denBits) ∧
     ((MainSwap.numerator values k.val / values.determinant k.val).natAbs ≤ 2^denBits) ∧
     (∀ row, k.val < row → row < n →
-      (MainSwap.previousValue values k.val row).natAbs ≤ 2^swapCoefficientBits k.val denBits (k.val-1) ∧
-      (MainSwap.currentValue values k.val row).natAbs ≤ 2^swapCoefficientBits k.val denBits k.val) := by
+      (MainSwap.previousValue values k.val row).natAbs ≤ 2^swapCoefficientBits k.val denBits P N (k.val-1) ∧
+      (MainSwap.currentValue values k.val row).natAbs ≤ 2^swapCoefficientBits k.val denBits P N k.val) := by
   let current := nativeOuter basis hn processed
   let k := currentRow current running
   let reduced := current.state.sizeReduce k.val
@@ -234,12 +256,23 @@ theorem outer_swap_quotient_caps {n : Nat} (basis : Hex.Matrix Int n n)
   have afterPivot : after.state.d.get ⟨k.val,Nat.lt_succ_of_lt k.isLt⟩ ≤ 2 ^ denBits := by
     rw [stateEq]
     exact (nativeNext_d_le current _ earlierGood next _).trans cap
-  have afterBounds (i : Fin (n+1)) : after.state.d.get i ≤ 2 ^ swapDetBits k.val denBits i.val := by
+  have afterBounds (i : Fin (n+1)) : after.state.d.get i ≤ 2 ^ swapDetBits k.val denBits P N i.val := by
     by_cases pivot : i.val = k.val
     · have equal : i = ⟨k.val,Nat.lt_succ_of_lt k.isLt⟩ := Fin.ext pivot
       subst i
       simpa [swapDetBits] using afterPivot
-    · simpa [swapDetBits,pivot,gramDetBits,after] using bounds i
+    have shrink : after.state.d.get i ≤ current.state.d.get i := by
+      rw [stateEq]
+      exact nativeNext_d_le current _ earlierGood next i
+    by_cases prev : i.val + 1 = k.val
+    · have equal : i = ⟨k.val-1,Nat.lt_succ_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) k.isLt)⟩ := Fin.ext (by simp; omega)
+      subst i
+      simpa only [swapDetBits,if_neg pivot,if_pos prev] using shrink.trans capP
+    by_cases nxt : i.val = k.val + 1
+    · have equal : i = ⟨k.val+1,Nat.succ_lt_succ k.isLt⟩ := Fin.ext nxt
+      subst i
+      simpa only [swapDetBits,if_neg pivot,if_neg prev,if_pos nxt,ite_true] using shrink.trans capN
+    · simpa [swapDetBits,pivot,prev,nxt,gramDetBits,after] using bounds i
   have norms := nativeOuter_smallNorms basis hn nle fits independent (processed+1)
   have good := nativeOuter_good basis hn independent (processed+1)
   dsimp only
@@ -280,9 +313,9 @@ theorem outer_swap_quotient_caps {n : Nat} (basis : Hex.Matrix Int n n)
   · intro row hr hnrow
     let r : Fin n := ⟨row,hnrow⟩
     let p := previousRow k
-    have prev := stored_coefficient_width after.state good.1 good.2 (swapDetBits k.val denBits) afterBounds r p (by
+    have prev := stored_coefficient_width after.state good.1 good.2 (swapDetBits k.val denBits P N) afterBounds r p (by
       exact (Nat.sub_le k.val 1).trans_lt hr) (norms r)
-    have curr := stored_coefficient_width after.state good.1 good.2 (swapDetBits k.val denBits) afterBounds r k hr (norms r)
+    have curr := stored_coefficient_width after.state good.1 good.2 (swapDetBits k.val denBits P N) afterBounds r k hr (norms r)
     have eqPrev : ((after.state.ν.getRow r).get p) = NativeSwap.laterPrevious reduced k r := by
       rw [stateEq, NativeSwap.coefficients_later reduced k positive r p hr]
       have before : p.val ≠ k.val := by

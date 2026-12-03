@@ -75,6 +75,30 @@ theorem run_mulCall (block : CallBlock) (state : State) (k : Nat) (left right : 
   · rw [result.pc,fields.2,return_aligned]
   · simpa [destination] using prepare.trans result.effect
 
+theorem run_sumCallBits (state : State) (k : Nat) (left right : Int) (bits : Nat) (bound : k < 8)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 313))
+    (control : Control state k)
+    (lhs : StoresInt state (workSlot 256) left)
+    (rhs : StoresInt state (workSlot 257) right)
+    (leftBound : left.natAbs ≤ 2^bits) (rightBound : right.natAbs ≤ 2^bits) (cap : bits ≤ 7000) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ addSubCallBudget bits + 4 ∧
+      CallResult state finish .sum k (left+right) := by
+  have args := callEnd_arguments .sum state k control.index control.previous control.next
+  have prepare := callEnd_effect .sum state
+  have fields := callEnd_control .sum state pc
+  obtain ⟨finish,steps,run,budget,result⟩ :=
+    run_workAddSubBounded (callEnd .sum state) 278 256 257 left right false bits
+      fields.1 (args.1 (by decide)) args.2.1 (args.2.2 (by decide) (by decide) (by decide))
+      (prepare.frame _ (by decide) (by simp) lhs)
+      (prepare.frame _ (by decide) (by simp) rhs)
+      (by decide) (by decide) (by decide) (by decide) (by decide)
+      leftBound rightBound (by omega) (control.after prepare.main).stack
+  refine ⟨finish,4+steps,(run_callSetup .sum state pc).thenDo run,by omega,
+    ⟨result.stored,?_,?_⟩⟩
+  · rw [result.pc,fields.2,return_aligned]
+  · simpa [destination] using prepare.trans result.effect
+
+
 theorem run_sumCall (state : State) (k : Nat) (left right : Int) (bound : k < 8)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 313))
     (control : Control state k)
@@ -82,20 +106,8 @@ theorem run_sumCall (state : State) (k : Nat) (left right : Int) (bound : k < 8)
     (rhs : StoresInt state (workSlot 257) right)
     (leftBound : left.natAbs ≤ 2^lovaszProductBits k) (rightBound : right.natAbs ≤ 2^lovaszProductBits k) :
     ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ addSubCallBudget (lovaszProductBits k) + 4 ∧
-      CallResult state finish .sum k (left+right) := by
-  have args := callEnd_arguments .sum state k control.index control.previous control.next
-  have prepare := callEnd_effect .sum state
-  have fields := callEnd_control .sum state pc
-  obtain ⟨finish,steps,run,budget,result⟩ :=
-    run_workAddSubBounded (callEnd .sum state) 278 256 257 left right false (lovaszProductBits k)
-      fields.1 (args.1 (by decide)) args.2.1 (args.2.2 (by decide) (by decide) (by decide))
-      (prepare.frame _ (by decide) (by simp) lhs)
-      (prepare.frame _ (by decide) (by simp) rhs)
-      (by decide) (by decide) (by decide) (by decide) (by decide)
-      leftBound rightBound (by unfold lovaszProductBits; omega) (control.after prepare.main).stack
-  refine ⟨finish,4+steps,(run_callSetup .sum state pc).thenDo run,by omega,
-    ⟨result.stored,?_,?_⟩⟩
-  · rw [result.pc,fields.2,return_aligned]
-  · simpa [destination] using prepare.trans result.effect
+      CallResult state finish .sum k (left+right) :=
+  run_sumCallBits state k left right (lovaszProductBits k) bound pc control lhs rhs leftBound rightBound
+    (by unfold lovaszProductBits; omega)
 
 end HermiteSVP.RiscvCandidate.MainLovasz

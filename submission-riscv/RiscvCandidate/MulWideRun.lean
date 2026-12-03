@@ -59,7 +59,7 @@ def MulScratch (reg : Reg) : Prop :=
   reg = .x3 ∨ reg = .x4 ∨ reg = .x5 ∨ reg = .x6 ∨ reg = .x7 ∨ reg = .x8 ∨ reg = .x9 ∨ reg = .x11 ∨
     reg = .x12 ∨ reg = .x13 ∨ reg = .x14 ∨ reg = .x15
 
-def mul64Cycles (l r : Nat) : Nat :=
+def mul64SlowCycles (l r : Nat) : Nat :=
   35 + 21 * ((l + 1) / 2) + 14 * ((r + 1) / 2) + 20 * ((l + 1) / 2) * ((r + 1) / 2)
 
 theorem stores_limb {state : State} {X : BitVec 64} {s : Bool} {d : List Nat} (st : Stores state X s d) :
@@ -319,16 +319,19 @@ theorem zero_result (s : State) (D : BitVec 64) (sD : SlotSafe D) (r10 : s.getRe
     rw [zf.2.1, if_neg (show address ≠ D + 8#64 from o 8 (by omega)),
       if_neg (by rw [← D_wa D]; exact o 0 (by omega))]
 
-/-- The whole `mul64` block from its entry at index 1626. -/
-theorem run_mul64 (state : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : List Nat)
+/-- The `mul64` block after its two length loads, from index 1628. -/
+theorem run_mul64_slow (state s1 : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : List Nat)
     (sD : SlotSafe D) (sX : SlotSafe X) (sY : SlotSafe Y)
     (sepX : SlotsDisjoint X D) (sepY : SlotsDisjoint Y D)
     (fit : ld.length + rd.length ≤ 256)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1626))
-    (r10 : state.getReg .x10 = D) (r11 : state.getReg .x11 = X) (r12 : state.getReg .x12 = Y)
+    (pc1 : s1.pc = BitVec.ofNat 64 (4096 + 4 * 1628))
+    (x10_1 : s1.getReg .x10 = D) (x11_1 : s1.getReg .x11 = X) (x12_1 : s1.getReg .x12 = Y)
+    (x13 : s1.getReg .x13 = BitVec.ofNat 64 ld.length) (x14 : s1.getReg .x14 = BitVec.ofNat 64 rd.length)
+    (mem1 : ∀ address, s1.getMem address = state.getMem address)
+    (keep1 : ∀ reg, ¬ MulScratch reg → s1.getReg reg = state.getReg reg)
     (left : Stores state X ls ld) (right : Stores state Y rs rd) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ mul64Cycles ld.length rd.length ∧
+    ∃ finish steps cycles, Runs Program.image s1 finish steps cycles ∧
+      cycles + 2 ≤ mul64SlowCycles ld.length rd.length ∧
       (∃ outSign outDigits, Stores finish D outSign outDigits ∧
         signedLimbValue outSign outDigits = signedLimbValue ls ld * signedLimbValue rs rd ∧
         outDigits.length ≤ ld.length + rd.length) ∧
@@ -336,31 +339,20 @@ theorem run_mul64 (state : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : Li
       (∀ reg, ¬ MulScratch reg → finish.getReg reg = state.getReg reg) ∧
       (∀ address, (∀ offset < 4096, address ≠ wordAddress D offset) →
         finish.getMem address = state.getMem address) := by
-  have f1 := entryEnd_fields state pc
-  have run1 := run_entry state X Y sX sY pc r11 r12
-  let s1 := entryEnd state
-  have x13 : s1.getReg .x13 = BitVec.ofNat 64 ld.length := by rw [f1.2.1, r11]; exact left.2.1
-  have x14 : s1.getReg .x14 = BitVec.ofNat 64 rd.length := by rw [f1.2.2.1, r12]; exact right.2.1
-  have mem1 : ∀ address, s1.getMem address = state.getMem address := f1.2.2.2.1
-  have reg1 : ∀ reg, reg ≠ .x13 → reg ≠ .x14 → s1.getReg reg = state.getReg reg := f1.2.2.2.2
-  have keep1 : ∀ reg, ¬ MulScratch reg → s1.getReg reg = state.getReg reg := by
-    intro reg h; simp only [MulScratch, not_or] at h
-    exact reg1 reg h.2.2.2.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.2.2.2.1
-  have x10_1 : s1.getReg .x10 = D := by rw [reg1 .x10 (by decide) (by decide), r10]
-  have budget : 35 ≤ mul64Cycles ld.length rd.length := by unfold mul64Cycles; omega
+  have budget : 35 ≤ mul64SlowCycles ld.length rd.length := by unfold mul64SlowCycles; omega
   by_cases z1 : ld.length = 0
-  · have run2 := run_beq_taken s1 1628 .x13 .x0 324 f1.1 (by decide) rfl
+  · have run2 := run_beq_taken s1 1628 .x13 .x0 324 pc1 (by decide) rfl
       (by rw [x13, z1, reg_zero])
     let s2 := s1.setPC (s1.pc + signExtend13 324)
     have pc2 : s2.pc = BitVec.ofNat 64 (4096 + 4 * 1709) := by
-      show (entryEnd state).pc + _ = _; rw [f1.1]; decide
+      show s1.pc + _ = _; rw [pc1]; decide
     obtain ⟨run3, res, rpc, rreg, rmem⟩ := zero_result s2 D sD (by rw [reg_pc, x10_1]) pc2 ls rs ld rd
       (Or.inl (List.length_eq_zero_iff.mp z1))
-    refine ⟨_, _, _, (run1.thenDo run2).thenDo run3, by omega, res, ?_, ?_, ?_⟩
+    refine ⟨_, _, _, run2.thenDo run3, by omega, res, ?_, ?_, ?_⟩
     · rw [rpc, reg_pc, keep1 .x1 (by simp [MulScratch])]
     · intro reg h; rw [rreg, reg_pc, keep1 reg h]
     · intro address o; rw [rmem address o, mem_pc, mem1]
-  · have run2 := run_beq_fall s1 1628 .x13 .x0 324 f1.1 (by decide) rfl
+  · have run2 := run_beq_fall s1 1628 .x13 .x0 324 pc1 (by decide) rfl
       (by rw [x13, reg_zero]; exact ofNat_ne_zero_of _ (by omega) (by omega))
     let s2 := s1.setPC (BitVec.ofNat 64 (4096 + 4 * (1628 + 1)))
     by_cases z2 : rd.length = 0
@@ -371,7 +363,7 @@ theorem run_mul64 (state : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : Li
         show BitVec.ofNat 64 (4096 + 4 * (1628 + 1)) + _ = _; decide
       obtain ⟨run4, res, rpc, rreg, rmem⟩ := zero_result s3 D sD (by rw [reg_pc, reg_pc, x10_1]) pc3 ls rs ld rd
         (Or.inr (List.length_eq_zero_iff.mp z2))
-      refine ⟨_, _, _, ((run1.thenDo run2).thenDo run3).thenDo run4, by omega, res, ?_, ?_, ?_⟩
+      refine ⟨_, _, _, (run2.thenDo run3).thenDo run4, by omega, res, ?_, ?_, ?_⟩
       · rw [rpc, reg_pc, reg_pc, keep1 .x1 (by simp [MulScratch])]
       · intro reg h; rw [rreg, reg_pc, reg_pc, keep1 reg h]
       · intro address o; rw [rmem address o, mem_pc, mem_pc, mem1]
@@ -382,12 +374,12 @@ theorem run_mul64 (state : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : Li
       obtain ⟨finish, steps, cycles, run4, cyc, res, rpc, rreg, rmem⟩ :=
         run_main s3 D X Y ls rs ld rd sD sX sY sepX sepY fit (by omega) (by omega) rfl
           (by rw [reg_pc, reg_pc, x10_1])
-          (by rw [reg_pc, reg_pc, reg1 .x11 (by decide) (by decide), r11])
-          (by rw [reg_pc, reg_pc, reg1 .x12 (by decide) (by decide), r12])
+          (by rw [reg_pc, reg_pc, x11_1])
+          (by rw [reg_pc, reg_pc, x12_1])
           (by rw [reg_pc, reg_pc, x13]) (by rw [reg_pc, reg_pc, x14])
           (stores_congr mem3 X ls ld left) (stores_congr mem3 Y rs rd right)
-      refine ⟨_, _, _, ((run1.thenDo run2).thenDo run3).thenDo run4, ?_, res, ?_, ?_, ?_⟩
-      · unfold mul64Cycles; omega
+      refine ⟨_, _, _, (run2.thenDo run3).thenDo run4, ?_, res, ?_, ?_, ?_⟩
+      · unfold mul64SlowCycles; omega
       · rw [rpc, reg_pc, reg_pc, keep1 .x1 (by simp [MulScratch])]
       · intro reg h; rw [rreg reg h, reg_pc, reg_pc, keep1 reg h]
       · intro address o; rw [rmem address o, mem3]

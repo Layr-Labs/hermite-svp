@@ -19,15 +19,17 @@ theorem run_swap (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
     (numStored : StoresInt state (workSlot 278) (numerator values k))
     (oneStored : StoresInt state (workSlot 282) 1)
     (detBound : ∀ j,j≤n → (values.determinant j).natAbs ≤ 2 ^ gramDetBits j)
+    (pB nB : Nat) (pBcap : pB ≤ gramDetBits (k - 1)) (nBcap : nB ≤ gramDetBits (k + 1)) (pairCap : pB + nB ≤ 2*denBits+1)
+    (previousWidth : (values.determinant (k-1)).natAbs ≤ 2 ^ pB) (nextWidth : (values.determinant (k+1)).natAbs ≤ 2 ^ nB)
     (numeratorBound : (numerator values k).natAbs ≤ 2 ^ (2*denBits))
     (denWidth : (values.determinant k).natAbs ≤ 2 ^ denBits)
     (pivotPositive : 0<values.determinant k)
-    (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs ≤ 2 ^ swapCoefficientBits k denBits c)
+    (coefficientBound : ∀ r,r<n → k<r → ∀ c,c<r → (values.coefficient r c).natAbs ≤ 2 ^ swapCoefficientBits k denBits pB nB c)
     (pivotCoefficientBound : (values.coefficient k (k - 1)).natAbs ≤ 2 ^ (denBits-1))
     (pivotQuotientBound : (numerator values k / values.determinant k).natAbs ≤ 2 ^ denBits)
     (laterQuotientBounds : ∀ r, k < r → r < n →
-      (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits (k-1) ∧
-      (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits k)
+      (previousValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits pB nB (k-1) ∧
+      (currentValue values k r).natAbs ≤ 2 ^ swapCoefficientBits k denBits pB nB k)
     (pivotDivisible : values.determinant k ∣ numerator values k)
     (numeratorNonzero : numerator values k ≠ 0)
     (laterDivisible : ∀ r, k < r → r < n →
@@ -46,7 +48,7 @@ theorem run_swap (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
       OutputStored state finish n k values := by
   obtain ⟨middle,steps,cycles,run,budget,middlePc,middleControl,main,output⟩ :=
     run_body state n k values denBits denBitsCap positiveIndex hk hn pc control dimension input numStored oneStored
-      detBound numeratorBound denWidth pivotPositive coefficientBound pivotCoefficientBound pivotQuotientBound laterQuotientBounds
+      detBound pB nB pBcap nBcap pairCap previousWidth nextWidth numeratorBound denWidth pivotPositive coefficientBound pivotCoefficientBound pivotQuotientBound laterQuotientBounds
       pivotDivisible numeratorNonzero laterDivisible
       basisSmall prefixSmall
   have test : (middle.getReg .x19=1#64) ↔ decide (k=1)=true := by

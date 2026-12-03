@@ -98,7 +98,7 @@ theorem stepY_word (y p : ℕ) (c : ℤ) :
     BitVec.ofInt_mul, BitVec.ofInt_mul, BitVec.ofInt_natCast, BitVec.ofInt_natCast, BitVec.ofInt_natCast]
   simp; ring
 
-def lovaszPacked : BitVec 64 := 0x2E3F434A4F545900#64
+def lovaszPacked : BitVec 64 := 0x323F43494E545900#64
 
 theorem packed_numerator (k : Nat) (h1 : 0 < k) (h2 : k < 8) :
     (lovaszPacked >>> ((BitVec.ofNat 64 k <<< (3 : BitVec 6).toNat).toNat % 64)) &&& 255#64 =
@@ -121,7 +121,7 @@ theorem min_word2 (a b : Nat) (ha : a < 2 ^ 20) (hb : b < 2 ^ 20) :
     simp
 
 def setupInstructions : List Instr :=
-  [.SLLI .x5 .x19 3, .LUI .x9 189428, .ADDI .x9 .x9 842, .SLLI .x9 .x9 32, .LUI .x6 324934,
+  [.SLLI .x5 .x19 3, .LUI .x9 205812, .ADDI .x9 .x9 841, .SLLI .x9 .x9 32, .LUI .x6 320838,
    .ADDI .x6 .x6 (BitVec.ofInt 12 (-1792)), .ADD .x9 .x9 .x6, .SRL .x9 .x9 .x5, .ANDI .x9 .x9 255,
    .LUI .x10 534, .LUI .x12 512, .LD .x13 .x10 8, .LD .x14 .x12 8,
    .SUB .x7 .x13 .x14, .SLTU .x15 .x13 .x14, .SUB .x15 .x0 .x15, .AND .x7 .x7 .x15, .ADD .x7 .x7 .x14,
@@ -133,8 +133,8 @@ def setup (state : State) : State := setupInstructions.foldl execInstrBr state
 
 theorem lui534 : BitVec.signExtend 64 (BitVec.zeroExtend 32 (534 : BitVec 20) <<< 12) = workSlot 278 := by decide
 theorem lui512 : BitVec.signExtend 64 (BitVec.zeroExtend 32 (512 : BitVec 20) <<< 12) = workSlot 256 := by decide
-theorem packed_word : (BitVec.signExtend 64 (BitVec.zeroExtend 32 (189428 : BitVec 20) <<< 12) + signExtend12 842) <<<
-    (32 : BitVec 6).toNat + (BitVec.signExtend 64 (BitVec.zeroExtend 32 (324934 : BitVec 20) <<< 12) +
+theorem packed_word : (BitVec.signExtend 64 (BitVec.zeroExtend 32 (205812 : BitVec 20) <<< 12) + signExtend12 841) <<<
+    (32 : BitVec 6).toNat + (BitVec.signExtend 64 (BitVec.zeroExtend 32 (320838 : BitVec 20) <<< 12) +
       signExtend12 (BitVec.ofInt 12 (-1792))) = lovaszPacked := by decide
 theorem ext255 : signExtend12 (255 : BitVec 12) = 255#64 := by decide
 

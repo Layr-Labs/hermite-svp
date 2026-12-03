@@ -1763,7 +1763,7 @@ def code : List (BitVec 32) := [
   0x00553023, -- sd 10 5 0
   0x00008067, -- jalr 0 1 0
   -- mul64 (64-bit word schoolbook multiplication):
-  0x0085b683, -- ld 13 11 8
+  0x4a90006f, -- jal x0,mf_2436
   0x00863703, -- ld 14 12 8
   0x14068263, -- beq 13 0 mz
   0x14070063, -- beq 14 0 mz
@@ -2317,10 +2317,10 @@ def code : List (BitVec 32) := [
   0x00008067, -- jalr 0 1 0
   -- lc (fused Lovász test: sign of 96*N - p_k*d_k^2 by one signed-carry pass, no products stored):
   0x00399293, -- slli 5 19 3
-  0x2e3f44b7, -- lui 9 189428
-  0x34a48493, -- addi 9 9 842
+  0x323f44b7, -- lui 9 205812
+  0x34948493, -- addi 9 9 841
   0x02049493, -- slli 9 9 32
-  0x4f546337, -- lui 6 324934
+  0x4e546337, -- lui 6 320838
   0x90030313, -- addi 6 6 -1792
   0x006484b3, -- add 9 9 6
   0x0054d4b3, -- srl 9 9 5
@@ -2648,7 +2648,56 @@ def code : List (BitVec 32) := [
   0x00d2bc23, -- sd 5 13 24
   0x007282b3, -- add 5 5 7
   0xfc3292e3, -- bne 5 3 out_cell
-  0x998fe06f -- jal 0 ('abs', 489)
+  0x998fe06f, -- jal 0 ('abs', 489)
+  -- mf (mul64 fast path for one-word operands):
+  0x0085b683, -- ld 13 11 8
+  0x00863703, -- ld 14 12 8
+  0x0036b193, -- sltiu 3 13 3
+  0x00373213, -- sltiu 4 14 3
+  0x0041f1b3, -- and 3 3 4
+  0xb4018663, -- beq 3 0 ('abs', 1628)
+  0xc8068663, -- beq 13 0 ('abs', 1709)
+  0xc8070463, -- beq 14 0 ('abs', 1709)
+  0x0005b283, -- ld 5 11 0
+  0x00063303, -- ld 6 12 0
+  0x0062c2b3, -- xor 5 5 6
+  0x0105b383, -- ld 7 11 16
+  0x0185b403, -- ld 8 11 24
+  0x0026b193, -- sltiu 3 13 2
+  0xfff18193, -- addi 3 3 -1
+  0x00347433, -- and 8 8 3
+  0x02041413, -- slli 8 8 32
+  0x007403b3, -- add 7 8 7
+  0x01063403, -- ld 8 12 16
+  0x01863483, -- ld 9 12 24
+  0x00273193, -- sltiu 3 14 2
+  0xfff18193, -- addi 3 3 -1
+  0x0034f4b3, -- and 9 9 3
+  0x02049493, -- slli 9 9 32
+  0x00848433, -- add 8 9 8
+  0x00553023, -- sd 10 5 0
+  0x028384b3, -- mul 9 7 8
+  0x0283b7b3, -- mulhu 15 7 8
+  0xfff00193, -- addi 3 0 -1
+  0x0201d193, -- srli 3 3 32
+  0x0034f233, -- and 4 9 3
+  0x00453823, -- sd 10 4 16
+  0x0204d213, -- srli 4 9 32
+  0x00453c23, -- sd 10 4 24
+  0x0037f233, -- and 4 15 3
+  0x02453023, -- sd 10 4 32
+  0x0207d313, -- srli 6 15 32
+  0x02653423, -- sd 10 6 40
+  0x0204d213, -- srli 4 9 32
+  0x00f26233, -- or 4 4 15
+  0x00403233, -- sltu 4 0 4
+  0x00f032b3, -- sltu 5 0 15
+  0x00603333, -- sltu 6 0 6
+  0x00520233, -- add 4 4 5
+  0x00620233, -- add 4 4 6
+  0x00120213, -- addi 4 4 1
+  0x00453423, -- sd 10 4 8
+  0x00008067 -- jalr 0 1 0
 ]
 
 def image : Image := ⟨code, []⟩

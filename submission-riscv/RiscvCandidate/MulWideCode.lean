@@ -130,8 +130,8 @@ def limbA (base : BitVec 64) (k : Nat) : BitVec 64 := wordAddress base (16 + 8 *
 def entryInstructions : List Instr := [.LD .x13 .x11 8, .LD .x14 .x12 8]
 def entryEnd (state : State) : State := entryInstructions.foldl execInstrBr state
 
-theorem entryEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1626)) :
-    (entryEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 1628) ∧
+theorem entryEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2436)) :
+    (entryEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 2438) ∧
     (entryEnd state).getReg .x13 = state.getMem (state.getReg .x11 + 8#64) ∧
     (entryEnd state).getReg .x14 = state.getMem (state.getReg .x12 + 8#64) ∧
     (∀ address, (entryEnd state).getMem address = state.getMem address) ∧
@@ -143,10 +143,10 @@ theorem entryEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 +
   intro reg h13 h14; cases reg <;> simp_all [reg_zero]
 
 theorem run_entry (state : State) (X Y : BitVec 64) (sX : SlotSafe X) (sY : SlotSafe Y)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1626))
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2436))
     (r11 : state.getReg .x11 = X) (r12 : state.getReg .x12 = Y) :
     Runs Program.image state (entryEnd state) 2 2 := by
-  apply run_path entryInstructions [1626, 1627] state rfl
+  apply run_path entryInstructions [2436, 2437] state rfl
   · intro i; fin_cases i <;> rfl
   · intro i; fin_cases i <;>
       simp [entryInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
