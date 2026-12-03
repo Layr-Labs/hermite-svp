@@ -392,13 +392,13 @@ theorem waD_ne0 {D : BitVec 64} (sD : SlotSafe D) (k : Nat) (hk : k ≤ 4096) (h
     wordAddress D k ≠ D := fun e => wa_ne sD k 0 hk (by omega) h (by rw [D_wa]; exact e)
 
 set_option maxHeartbeats 8000000 in
-/-- The call from word 1626. Operands that are not both one word continue at 2484
+/-- The call entry at word 2436 (word 707 jumps here). Operands that are not both one word continue at 2484
 (`cont`), with both lengths loaded. -/
 theorem run_mul64_head (state : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : List Nat)
     (sD : SlotSafe D) (sX : SlotSafe X) (sY : SlotSafe Y)
     (sepX : SlotsDisjoint X D) (sepY : SlotsDisjoint Y D)
     (fit : ld.length + rd.length ≤ 256)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1626))
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2436))
     (r10 : state.getReg .x10 = D) (r11 : state.getReg .x11 = X) (r12 : state.getReg .x12 = Y)
     (left : Stores state X ls ld) (right : Stores state Y rs rd) (C : Nat)
     (cont : ∀ s3 : State, s3.pc = BitVec.ofNat 64 (4096 + 4 * 2484) →
@@ -410,14 +410,14 @@ theorem run_mul64_head (state : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd
       ∃ finish steps cycles, Runs Program.image s3 finish steps cycles ∧ cycles ≤ C ∧
         MulOut state finish D ls rs ld rd) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ (if ld.length ≤ 2 ∧ rd.length ≤ 2 then 55 else C + 7) ∧
+      cycles ≤ (if ld.length ≤ 2 ∧ rd.length ≤ 2 then 54 else C + 6) ∧
       MulOut state finish D ls rs ld rd := by
   -- the jump into the block
-  have run0 := run_jal0' state 1626 (3240 : BitVec 21) pc (by decide) rfl
-  let s0 := execInstrBr state (.JAL .x0 (3240 : BitVec 21))
-  have pc0 : s0.pc = BitVec.ofNat 64 (4096 + 4 * 2436) := by rw [jal0_pc', pc]; decide
-  have reg0 : ∀ reg, s0.getReg reg = state.getReg reg := jal0_regs' state _
-  have mem0 : ∀ a, s0.getMem a = state.getMem a := jal0_mem' state _
+  have run0 : Runs Program.image state state 0 0 := Runs.zero _ _
+  let s0 := state
+  have pc0 : s0.pc = BitVec.ofNat 64 (4096 + 4 * 2436) := pc
+  have reg0 : ∀ reg, s0.getReg reg = state.getReg reg := fun _ => rfl
+  have mem0 : ∀ a, s0.getMem a = state.getMem a := fun _ => rfl
   -- the two length loads
   have f1 := entryEnd_fields s0 pc0
   have run1 := run_entry s0 X Y sX sY pc0 (by rw [reg0, r11]) (by rw [reg0, r12])
@@ -465,7 +465,7 @@ theorem run_mul64_head (state : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd
       rw [reg_zero]; intro e; exact ((f2.2.1).1 e) small
     have run3 := run_beq_fall s2 2441 .x3 .x0 172 f2.1 (by decide) rfl nz
     let s3 := s2.setPC (BitVec.ofNat 64 (4096 + 4 * (2441 + 1)))
-    have budget : (if ld.length ≤ 2 ∧ rd.length ≤ 2 then 55 else C + 7) = 55 := by
+    have budget : (if ld.length ≤ 2 ∧ rd.length ≤ 2 then 54 else C + 6) = 54 := by
       rw [if_pos (by omega)]
     by_cases z1 : ld.length = 0
     · have run4 := run_beq_taken s3 2442 .x13 .x0 (BitVec.ofInt 13 (-2932)) rfl (by decide) rfl

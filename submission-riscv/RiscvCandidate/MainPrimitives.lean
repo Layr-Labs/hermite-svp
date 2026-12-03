@@ -120,7 +120,7 @@ theorem run_zero_int (state : State) (pc : state.pc=BitVec.ofNat 64 (4096+4*517)
 
 /-- Signed addition/subtraction is linear in the larger canonical operand. -/
 def addSubCallBudget (operandBits : Nat) : Nat :=
-  16 * (operandBits/32+1) + 47
+  16 * (operandBits/32+1) + 46
 
 theorem run_addsub_int (state : State) (left right : Int) (subtract : Bool) (operandBits : Nat)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*ProgramAddSub.entryIndex subtract))

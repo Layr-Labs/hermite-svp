@@ -10,7 +10,7 @@ set_option maxHeartbeats 1000000
 
 def entryIndex (subtract : Bool) : Nat := if subtract then 588 else 586
 def entryInstructions (subtract : Bool) : List Instr :=
-  [.ADDI .x13 .x0 (if subtract then 1 else 0), .JAL .x0 (if subtract then 4 else 12)]
+  [.ADDI .x13 .x0 (if subtract then 1 else 0), .JAL .x0 (if subtract then 4492 else 4500)]
 def entryEnd (subtract : Bool) (state : State) : State :=
   (entryInstructions subtract).foldl execInstrBr state
 
@@ -47,7 +47,7 @@ theorem entryEnd_flip (subtract : Bool) (state : State) :
 
 theorem entryEnd_pc (subtract : Bool) (state : State)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * entryIndex subtract)) :
-    (entryEnd subtract state).pc = BitVec.ofNat 64 (4096 + 4 * 590) := by
+    (entryEnd subtract state).pc = BitVec.ofNat 64 (4096 + 4 * 1712) := by
   cases subtract <;> simp [entryEnd, entryInstructions, entryIndex, execInstrBr,
     MachineState.setPC, pc, signExtend21]
 
@@ -57,8 +57,8 @@ theorem entryEnd_frameBase (subtract : Bool) (state : State) :
   rw [entryEnd_registers subtract state .x2 (by decide)]
 
 /-- Worst-case cycles of one ADD/SUB call over operands of at most `m` limbs:
-two entry instructions, the jump at 590 and the frame-free `addsub64` block. -/
-def callCycles (m : Nat) : Nat := 16 * m + 47
+the two entry instructions (the jump goes straight to 1712) and the frame-free `addsub64` block. -/
+def callCycles (m : Nat) : Nat := 16 * m + 46
 
 /-- The delivered ADD/SUB entry points implement exact signed integer addition
 and subtraction, with all instruction and memory checks in the protected RV64
@@ -85,22 +85,18 @@ theorem run_callable (state : State) (leftSign rightSign subtract : Bool) (left 
   have registers := entryEnd_registers subtract state
   let e := entryEnd subtract state
   have run1 := run_entry subtract state pc
-  have run2 := AddSubWide.run_jal e 590 4488 (entryEnd_pc subtract state pc) (by decide) rfl
-  let j := execInstrBr e (.JAL .x0 4488)
-  have pcJ : j.pc = BitVec.ofNat 64 (4096 + 4 * 1712) := by
-    rw [AddSubWide.jal_pc, entryEnd_pc subtract state pc]; decide
-  have regJ : ∀ reg, reg ≠ .x13 → j.getReg reg = state.getReg reg := fun reg h => by
-    rw [AddSubWide.jal_regs, registers reg h]
-  have memJ : ∀ a, j.getMem a = state.getMem a := fun a => by
-    rw [AddSubWide.jal_mem, entryEnd_memory]
+  let j := e
+  have pcJ : j.pc = BitVec.ofNat 64 (4096 + 4 * 1712) := entryEnd_pc subtract state pc
+  have regJ : ∀ reg, reg ≠ .x13 → j.getReg reg = state.getReg reg := fun reg h => registers reg h
+  have memJ : ∀ a, j.getMem a = state.getMem a := fun a => entryEnd_memory subtract state a
   obtain ⟨finish, steps, run3, bound, out⟩ :=
     AddSubWide.run_addsub64 j (state.getReg .x10) (state.getReg .x11) (state.getReg .x12) subtract
       leftSign rightSign left right destSafe leftSafe rightSafe leftDisjoint rightDisjoint
       (MulWide.stores_congr memJ _ _ _ leftStored) (MulWide.stores_congr memJ _ _ _ rightStored)
       leftBound rightBound pcJ (regJ .x10 (by decide)) (regJ .x11 (by decide)) (regJ .x12 (by decide))
-      (by rw [AddSubWide.jal_regs, entryEnd_flip]; rfl)
+      (by rw [entryEnd_flip]; rfl)
   obtain ⟨stored, opc, oregs, omem⟩ := out
-  refine ⟨finish, 2 + 1 + steps, (run1.thenDo run2).thenDo run3, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨finish, 2 + steps, run1.thenDo run3, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · unfold callCycles; unfold AddSubWide.addsubCycles at bound; omega
   · exact stored
   · rw [opc, regJ .x1 (by decide)]; rfl

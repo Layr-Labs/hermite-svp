@@ -507,13 +507,13 @@ theorem run_big (state s : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : Li
 /-! ### The whole call -/
 
 def mul64Cycles (l r : Nat) : Nat :=
-  if l ≤ 2 ∧ r ≤ 2 then 55 else mwCycles l r 100 (bigCycles l r) + 7
+  if l ≤ 2 ∧ r ≤ 2 then 54 else mwCycles l r 100 (bigCycles l r) + 6
 
 theorem run_mul64 (state : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : List Nat)
     (sD : SlotSafe D) (sX : SlotSafe X) (sY : SlotSafe Y)
     (sepX : SlotsDisjoint X D) (sepY : SlotsDisjoint Y D)
     (fit : ld.length + rd.length ≤ 256)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1626))
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2436))
     (r10 : state.getReg .x10 = D) (r11 : state.getReg .x11 = X) (r12 : state.getReg .x12 = Y)
     (left : Stores state X ls ld) (right : Stores state Y rs rd) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧

@@ -27,7 +27,7 @@ def multiplicationCallBudget (leftCount rightCount : Nat) : Nat :=
   MulWide.mul64Cycles leftCount rightCount + 1
 
 theorem mul64Cycles_far (l r : Nat) (h : 9 ≤ l ∨ 9 ≤ r) :
-    MulWide.mul64Cycles l r = MulWide.mul64SlowCycles l r + 18 := by
+    MulWide.mul64Cycles l r = MulWide.mul64SlowCycles l r + 17 := by
   unfold MulWide.mul64Cycles MulWide.mwCycles MulWide.bigCycles MulWide.b8Cycles
   have h1 : ¬(l ≤ 2 ∧ r ≤ 2) := by omega
   have h2 : ¬(l ≤ 4 ∧ r ≤ 4 ∧ (l ≤ 2 ∨ r ≤ 2)) := by omega
@@ -73,8 +73,8 @@ theorem multiplicationCallBudget_mono {l r lmax rmax : Nat}
 
 set_option maxRecDepth 10000 in
 theorem jump_mul64 (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * Program.mulIndex)) :
-    Runs Program.image state (execInstrBr state (.JAL .x0 3676)) 1 1 :=
-  Runs.ordinary (fetch_of_code Program.image state 707 (.base (.JAL .x0 3676))
+    Runs Program.image state (execInstrBr state (.JAL .x0 6916)) 1 1 :=
+  Runs.ordinary (fetch_of_code Program.image state 707 (.base (.JAL .x0 6916))
     (by decide) pc (by rfl)) (by rfl)
 
 set_option maxRecDepth 10000 in
@@ -97,9 +97,9 @@ theorem run_mul (state : State) (leftSign rightSign : Bool)
     (rightStored : Stores state (state.getReg .x12) rightSign rightDigits) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ multiplicationCallBudget leftDigits.length rightDigits.length ∧
       CallResult state finish leftSign rightSign leftDigits rightDigits := by
-  let s1 := execInstrBr state (.JAL .x0 3676)
+  let s1 := execInstrBr state (.JAL .x0 6916)
   have run1 := jump_mul64 state pc
-  have pc1 : s1.pc = BitVec.ofNat 64 (4096 + 4 * 1626) := by
+  have pc1 : s1.pc = BitVec.ofNat 64 (4096 + 4 * 2436) := by
     simp [s1, execInstrBr, MachineState.setPC, signExtend21, pc, Program.mulIndex]
   have regs1 : ∀ reg, s1.getReg reg = state.getReg reg := by
     intro reg; cases reg <;> simp [s1, execInstrBr, MachineState.setPC, MachineState.setReg, MachineState.getReg]

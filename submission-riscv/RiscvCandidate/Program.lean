@@ -665,10 +665,10 @@ def code : List (BitVec 32) := [
   0x00008067, -- jalr x0,x1,0
   -- add:
   0x00000693, -- addi x13,x0,0
-  0x00c0006f, -- jal x0,signed_add
+  0x1940106f, -- jal 0 1712
   -- sub:
   0x00100693, -- addi x13,x0,1
-  0x0040006f, -- jal x0,signed_add
+  0x18c0106f, -- jal 0 1712
   -- signed_add:
   0x1880106f, -- jal x0,addsub
   0x00113023, -- sd x1,0(x2)
@@ -801,7 +801,7 @@ def code : List (BitVec 32) := [
   0x09010113, -- addi x2,x2,144
   0x00008067, -- jalr x0,x1,0
   -- mul:
-  0x65d0006f, -- jal x0,mul64
+  0x3050106f, -- jal 0 2436
   0x00113023, -- sd x1,0(x2)
   0x01013423, -- sd x16,8(x2)
   0x01113823, -- sd x17,16(x2)
