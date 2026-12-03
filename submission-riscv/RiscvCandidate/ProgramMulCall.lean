@@ -1,6 +1,6 @@
 import RiscvCandidate.ProgramMulResult
 import RiscvCandidate.ProgramFrameSpec
-import RiscvCandidate.MulFast3
+import RiscvCandidate.MulFast4
 
 namespace HermiteSVP.RiscvCandidate.ProgramMul
 
@@ -26,15 +26,39 @@ writes the canonical product into the destination slot and returns through
 def multiplicationCallBudget (leftCount rightCount : Nat) : Nat :=
   MulWide.mul64Cycles leftCount rightCount + 1
 
+theorem mul64Cycles_step_l (l r : Nat) : MulWide.mul64Cycles l r ≤ MulWide.mul64Cycles (l + 1) r := by
+  by_cases h : l ≤ 6 ∧ r ≤ 7
+  · obtain ⟨h1, h2⟩ := h
+    interval_cases l <;> interval_cases r <;> decide
+  · unfold MulWide.mul64Cycles MulWide.mwCycles MulWide.bigCycles MulWide.mul64SlowCycles
+    have a : (l + 1) / 2 ≤ (l + 1 + 1) / 2 := Nat.div_le_div_right (by omega)
+    have c := Nat.mul_le_mul a (le_refl ((r + 1) / 2))
+    rw [Nat.mul_assoc 20, Nat.mul_assoc 20]
+    split_ifs <;> omega
+
+theorem mul64Cycles_step_r (l r : Nat) : MulWide.mul64Cycles l r ≤ MulWide.mul64Cycles l (r + 1) := by
+  by_cases h : l ≤ 7 ∧ r ≤ 6
+  · obtain ⟨h1, h2⟩ := h
+    interval_cases l <;> interval_cases r <;> decide
+  · unfold MulWide.mul64Cycles MulWide.mwCycles MulWide.bigCycles MulWide.mul64SlowCycles
+    have b : (r + 1) / 2 ≤ (r + 1 + 1) / 2 := Nat.div_le_div_right (by omega)
+    have c := Nat.mul_le_mul (le_refl ((l + 1) / 2)) b
+    rw [Nat.mul_assoc 20, Nat.mul_assoc 20]
+    split_ifs <;> omega
+
 theorem multiplicationCallBudget_mono {l r lmax rmax : Nat}
     (left : l ≤ lmax) (right : r ≤ rmax) :
     multiplicationCallBudget l r ≤ multiplicationCallBudget lmax rmax := by
-  unfold multiplicationCallBudget MulWide.mul64Cycles MulWide.mwCycles MulWide.mul64SlowCycles
-  have a : (l + 1) / 2 ≤ (lmax + 1) / 2 := Nat.div_le_div_right (by omega)
-  have b : (r + 1) / 2 ≤ (rmax + 1) / 2 := Nat.div_le_div_right (by omega)
-  have c := Nat.mul_le_mul a b
-  rw [Nat.mul_assoc 20, Nat.mul_assoc 20]
-  split_ifs <;> omega
+  unfold multiplicationCallBudget
+  have hl : MulWide.mul64Cycles l r ≤ MulWide.mul64Cycles lmax r := by
+    induction lmax, left using Nat.le_induction with
+    | base => exact le_rfl
+    | succ n _ ih => exact ih.trans (mul64Cycles_step_l n r)
+  have hr : MulWide.mul64Cycles lmax r ≤ MulWide.mul64Cycles lmax rmax := by
+    induction rmax, right using Nat.le_induction with
+    | base => exact le_rfl
+    | succ n _ ih => exact ih.trans (mul64Cycles_step_r lmax n)
+  omega
 
 set_option maxRecDepth 10000 in
 theorem jump_mul64 (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * Program.mulIndex)) :

@@ -1,4 +1,4 @@
-import RiscvCandidate.MulFast
+import RiscvCandidate.MulFastBits
 
 /-!
 Second fast path of `mul64` (image indices 2484..2551): one operand of at most two
@@ -191,14 +191,6 @@ def load2Instructions : List Instr :=
    .AND .x6 .x6 .x3, .SLLI .x6 .x6 32, .ADD .x9 .x6 .x9]
 def load2End (state : State) : State := load2Instructions.foldl execInstrBr state
 
-theorem fmask4_eq (L : Nat) (hL : L < 2 ^ 64) :
-    (if BitVec.ult (BitVec.ofNat 64 L) (signExtend12 4) then (1 : BitVec 64) else 0) +
-      signExtend12 (BitVec.ofInt 12 (-1)) = if L < 4 then 0#64 else BitVec.allOnes 64 := by
-  rw [show signExtend12 (4 : BitVec 12) = BitVec.ofNat 64 4 by decide, fult_ofNat _ _ hL (by norm_num),
-    show signExtend12 (BitVec.ofInt 12 (-1)) = BitVec.allOnes 64 by decide]
-  by_cases h : L < 4
-  · simp only [h, decide_true, ↓reduceIte]; decide
-  · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]; decide
 
 theorem word_ofNat_value4 (r b2 b3 : Nat) (hb2 : b2 < 2 ^ 32) (hb3 : b3 < 2 ^ 32) (g : BitVec 64)
     (hg : 4 ≤ r → g = BitVec.ofNat 64 b3) :
@@ -208,8 +200,6 @@ theorem word_ofNat_value4 (r b2 b3 : Nat) (hb2 : b2 < 2 ^ 32) (hb3 : b3 < 2 ^ 32
   · rw [if_pos h, if_neg (by omega), ← fhi_lo 0 b2 (by norm_num) hb2]
   · rw [if_neg h, if_pos (by omega), hg (by omega)]; exact fhi_lo b3 b2 hb3 hb2
 
-theorem ext32g : signExtend12 (32 : BitVec 12) = 32#64 := by decide
-theorem ext40g : signExtend12 (40 : BitVec 12) = 40#64 := by decide
 
 set_option maxRecDepth 100000 in
 theorem load2End_fields (state : State) (X Y : BitVec 64) (l r a0 a1 b0 b1 b2 b3 : Nat)
@@ -292,8 +282,6 @@ def tail2End (state : State) : State := tail2Instructions.foldl execInstrBr stat
 
 theorem tail2Cycles : pathCycles tail2Instructions = 44 := by decide
 
-theorem ext48g : signExtend12 (48 : BitVec 12) = 48#64 := by decide
-theorem ext56g : signExtend12 (56 : BitVec 12) = 56#64 := by decide
 theorem ext3g : signExtend12 (3 : BitVec 12) = 3#64 := by decide
 
 set_option maxRecDepth 100000 in
@@ -580,9 +568,8 @@ theorem run_core2 (state s : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : 
 
 /-! ### From 2484 -/
 
-def mwCycles (l r C2 : Nat) : Nat :=
-  if l ≤ 4 ∧ r ≤ 4 ∧ (l ≤ 2 ∨ r ≤ 2) then 80 else if l ≤ 4 ∧ r ≤ 4 then C2 + 8
-  else max (mul64SlowCycles l r + 2) 80
+def mwCycles (l r C2 C3 : Nat) : Nat :=
+  if l ≤ 4 ∧ r ≤ 4 ∧ (l ≤ 2 ∨ r ≤ 2) then 80 else if l ≤ 4 ∧ r ≤ 4 then C2 + 8 else C3 + 4
 
 set_option maxHeartbeats 8000000 in
 theorem run_mw (state s3 : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : List Nat)
@@ -603,9 +590,17 @@ theorem run_mw (state s3 : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : Li
       (∀ reg, ¬ MulScratch reg → s9.getReg reg = state.getReg reg) →
       3 ≤ ld.length → ld.length ≤ 4 → 3 ≤ rd.length → rd.length ≤ 4 →
       ∃ finish steps cycles, Runs Program.image s9 finish steps cycles ∧ cycles ≤ C2 ∧
+        MulOut state finish D ls rs ld rd) (C3 : Nat)
+    (cont3 : ∀ s5 : State, s5.pc = BitVec.ofNat 64 (4096 + 4 * 2628) →
+      s5.getReg .x10 = D → s5.getReg .x11 = X → s5.getReg .x12 = Y →
+      s5.getReg .x13 = BitVec.ofNat 64 ld.length → s5.getReg .x14 = BitVec.ofNat 64 rd.length →
+      (∀ address, s5.getMem address = state.getMem address) →
+      (∀ reg, ¬ MulScratch reg → s5.getReg reg = state.getReg reg) →
+      ¬ (ld.length < 5 ∧ rd.length < 5) →
+      ∃ finish steps cycles, Runs Program.image s5 finish steps cycles ∧ cycles ≤ C3 ∧
         MulOut state finish D ls rs ld rd) :
     ∃ finish steps cycles, Runs Program.image s3 finish steps cycles ∧
-      cycles ≤ mwCycles ld.length rd.length C2 ∧ MulOut state finish D ls rs ld rd := by
+      cycles ≤ mwCycles ld.length rd.length C2 C3 ∧ MulOut state finish D ls rs ld rd := by
   have hl : ld.length < 2 ^ 64 := by omega
   have hr : rd.length < 2 ^ 64 := by omega
   have f4 := check2End_fields s3 ld.length rd.length hl hr pc3 x13 x14
@@ -616,27 +611,22 @@ theorem run_mw (state s3 : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : Li
   have keep4 : ∀ reg, ¬ MulScratch reg → s4.getReg reg = state.getReg reg := by
     intro reg h; simp only [MulScratch, not_or] at h
     rw [reg4 reg h.1 h.2.1]; exact keep3 reg (by simp only [MulScratch, not_or]; exact h)
-  have budgetSlow : ∀ c, c + 2 ≤ mul64SlowCycles ld.length rd.length →
-      ¬ (ld.length ≤ 4 ∧ rd.length ≤ 4 ∧ (ld.length ≤ 2 ∨ rd.length ≤ 2)) →
-      ¬ (ld.length ≤ 4 ∧ rd.length ≤ 4) →
-      4 + c ≤ mwCycles ld.length rd.length C2 := by
-    intro c hc hn hn2; unfold mwCycles; rw [if_neg hn, if_neg hn2]; omega
   by_cases big : ld.length < 5 ∧ rd.length < 5
   swap
-  · have run5 := run_beq_taken s4 2487 .x3 .x0 (BitVec.ofInt 13 (-3436)) f4.1 (by decide) rfl
+  · have run5 := run_beq_taken s4 2487 .x3 .x0 564 f4.1 (by decide) rfl
       (by rw [(f4.2.1).2 big, reg_zero])
-    let s5 := s4.setPC (s4.pc + signExtend13 (BitVec.ofInt 13 (-3436)))
-    have pc5 : s5.pc = BitVec.ofNat 64 (4096 + 4 * 1628) := by
+    let s5 := s4.setPC (s4.pc + signExtend13 564)
+    have pc5 : s5.pc = BitVec.ofNat 64 (4096 + 4 * 2628) := by
       show (check2End s3).pc + _ = _; rw [f4.1]; decide
     obtain ⟨finish, steps, cycles, run6, cyc, res⟩ :=
-      run_mul64_slow state s5 D X Y ls rs ld rd sD sX sY sepX sepY fit pc5
+      cont3 s5 pc5
         (by rw [reg_pc, reg4 _ (by decide) (by decide), x10]) (by rw [reg_pc, reg4 _ (by decide) (by decide), x11])
         (by rw [reg_pc, reg4 _ (by decide) (by decide), x12]) (by rw [reg_pc, reg4 _ (by decide) (by decide), x13])
         (by rw [reg_pc, reg4 _ (by decide) (by decide), x14])
-        (fun a => by rw [mem_pc, mem4]) (fun reg h => by rw [reg_pc, keep4 reg h]) left right
+        (fun a => by rw [mem_pc, mem4]) (fun reg h => by rw [reg_pc, keep4 reg h]) big
     refine ⟨finish, _, _, (run4.thenDo run5).thenDo run6, ?_, res⟩
-    have := budgetSlow cycles cyc (by omega) (by omega); omega
-  have run5 := run_beq_fall s4 2487 .x3 .x0 (BitVec.ofInt 13 (-3436)) f4.1 (by decide) rfl
+    unfold mwCycles; rw [if_neg (by omega), if_neg (by omega)]; omega
+  have run5 := run_beq_fall s4 2487 .x3 .x0 564 f4.1 (by decide) rfl
     (by rw [reg_zero]; intro e; exact ((f4.2.1).1 e) big)
   let s5 := s4.setPC (BitVec.ofNat 64 (4096 + 4 * (2487 + 1)))
   have x13_5 : s5.getReg .x13 = BitVec.ofNat 64 ld.length := by rw [reg_pc, reg4 _ (by decide) (by decide), x13]

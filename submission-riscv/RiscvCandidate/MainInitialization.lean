@@ -19,7 +19,7 @@ theorem hexBasis_fits {n : Nat} (basis : Basis n)
 theorem run_initialization {n : Nat} (basis : Basis n) (input : RiscvInput basis)
     (notOne : n ≠ 1) :
     ∃ finish steps cycles, Runs Program.image (riscvInitial Program.image basis) finish steps cycles ∧
-      cycles ≤ 627849 + 751 ∧ finish.pc = BitVec.ofNat 64 (4096+4*172) ∧
+      cycles ≤ 628389 + 751 ∧ finish.pc = BitVec.ofNat 64 (4096+4*172) ∧
       finish.getReg .x18 = BitVec.ofNat 64 n ∧ finish.getReg .x19 = 1#64 ∧
       finish.getReg .x23 = BitVec.ofNat 64 28008 ∧
       finish.getReg .x2 = BitVec.ofNat 64 Program.stackTop ∧

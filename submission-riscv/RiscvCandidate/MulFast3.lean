@@ -116,7 +116,6 @@ def ddArithEnd (state : State) : State := ddArithInstructions.foldl execInstrBr 
 
 theorem ddArithCycles : pathCycles ddArithInstructions = 47 := by decide
 
-def bit (c : Bool) : BitVec 64 := if c then 1 else 0
 
 /-- The four result words, as the machine forms them. -/
 def ddS1 (a0 b1 b0 : BitVec 64) : BitVec 64 := rv64_mulhu a0 b0 + a0 * b1
@@ -160,15 +159,7 @@ theorem ddArithEnd_fields (state : State) (D a0 a1 b0 b1 : BitVec 64) (r10 : sta
 
 /-! ### Word arithmetic of the products -/
 
-theorem carry_bit (x y : BitVec 64) :
-    (bit ((x + y).ult y)).toNat = (x.toNat + y.toNat) / 2 ^ 64 := by
-  unfold bit
-  have hx := x.isLt; have hy := y.isLt
-  simp only [BitVec.ult, BitVec.toNat_add, decide_eq_true_eq]
-  split_ifs with h <;> simp at h ⊢ <;> omega
 
-theorem bit_le (c : Bool) : (bit c).toNat ≤ 1 := by
-  unfold bit; split_ifs <;> simp
 
 theorem quad_words (a0 a1 b0 b1 : BitVec 64) (X00 X01 X10 X11 : Nat)
     (b00 : X00 ≤ (2 ^ 64 - 1) * (2 ^ 64 - 1)) (b01 : X01 ≤ (2 ^ 64 - 1) * (2 ^ 64 - 1))
@@ -209,9 +200,6 @@ def tail3End (state : State) : State := tail3Instructions.foldl execInstrBr stat
 
 theorem tail3Cycles : pathCycles tail3Instructions = 28 := by decide
 
-theorem ext64g : signExtend12 (64 : BitVec 12) = 64#64 := by decide
-theorem ext72g : signExtend12 (72 : BitVec 12) = 72#64 := by decide
-theorem ext5g : signExtend12 (5 : BitVec 12) = 5#64 := by decide
 
 theorem qlen_word (w1 w2 : BitVec 64) (Q : Nat) (hQ : Q < 2 ^ 128)
     (h1 : w1.toNat = Q % 2 ^ 64) (h2 : w2.toNat = Q / 2 ^ 64) :
@@ -376,9 +364,6 @@ theorem sq_bound (x y : Nat) (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) : x * y ≤ (2 
 theorem word_lt (x y : Nat) (hx : x < 2 ^ 32) (hy : y < 2 ^ 32) : x * 2 ^ 32 + y < 2 ^ 64 := by
   omega
 
-theorem big128 (A B : Nat) (pa : 2 ^ 64 ≤ A) (pb : 2 ^ 64 ≤ B) : 2 ^ 128 ≤ A * B := by
-  have : 2 ^ 64 * 2 ^ 64 ≤ A * B := Nat.mul_le_mul pa pb
-  omega
 
 theorem prod256 (A0 A1 B0 B1 : Nat) (h0 : A0 < 2 ^ 64) (h1 : A1 < 2 ^ 64) (g0 : B0 < 2 ^ 64) (g1 : B1 < 2 ^ 64) :
     (A0 + 2 ^ 64 * A1) * (B0 + 2 ^ 64 * B1) < 2 ^ 256 := by
@@ -560,32 +545,5 @@ theorem run_dd (state s : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : Lis
       if_neg (show address ≠ D + 24#64 from o 24 (by omega)),
       if_neg (show address ≠ D + 16#64 from o 16 (by omega)),
       if_neg (show address ≠ D by rw [← D_wa D]; exact o 0 (by omega))]
-
-/-! ### The whole call -/
-
-def mul64Cycles (l r : Nat) : Nat := if l ≤ 2 ∧ r ≤ 2 then 55 else mwCycles l r 100 + 7
-
-theorem run_mul64 (state : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : List Nat)
-    (sD : SlotSafe D) (sX : SlotSafe X) (sY : SlotSafe Y)
-    (sepX : SlotsDisjoint X D) (sepY : SlotsDisjoint Y D)
-    (fit : ld.length + rd.length ≤ 256)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1626))
-    (r10 : state.getReg .x10 = D) (r11 : state.getReg .x11 = X) (r12 : state.getReg .x12 = Y)
-    (left : Stores state X ls ld) (right : Stores state Y rs rd) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ mul64Cycles ld.length rd.length ∧
-      (∃ outSign outDigits, Stores finish D outSign outDigits ∧
-        signedLimbValue outSign outDigits = signedLimbValue ls ld * signedLimbValue rs rd ∧
-        outDigits.length ≤ ld.length + rd.length) ∧
-      finish.pc = state.getReg .x1 &&& ~~~(1#64) ∧
-      (∀ reg, ¬ MulScratch reg → finish.getReg reg = state.getReg reg) ∧
-      (∀ address, (∀ offset < 4096, address ≠ wordAddress D offset) →
-        finish.getMem address = state.getMem address) :=
-  run_mul64_head state D X Y ls rs ld rd sD sX sY sepX sepY fit pc r10 r11 r12 left right
-    (mwCycles ld.length rd.length 100)
-    (fun s3 pc3 x10 x11 x12 x13 x14 mem3 keep3 ns =>
-      run_mw state s3 D X Y ls rs ld rd sD sX sY sepX sepY fit left right pc3 x10 x11 x12 x13 x14 mem3 keep3 ns
-        100 (fun s9 pc9 y10 y11 y12 y13 y14 mem9 keep9 l3 l4 r3 r4 =>
-          run_dd state s9 D X Y ls rs ld rd sD sX sY l3 l4 r3 r4 pc9 y10 y11 y12 y13 y14 mem9 keep9 left right))
 
 end HermiteSVP.RiscvCandidate.MulWide
