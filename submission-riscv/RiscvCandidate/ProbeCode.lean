@@ -297,6 +297,12 @@ theorem exit_reduce (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 *
     fun a => jal0_mem state _ a, fun reg => jal0_regs state _ reg⟩
   simp [execInstrBr, pc_set, pc, signExtend21]
 
+theorem exit_nq (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2226)) :
+    ∃ finish, Runs Program.image state finish 1 1 ∧ Exit state finish 1887 := by
+  refine ⟨_, run_jal0 state 2226 (BitVec.ofInt 21 (-1356)) pc (by decide) rfl, ?_,
+    fun a => jal0_mem state _ a, fun reg => jal0_regs state _ reg⟩
+  simp [execInstrBr, pc_set, pc, signExtend21]
+
 /-- An unsigned branch: one cycle, then either target. -/
 theorem run_bltu (state : State) (index : Nat) (rs1 rs2 : Reg) (off : BitVec 13) (x y : Nat)
     (hx : x < 2 ^ 64) (hy : y < 2 ^ 64)
@@ -499,20 +505,19 @@ theorem run_setup (state : State) (k j : Nat) (hT : 64 + 8 * k + j < 256)
   exact h
 
 def tailInstructions : List Instr :=
-  [.SD .x7 .x4 0, .ADD .x13 .x13 .x4, .SD .x12 .x13 8, .LD .x9 .x11 8]
+  [.SD .x7 .x4 0, .ADD .x13 .x13 .x4, .SD .x12 .x13 8]
 def tailSeg (state : State) : State := tailInstructions.foldl execInstrBr state
 
 theorem tailSeg_fields (state : State) (La Dn : Nat) (hLa : La ≤ 255) (hDn : Dn < 288) (hD : Dn ≠ 256)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2223))
     (r7 : state.getReg .x7 = tAddr 256 La) (r12 : state.getReg .x12 = workSlot 256)
     (r11 : state.getReg .x11 = workSlot Dn) :
-    (tailSeg state).pc = BitVec.ofNat 64 (4096 + 4 * 2227) ∧
+    (tailSeg state).pc = BitVec.ofNat 64 (4096 + 4 * 2226) ∧
     (tailSeg state).getReg .x13 = state.getReg .x13 + state.getReg .x4 ∧
-    (tailSeg state).getReg .x9 = state.getMem (workSlot Dn + 8#64) ∧
     (∀ address, (tailSeg state).getMem address =
       if address = workSlot 256 + 8#64 then state.getReg .x13 + state.getReg .x4 else
       if address = tAddr 256 La then state.getReg .x4 else state.getMem address) ∧
-    (∀ reg, reg ≠ .x9 → reg ≠ .x13 → (tailSeg state).getReg reg = state.getReg reg) := by
+    (∀ reg, reg ≠ .x13 → (tailSeg state).getReg reg = state.getReg reg) := by
   have n1 : workSlot Dn + 8#64 ≠ workSlot 256 + 8#64 := by
     have := slots_ne Dn 256 8 8 hDn (by norm_num) (by omega) (by omega) hD
     simpa [wordAddress] using this
@@ -522,16 +527,16 @@ theorem tailSeg_fields (state : State) (La Dn : Nat) (hLa : La ≤ 255) (hDn : D
   simp only [tailSeg, tailInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set,
     reg_pc, reg_set, mem_pc, MachineState.getMem_setReg, reg_setMem, pc_setMem, mem_set,
     reduceCtorEq, ↓reduceIte, pc, ext0, ext8, ext0', ext8', BitVec.add_zero, reg_zero, r7, r11, r12, if_neg n1, if_neg n2]
-  refine ⟨?_, ?_, ?_, fun _ => ?_, ?_⟩
+  refine ⟨?_, ?_, fun _ => ?_, ?_⟩
   all_goals try (first | exact True.intro | rfl | bv_omega)
-  intro reg h9 h13; cases reg <;> simp_all [reg_zero]
+  intro reg h13; cases reg <;> simp_all [reg_zero]
 
 theorem run_tailSeg (state : State) (La Dn : Nat) (hLa : La ≤ 255) (hDn : Dn < 288)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2223))
     (r7 : state.getReg .x7 = tAddr 256 La) (r12 : state.getReg .x12 = workSlot 256)
     (r11 : state.getReg .x11 = workSlot Dn) :
-    Runs Program.image state (tailSeg state) 4 4 := by
-  have h := run_pathPriced tailInstructions [2223,2224,2225,2226] state rfl
+    Runs Program.image state (tailSeg state) 3 3 := by
+  have h := run_pathPriced tailInstructions [2223,2224,2225] state rfl
     (by intro i; fin_cases i <;> rfl)
     (by intro i; fin_cases i <;>
       simp [tailInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega)
@@ -542,9 +547,7 @@ theorem run_tailSeg (state : State) (La Dn : Nat) (hLa : La ≤ 255) (hDn : Dn <
         simp [tailInstructions, r7, ext0', tAddr]
       · rfl
       · refine store_valid _ _ _ _ 256 8 (by norm_num) (by omega) (by omega) ?_
-        simp [tailInstructions, execInstrBr, reg_pc, reg_set, reg_setMem, pc_setMem, r12, ext8', wordAddress]
-      · refine load_valid _ _ _ _ Dn 8 hDn (by omega) (by omega) ?_
-        simp [tailInstructions, execInstrBr, reg_pc, reg_set, reg_setMem, pc_setMem, r11, ext8', wordAddress])
+        simp [tailInstructions, execInstrBr, reg_pc, reg_set, reg_setMem, pc_setMem, r12, ext8', wordAddress])
   exact h
 
 def preInstructions : List Instr := [.SLLI .x14 .x13 3, .ADD .x6 .x12 .x14, .ADD .x7 .x11 .x14]
@@ -615,10 +618,9 @@ theorem run_pb (state : State) (k j : Nat) (sA sD : Bool) (dA dD : List Nat)
     (aSt : Stores state (workSlot (64 + 8 * k + j)) sA dA)
     (dSt : Stores state (workSlot (192 + (j + 1))) sD dD) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 39 + 15 * dA.length ∧
+      cycles ≤ 25 + 9 * dA.length ∧
       (∃ wl, Stores finish (workSlot 256) sA wl ∧ limbValue wl = 2 * limbValue dA) ∧
-      finish.pc = BitVec.ofNat 64 (4096 + 4 *
-        (if limbValue dD < 2 * limbValue dA then 196 else 288)) ∧
+      finish.pc = BitVec.ofNat 64 (4096 + 4 * 1887) ∧
       (∀ address, (∀ offset < 4096, address ≠ wordAddress (workSlot 256) offset) →
         finish.getMem address = state.getMem address) ∧
       (∀ reg, MainRegister reg → finish.getReg reg = state.getReg reg) := by
@@ -664,7 +666,7 @@ theorem run_pb (state : State) (k j : Nat) (sA sD : Bool) (dA dD : List Nat)
     rw [k2 .x13 (by decide) (by decide) (by decide) (by decide) (by decide), x13]
   -- tail
   have run3 := run_tailSeg s2 La Dn (by omega) (by omega) p2 x7D x12' x11'
-  obtain ⟨p3, x13T, x9T, m3, g3⟩ := tailSeg_fields s2 La Dn (by omega) (by omega) (by omega) p2 x7D x12' x11'
+  obtain ⟨p3, x13T, m3, g3⟩ := tailSeg_fields s2 La Dn (by omega) (by omega) (by omega) p2 x7D x12' x11'
   set s3 := tailSeg s2
   set t := topAt a La with ht
   have tle : t ≤ 1 := topAt_le a aLt La
@@ -676,12 +678,6 @@ theorem run_pb (state : State) (k j : Nat) (sA sD : Bool) (dA dD : List Nat)
     intro off ho
     exact ⟨slots_ne Dn 256 off 0 (by omega) (by norm_num) ho (by omega) (by omega),
       fun x hx => slots_ne Dn 256 off (16 + 8 * x) (by omega) (by norm_num) ho (by omega) (by omega)⟩
-  have x9D : s3.getReg .x9 = BitVec.ofNat 64 Ld := by
-    rw [x9T]
-    have e : workSlot Dn + 8#64 = wordAddress (workSlot Dn) 8 := rfl
-    rw [frameD _ (fun x hx => by rw [e]; exact (dNe 8 (by omega)).2 x (by omega)), m0,
-      if_neg (by rw [e, ← wordAddress_zero (workSlot 256)]; exact (dNe 8 (by omega)).1), mJ]
-    exact dSt.2.1
   -- the doubled value
   have aVal : arrVal a La = limbValue dA := AddSubWide.arrVal_dig dA aSt.2.2.2.1 La le_rfl
   have dVal : arrVal dd Ld = limbValue dD := AddSubWide.arrVal_dig dD dSt.2.2.2.1 Ld le_rfl
@@ -749,14 +745,13 @@ theorem run_pb (state : State) (k j : Nat) (sA sD : Bool) (dA dD : List Nat)
       if_neg (by rw [ws0]; exact o 0 (by omega)), mJ]
   have regs3 : ∀ reg, MainRegister reg → s3.getReg reg = state.getReg reg := by
     intro reg main
-    have n9 : reg ≠ .x9 := by rintro rfl; simp [MainRegister] at main
     have n13 : reg ≠ .x13 := by rintro rfl; simp [MainRegister] at main
     have n4 : reg ≠ .x4 := by rintro rfl; simp [MainRegister] at main
     have n5 : reg ≠ .x5 := by rintro rfl; simp [MainRegister] at main
     have n6 : reg ≠ .x6 := by rintro rfl; simp [MainRegister] at main
     have n7 : reg ≠ .x7 := by rintro rfl; simp [MainRegister] at main
     have n8 : reg ≠ .x8 := by rintro rfl; simp [MainRegister] at main
-    rw [g3 reg n9 n13, regsD reg n4 n5 n6 n7 n8, g0 reg main, gJ]
+    rw [g3 reg n13, regsD reg n4 n5 n6 n7 n8, g0 reg main, gJ]
   have sn : ∀ p q, p < 4096 → q < 4096 → wordAddress (workSlot Dn) p ≠ wordAddress (workSlot 256) q :=
     fun p q hp hq => slots_ne Dn 256 p q (by omega) (by norm_num) hp hq (by omega)
   have memD3 : ∀ x < Ld, s3.getMem (tAddr Dn x) = BitVec.ofNat 64 (dd x) := by
@@ -772,60 +767,9 @@ theorem run_pb (state : State) (k j : Nat) (sA sD : Bool) (dA dD : List Nat)
   have dUp : limbValue dD < B ^ Ld := limbValue_lt_pow dD dSt.2.2.2.1
   have wUp : 2 * limbValue dA < B ^ LW := by
     rw [← valW]; exact ExactDivMath.arrVal_lt _ _ (fun x _ => dw_lt a aLt x)
-  -- first length test
-  obtain ⟨rB1, pB1, mB1, gB1⟩ := run_bltu s3 2227 .x9 .x13 52 Ld LW (by omega) (by omega) p3 (by decide) rfl
-    x9D x13W
-  set s4 := execInstrBr s3 (.BLTU .x9 .x13 52)
-  by_cases c1 : Ld < LW
-  · have p4 : s4.pc = BitVec.ofNat 64 (4096 + 4 * 2240) := by rw [pB1, if_pos c1, p3]; decide
-    obtain ⟨fin, runE, pE, mE, gE⟩ := exit_reduce s4 p4
-    have lt : limbValue dD < 2 * limbValue dA :=
-      lt_of_lt_of_le dUp (le_trans (Nat.pow_le_pow_right Bpos (show Ld ≤ LW - 1 by omega)) (lowW (by omega)))
-    refine ⟨fin, _, _, runA.thenDo (rB1.thenDo runE), by omega, stF fin (fun x => by rw [mE, mB1]), ?_, ?_, ?_⟩
-    · rw [if_pos lt]; exact pE
-    · intro address o; rw [mE, mB1, frame3 address o]
-    · intro reg main; rw [gE, gB1, regs3 reg main]
-  have p4 : s4.pc = BitVec.ofNat 64 (4096 + 4 * 2228) := by rw [pB1, if_neg c1, p3]; decide
-  obtain ⟨rB2, pB2, mB2, gB2⟩ := run_bltu s4 2228 .x13 .x9 44 LW Ld (by omega) (by omega) p4 (by decide) rfl
-    (by rw [gB1, x13W]) (by rw [gB1, x9D])
-  set s5 := execInstrBr s4 (.BLTU .x13 .x9 44)
-  by_cases c2 : LW < Ld
-  · have p5 : s5.pc = BitVec.ofNat 64 (4096 + 4 * 2239) := by rw [pB2, if_pos c2, p4]; decide
-    obtain ⟨fin, runE, pE, mE, gE⟩ := exit_skip s5 p5
-    have nlt : ¬ limbValue dD < 2 * limbValue dA := by
-      have lo := AddSubWide.stores_lower dSt (by omega)
-      rw [← hLddef] at lo
-      have := Nat.pow_le_pow_right Bpos (show LW ≤ Ld - 1 by omega)
-      omega
-    refine ⟨fin, _, _, runA.thenDo (rB1.thenDo (rB2.thenDo runE)), by omega,
-      stF fin (fun x => by rw [mE, mB2, mB1]), ?_, ?_, ?_⟩
-    · rw [if_neg nlt]; exact pE
-    · intro address o; rw [mE, mB2, mB1, frame3 address o]
-    · intro reg main; rw [gE, gB2, gB1, regs3 reg main]
-  have eq : LW = Ld := by omega
-  have p5 : s5.pc = BitVec.ofNat 64 (4096 + 4 * 2229) := by rw [pB2, if_neg c2, p4]; decide
-  have run6 := run_preSeg s5 p5
-  have x13_5 : s5.getReg .x13 = BitVec.ofNat 64 LW := by rw [gB2, gB1, x13W]
-  obtain ⟨p6, x6_6, x7_6, m6, g6⟩ := preSeg_fields s5 p5 LW x13_5
-  have x12_5 : s5.getReg .x12 = workSlot 256 := by
-    rw [gB2, gB1, g3 .x12 (by decide) (by decide), x12']
-  have x11_5 : s5.getReg .x11 = workSlot Dn := by
-    rw [gB2, gB1, g3 .x11 (by decide) (by decide), x11']
-  have mem6 : ∀ x, (preSeg s5).getMem x = s3.getMem x := fun x => by rw [m6, mB2, mB1]
-  obtain ⟨fin, st7, c7, run7, cost7, p7, m7, g7⟩ :=
-    run_cmpLoop Dn LW (by omega) (by omega) (by omega) (dw a) dd (dw_lt a aLt) dLt LW (preSeg s5) le_rfl p6
-      (by rw [g6 .x12 (by decide) (by decide) (by decide), x12_5])
-      (by rw [x6_6, x12_5]) (by rw [x7_6, x11_5]) (fun x h1 h2 => by omega)
-      (fun x hx => by rw [mem6]; exact memW3 x hx) (fun x hx => by rw [mem6]; exact memD3 x (by omega))
-  refine ⟨fin, _, _, runA.thenDo (rB1.thenDo (rB2.thenDo (run6.thenDo run7))), by omega,
-    stF fin (fun x => by rw [m7, mem6]), ?_, ?_, ?_⟩
-  · rw [p7, valW, show arrVal dd LW = limbValue dD by rw [eq]; exact dVal]
-  · intro address o; rw [m7, mem6, frame3 address o]
-  · intro reg main
-    have n5 : reg ≠ .x5 := by rintro rfl; simp [MainRegister] at main
-    have n6 : reg ≠ .x6 := by rintro rfl; simp [MainRegister] at main
-    have n7 : reg ≠ .x7 := by rintro rfl; simp [MainRegister] at main
-    have n8 : reg ≠ .x8 := by rintro rfl; simp [MainRegister] at main
-    have n14 : reg ≠ .x14 := by rintro rfl; simp [MainRegister] at main
-    rw [g7 reg n5 n6 n7 n8, g6 reg n6 n7 n14, gB2, gB1, regs3 reg main]
+  -- exit to the nearest-quotient block
+  obtain ⟨fin, runE, pE, mE, gE⟩ := exit_nq s3 p3
+  refine ⟨fin, _, _, runA.thenDo runE, by omega, stF fin (fun x => by rw [mE]), pE, ?_, ?_⟩
+  · intro address o; rw [mE, frame3 address o]
+  · intro reg main; rw [gE, regs3 reg main]
 end HermiteSVP.RiscvCandidate.Probe

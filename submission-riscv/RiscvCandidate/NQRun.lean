@@ -330,7 +330,7 @@ theorem and_bit (n z : Nat) (hn : n ≤ 1) (hz : z ≤ 1) :
 def nqTailInstructions : List Instr :=
   [.LD .x8 .x6 0, .AND .x8 .x8 .x3, .ADD .x14 .x13 .x15, .SLTU .x14 .x8 .x14, .SUB .x12 .x12 .x14,
    .ADDI .x12 .x12 1, .SRLI .x12 .x12 1, .SLTU .x14 .x0 .x12, .AND .x5 .x5 .x14, .LUI .x10 528,
-   .SD .x10 .x5 0, .SD .x10 .x14 8, .SD .x10 .x12 16, .JAL .x0 (BitVec.ofInt 21 (-7056))]
+   .SD .x10 .x5 0, .SD .x10 .x14 8, .SD .x10 .x12 16, .JAL .x0 (BitVec.ofInt 21 (-7060))]
 def nqTailEnd (state : State) : State := nqTailInstructions.foldl execInstrBr state
 
 set_option maxRecDepth 100000 in
@@ -342,7 +342,8 @@ theorem nqTailEnd_fields (state : State) (L AL c b qh n : Nat) (hAL : AL < 2 ^ 3
     (r13 : state.getReg .x13 = BitVec.ofNat 64 c) (r15 : state.getReg .x15 = BitVec.ofNat 64 b)
     (r12 : state.getReg .x12 = BitVec.ofNat 64 qh) (r5 : state.getReg .x5 = BitVec.ofNat 64 n) :
     let m := (qh - (if AL < c + b then 1 else 0) + 1) / 2
-    (nqTailEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 214) ∧
+    (nqTailEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 213) ∧
+    (nqTailEnd state).getReg .x12 = BitVec.ofNat 64 m ∧
     (nqTailEnd state).getMem (0x210000#64 + 0#64) = BitVec.ofNat 64 (if (if 0 < m then 1 else 0) = 1 then n else 0) ∧
     (nqTailEnd state).getMem (0x210000#64 + 8#64) = BitVec.ofNat 64 (if 0 < m then 1 else 0) ∧
     (nqTailEnd state).getMem (0x210000#64 + 16#64) = BitVec.ofNat 64 m ∧
@@ -369,8 +370,9 @@ theorem nqTailEnd_fields (state : State) (L AL c b qh n : Nat) (hAL : AL < 2 ^ 3
     reg_set, mem_pc, reduceCtorEq, ↓reduceIte, pc, ext0, ext8, ext16, ext1', BitVec.add_zero,
     r6, r12, r13, r15, r5, mAL, BitVec.ofNat_add_ofNat, s1, s2, s3, s4, lui528, reg_zero, reg_setMem, mem_set, pc_setMem, MachineState.getMem_setReg]
   try simp only [s5, s5', s6]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · decide
+  · first | trivial | rfl
   · rw [if_neg (by decide), if_neg (by decide)]
   · rw [if_neg (by decide)]
   · first | trivial | rfl
@@ -416,29 +418,26 @@ theorem run_nqTail (state : State) (L : Nat) (hL : 16 + 8 * L + 8 ≤ 4096)
   exact h
 
 def nqZeroInstructions : List Instr :=
-  [.LUI .x10 528, .SD .x10 .x0 0, .SD .x10 .x0 8, .JAL .x0 (BitVec.ofInt 21 (-7072))]
+  [.ADDI .x12 .x0 0, .JAL .x0 (BitVec.ofInt 21 (-7068))]
 def nqZeroEnd (state : State) : State := nqZeroInstructions.foldl execInstrBr state
 
 theorem nqZeroEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1979)) :
-    (nqZeroEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 214) ∧
-    (nqZeroEnd state).getMem (0x210000#64) = 0#64 ∧
-    (nqZeroEnd state).getMem (0x210000#64 + 8#64) = 0#64 ∧
-    (∀ address, address ≠ 0x210000#64 → address ≠ 0x210000#64 + 8#64 →
-      (nqZeroEnd state).getMem address = state.getMem address) ∧
-    (∀ reg, reg ≠ .x10 → (nqZeroEnd state).getReg reg = state.getReg reg) := by
+    (nqZeroEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 213) ∧
+    (nqZeroEnd state).getReg .x12 = BitVec.ofNat 64 0 ∧
+    (∀ address, (nqZeroEnd state).getMem address = state.getMem address) ∧
+    (∀ reg, reg ≠ .x12 → (nqZeroEnd state).getReg reg = state.getReg reg) := by
   simp only [nqZeroEnd, nqZeroInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
-    reg_set, mem_pc, reduceCtorEq, ↓reduceIte, pc, ext0, ext8, BitVec.add_zero, lui528, reg_zero, reg_setMem,
-    mem_set, pc_setMem, MachineState.getMem_setReg]
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    reg_set, mem_pc, reduceCtorEq, ↓reduceIte, pc, ext0, BitVec.add_zero, reg_zero,
+    MachineState.getMem_setReg]
+  refine ⟨?_, ?_, ?_, ?_⟩
   · decide
-  · first | (rw [if_neg (by decide)]; done) | rw [if_neg (by decide)]; rfl | rfl | trivial
-  · first | rfl | trivial
-  · intro address h0 h8; rw [if_neg h8, if_neg h0]
-  · intro reg h10; cases reg <;> simp_all [reg_zero]
+  · first | rfl | trivial | decide
+  · intro address; first | rfl | trivial
+  · intro reg h12; cases reg <;> simp_all [reg_zero]
 
 theorem run_nqZero (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1979)) :
-    Runs Program.image state (nqZeroEnd state) 4 4 := by
-  have h := run_pathPriced nqZeroInstructions [1979,1980,1981,1982] state rfl
+    Runs Program.image state (nqZeroEnd state) 2 2 := by
+  have h := run_pathPriced nqZeroInstructions [1979,1980] state rfl
     (by intro i; fin_cases i <;> rfl)
     (by intro i; fin_cases i <;>
       simp [nqZeroInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega)
@@ -446,14 +445,6 @@ theorem run_nqZero (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 
     (by
       intro k; fin_cases k
       · rfl
-      · refine store_valid _ _ _ _ 272 0 (by decide) (by decide) (by decide) ?_
-        simp only [nqZeroInstructions, List.take, List.foldl_cons, List.foldl_nil, execInstrBr, reg_pc,
-          reg_set, reduceCtorEq, ↓reduceIte, lui528]
-        decide
-      · refine store_valid _ _ _ _ 272 8 (by decide) (by decide) (by decide) ?_
-        simp only [nqZeroInstructions, List.take, List.foldl_cons, List.foldl_nil, execInstrBr, reg_pc,
-          reg_set, reduceCtorEq, ↓reduceIte, lui528, reg_setMem]
-        decide
       · rfl)
   exact h
 
@@ -580,7 +571,8 @@ theorem run_nqMain (state : State) (index L La A D n : ℕ) (hi : index ≤ 8) (
       BitVec.ofNat 64 (A / B ^ j % B))
     (mn : state.getMem (workSlot 256) = BitVec.ofNat 64 n) :
     ∃ finish steps, Runs Program.image state finish steps (77 + 14 * L) ∧
-      finish.pc = BitVec.ofNat 64 (4096 + 4 * 214) ∧
+      finish.pc = BitVec.ofNat 64 (4096 + 4 * 213) ∧
+      finish.getReg .x12 = BitVec.ofNat 64 (((A - n) / D + 1) / 2) ∧
       finish.getMem (0x210000#64 + 0#64) = BitVec.ofNat 64
         (if (if 0 < ((A - n) / D + 1) / 2 then 1 else 0) = 1 then n else 0) ∧
       finish.getMem (0x210000#64 + 8#64) = BitVec.ofNat 64 (if 0 < ((A - n) / D + 1) / 2 then 1 else 0) ∧
@@ -696,13 +688,13 @@ theorem run_nqMain (state : State) (index L La A D n : ℕ) (hi : index ≤ 8) (
     rw [hregs4 .x5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), t5]
   have x12eq : s4.getReg .x12 = BitVec.ofNat 64 qh := by
     rw [hregs4 .x12 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), t12]
-  obtain ⟨pc5, w0, w8, w16, hmem5, hregs5⟩ :=
+  obtain ⟨pc5, x12F, w0, w8, w16, hmem5, hregs5⟩ :=
     nqTailEnd_fields s4 L (A / B ^ L) c b qh n ALlt (by omega) bb qh32 hn kle pc4 l6 mAL l13 l15 x12eq x5eq
   have run5 := run_nqTail s4 L (by omega) pc4 l6
-  rw [keq] at w0 w8 w16
+  rw [keq] at w0 w8 w16 x12F
   have run := (((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5
   rw [show 18 + 25 + 20 + 14 * L + 14 = 77 + 14 * L by ring] at run
-  refine ⟨_, _, run, pc5, w0, w8, w16, ?_, ?_⟩
+  refine ⟨_, _, run, pc5, x12F, w0, w8, w16, ?_, ?_⟩
   · intro address a0 a8 a16
     rw [hmem5 address a0 a8 a16, hmem4, hmem3, hmem2, hmem1]
   · intro reg main
@@ -759,16 +751,17 @@ theorem stores_result (st : State) (neg : Bool) (m : Nat) (hm : m < 2 ^ 32)
 open ExactDivMath in
 set_option maxRecDepth 100000 in
 theorem run_nqBlock (state : State) (index : Nat) (neg : Bool) (ad dd : List Nat) (hi : index ≤ 8)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 196)) (r24 : state.getReg .x24 = BitVec.ofNat 64 index)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1887)) (r24 : state.getReg .x24 = BitVec.ofNat 64 index)
     (sA : Stores state (workSlot 256) neg ad) (sD : Stores state (workSlot (192 + index)) false dd)
     (hdd : dd ≠ []) (hlen : dd.length ≤ 9)
     (hQ : (limbValue ad - (if neg then 1 else 0)) / limbValue dd ≤ 2 ^ 29) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 85 + 14 * dd.length ∧
-      finish.pc = BitVec.ofNat 64 (4096 + 4 * 214) ∧
-      Stores finish (workSlot 272)
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 84 + 14 * dd.length ∧
+      finish.pc = BitVec.ofNat 64 (4096 + 4 * 213) ∧
+      finish.getReg .x12 = BitVec.ofNat 64 (((limbValue ad - (if neg then 1 else 0)) / limbValue dd + 1) / 2) ∧
+      (0 < ((limbValue ad - (if neg then 1 else 0)) / limbValue dd + 1) / 2 → Stores finish (workSlot 272)
         (neg && decide (0 < ((limbValue ad - (if neg then 1 else 0)) / limbValue dd + 1) / 2))
         (if 0 < ((limbValue ad - (if neg then 1 else 0)) / limbValue dd + 1) / 2 then
-          [((limbValue ad - (if neg then 1 else 0)) / limbValue dd + 1) / 2] else []) ∧
+          [((limbValue ad - (if neg then 1 else 0)) / limbValue dd + 1) / 2] else [])) ∧
       (∀ address, (∀ off < 4096, address ≠ wordAddress (workSlot 272) off) →
         finish.getMem address = state.getMem address) ∧
       MainPreserved state finish := by
@@ -796,11 +789,11 @@ theorem run_nqBlock (state : State) (index : Nat) (neg : Bool) (ad dd : List Nat
   have mn : state.getMem (workSlot 256) = BitVec.ofNat 64 (if neg then 1 else 0) := by
     rw [sa0]; cases neg <;> rfl
   -- jump
-  have run0 := run_jal0 state 196 6764 pc (by decide) rfl
-  set s0 := execInstrBr state (.JAL .x0 6764)
-  have pc0 : s0.pc = BitVec.ofNat 64 (4096 + 4 * 1887) := by rw [jal0_pc, pc]; decide
-  have mem0 : ∀ a, s0.getMem a = state.getMem a := fun a => jal0_mem _ _ a
-  have regs0 : ∀ r, s0.getReg r = state.getReg r := fun r => jal0_regs _ _ r
+  have run0 : Runs Program.image state state 0 0 := Runs.zero _ _
+  let s0 := state
+  have pc0 : s0.pc = BitVec.ofNat 64 (4096 + 4 * 1887) := pc
+  have mem0 : ∀ a, s0.getMem a = state.getMem a := fun _ => rfl
+  have regs0 : ∀ r, s0.getReg r = state.getReg r := fun _ => rfl
   -- entry
   obtain ⟨pc1, e10, e11, e3, e4, emem, eregs⟩ := nqEntryEnd_fields s0 index hi pc0 (by rw [regs0, r24])
   have run1 := run_nqEntry s0 index hi pc0 (by rw [regs0, r24])
@@ -824,26 +817,19 @@ theorem run_nqBlock (state : State) (index : Nat) (neg : Bool) (ad dd : List Nat
       rw [pc1]; decide
     have mem2 : ∀ a, s2.getMem a = state.getMem a := fun a => (mem_pc s1 _ a).trans (mem1 a)
     have regs2 : ∀ r, s2.getReg r = s1.getReg r := fun r => reg_pc s1 _ r
-    obtain ⟨zpc, z0, z8, zmem, zregs⟩ := nqZeroEnd_fields s2 pc2
+    obtain ⟨zpc, z12, zmem, zregs⟩ := nqZeroEnd_fields s2 pc2
     have run3 := run_nqZero s2 pc2
     have small : limbValue ad < limbValue dd :=
       lt_of_lt_of_le hAhi (le_trans (Nat.pow_le_pow_right hBpos (by omega)) hDlo)
     have q0 : (limbValue ad - (if neg then 1 else 0)) / limbValue dd = 0 := Nat.div_eq_of_lt (by omega)
     rw [q0]
-    refine ⟨_, _, _, (run0.thenDo run1).thenDo (run2.thenDo run3), by omega, zpc, ?_, ?_, ?_⟩
-    · simp only [show ¬ (0 < (0 + 1) / 2) by decide, decide_false, Bool.and_false, if_false]
-      refine ⟨?_, ?_, by simp, by intro x hx; simp at hx, fun _ => rfl, fun e => absurd rfl e,
-        fun i => i.elim0⟩
-      · rw [show workSlot 272 = 0x210000#64 by decide, z0]; rfl
-      · rw [show workSlot 272 + 8 = 0x210000#64 + 8#64 by decide, z8]; rfl
-    · intro address out
-      have n0 := out 0 (by decide)
-      have n8 := out 8 (by decide)
-      rw [zmem address (by rw [show (0x210000#64 : BitVec 64) = wordAddress (workSlot 272) 0 by decide]; exact n0)
-        (by rw [show (0x210000#64 + 8#64 : BitVec 64) = wordAddress (workSlot 272) 8 by decide]; exact n8)]
+    refine ⟨_, _, _, (run0.thenDo run1).thenDo (run2.thenDo run3), by omega, zpc, z12,
+      fun h => absurd h (by decide), ?_, ?_⟩
+    · intro address _
+      rw [zmem address]
       exact mem2 address
     · intro r h
-      rw [zregs r (main_ne r h).2.2.2.2.2.2.2.2.1, regs2]
+      rw [zregs r (main_ne r h).2.2.2.2.2.2.2.2.2.2.1, regs2]
       exact regs1 r h
   · -- main path
     have ult : BitVec.ult (s1.getReg .x3) (s1.getReg .x4) = false := by
@@ -852,7 +838,7 @@ theorem run_nqBlock (state : State) (index : Nat) (neg : Bool) (ad dd : List Nat
     set s2 := s1.setPC (BitVec.ofNat 64 (4096 + 4 * (1893 + 1)))
     have regs2 : ∀ r, s2.getReg r = s1.getReg r := fun r => reg_pc s1 _ r
     have mem2 : ∀ a, s2.getMem a = state.getMem a := fun a => (mem_pc s1 _ a).trans (mem1 a)
-    obtain ⟨fin, steps, run3, pcF, w0, w8, w16, memF, regsF⟩ :=
+    obtain ⟨fin, steps, run3, pcF, x12F, w0, w8, w16, memF, regsF⟩ :=
       run_nqMain s2 index dd.length ad.length (limbValue ad) (limbValue dd) (if neg then 1 else 0) hi hL hlen
         (by omega) (by omega) hn hnA hDlo hDhi hAhi hQ rfl (by rw [regs2, x3]) (by rw [regs2, x4])
         (by rw [regs2, e10]) (by rw [regs2, e11])
@@ -860,8 +846,8 @@ theorem run_nqBlock (state : State) (index : Nat) (neg : Bool) (ad dd : List Nat
         (by intro j hj; rw [mem2]; exact stores_digit sA j hj)
         (by rw [mem2, mn])
     have mlt : ((limbValue ad - (if neg then 1 else 0)) / limbValue dd + 1) / 2 < 2 ^ 32 := by omega
-    refine ⟨fin, _, _, (run0.thenDo run1).thenDo (run2.thenDo run3), by omega, pcF,
-      stores_result fin neg _ mlt w0 w8 w16, ?_, ?_⟩
+    refine ⟨fin, _, _, (run0.thenDo run1).thenDo (run2.thenDo run3), by omega, pcF, x12F,
+      fun _ => stores_result fin neg _ mlt w0 w8 w16, ?_, ?_⟩
     · intro address out
       rw [memF address
         (by rw [show (0x210000#64 + 0#64 : BitVec 64) = wordAddress (workSlot 272) 0 by decide]; exact out 0 (by decide))

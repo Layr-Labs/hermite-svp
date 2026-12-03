@@ -169,7 +169,7 @@ def sizeReduceColumn (s : LLLState n m) (j k : Fin n) (hjk : j.val < k.val) :
     LLLState n m :=
   let νjk := (s.ν.getRow k).get j
   let dj1 := s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
-  if hreduce : 2 * Int.natAbs νjk > dj1 then
+  if hreduce : nearestQuotient νjk dj1 ≠ 0 then
     let r := nearestQuotient νjk dj1
     let b' := GramSchmidt.Int.sizeReduce s.b j k r
     let rowK :=
@@ -207,10 +207,10 @@ private theorem sizeReduceColumn_d (s : LLLState n m) (j k : Fin n)
     (hjk : j.val < k.val) :
     (s.sizeReduceColumn j k hjk).d = s.d := by
   unfold sizeReduceColumn
-  by_cases hreduce : 2 * Int.natAbs ((s.ν.getRow k).get j) >
-      s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
-  · simp [hreduce]
-  · simp [hreduce]
+  by_cases hreduce : nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0
+  · rw [dif_pos hreduce]
+  · rw [dif_neg hreduce]
 
 /-- `sizeReduceColumn_basis` states that a single size-reduction column step
 leaves the integer `basis` unchanged. -/
@@ -219,13 +219,13 @@ private theorem sizeReduceColumn_basis (s : LLLState n m) (j k : Fin n)
     GramSchmidt.Int.basis (s.sizeReduceColumn j k hjk).b =
       GramSchmidt.Int.basis s.b := by
   unfold sizeReduceColumn
-  by_cases hreduce : 2 * Int.natAbs ((s.ν.getRow k).get j) >
-      s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
-  · simp only [hreduce]
+  by_cases hreduce : nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0
+  · rw [dif_pos hreduce]
     exact GramSchmidt.Int.basis_sizeReduce s.b j k hjk
       (nearestQuotient ((s.ν.getRow k).get j)
         (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩))
-  · simp [hreduce]
+  · rw [dif_neg hreduce]
 
 /-- `sizeReduce_foldl_d` states that folding size-reduction column steps over a
 list of columns leaves the Gram determinant data `d` unchanged. -/
@@ -355,8 +355,8 @@ def swapStep (s : LLLState n m) (k : Nat) : LLLState n m :=
     (s : LLLState n m) (j k : Fin n) (hjk : j.val < k.val) (v : Vector Int m) :
     Matrix.memLattice (s.sizeReduceColumn j k hjk).b v ↔ Matrix.memLattice s.b v := by
   unfold sizeReduceColumn
-  by_cases hreduce : 2 * Int.natAbs ((s.ν.getRow k).get j) >
-      s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
+  by_cases hreduce : nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0
   · rw [dif_pos hreduce]
     have hne : j ≠ k := fun h => Nat.lt_irrefl j.val (h ▸ hjk)
     exact rowAdd_memLattice_iff s.b hne _ v

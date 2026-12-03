@@ -30,17 +30,17 @@ private theorem grow_bound {a p q : Nat} (bound : a ≤ 2^p) (le : p ≤ q) :
 
 theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     (j k : Fin n) (hjk : j.val < k.val) (nle : n ≤ 8)
-    (pc : state.pc = BitVec.ofNat 64 (4096+4*196))
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*1887))
     (rn : state.getReg .x18 = BitVec.ofNat 64 n)
     (rk : state.getReg .x19 = BitVec.ofNat 64 k.val)
     (rj : state.getReg .x20 = BitVec.ofNat 64 j.val)
     (rnext : state.getReg .x24 = BitVec.ofNat 64 (j.val+1))
     (before : NativeStored state s) (bounds : ColumnBounds s j k)
-    (reduce : columnReduces s j k)
     (doubleStored : StoresInt state (workSlot 256) (2*(s.ν.getRow k).get j))
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionDivisionBudget k.val (j.val+1) + reductionRowBudget j.val + reductionQuotientPrepBudget k.val (j.val+1) ∧
+      (¬columnReduces s j k → cycles ≤ reductionDivisionBudget k.val (j.val+1)) ∧
       ReduceColumnResult state finish s j k hjk := by
   let a := (s.ν.getRow k).get j
   let d := s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
@@ -78,6 +78,25 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     simp; omega
   have afterQ := before.workFrame nle lowFrame
   have qRegs := quotientResult.effect.main
+  by_cases reduce : columnReduces s j k
+  swap
+  · have qz : LLLState.nearestQuotient a d = 0 := not_not.mp reduce
+    refine ⟨quotientEnd,quotientSteps,quotientCycles,quotientRun,
+      by unfold reductionQuotientPrepBudget at quotientCost; omega,
+      fun _ => by unfold reductionQuotientPrepBudget at quotientCost; omega,?_,?_,?_,?_⟩
+    · have p := quotientResult.pc
+      rw [if_pos qz] at p
+      exact p
+    · rw [column_noop s j k hjk reduce]
+      exact afterQ
+    · exact qRegs.column
+    · exact quotientResult.effect.columnMemory k.val j.val
+        (by intro index hi; simp at hi; rcases hi with rfl|rfl|rfl|rfl|rfl <;> omega)
+  have qnz : LLLState.nearestQuotient a d ≠ 0 := reduce
+  have quotientPc : quotientEnd.pc = BitVec.ofNat 64 (4096+4*214) := by
+    have p := quotientResult.pc
+    rw [if_neg qnz] at p
+    exact p
   have sourceBasis : ∀ col, col < n →
       quotientEnd.getMem (basisSlot j.val col) = BitVec.ofInt 64 (rowValue s.b j col) := by
     intro col hc
@@ -114,13 +133,13 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
   obtain ⟨finish,rowSteps,rowCycles,rowRun,rowCost,rowResult⟩ :=
     run_reduceRows quotientEnd n k.val j.val q d a
       (rowValue s.b j) (rowValue s.b k) (rowValue s.ν j) (rowValue s.ν k)
-      quotientResult.pc
+      quotientPc
       ((qRegs .x18 (by simp [MainRegister])).trans rn)
       ((qRegs .x19 (by simp [MainRegister])).trans rk)
       ((qRegs .x20 (by simp [MainRegister])).trans rj)
       ((qRegs .x24 (by simp [MainRegister])).trans rnext)
       (by have := k.isLt; omega) nle k.isLt hjk
-      quotientResult.stored (afterQ.determinants ⟨j.val+1,by omega⟩)
+      (quotientResult.stored qnz) (afterQ.determinants ⟨j.val+1,by omega⟩)
       (afterQ.coefficients k j (by omega)) sourceBasis targetBasis sourceCoeff targetCoeff
       qBound dBound (grow_bound bounds.pivot (by
         unfold reductionCoefficientBits reductionPrefixBits reductionInitialBits reductionGrowthBits
@@ -133,7 +152,7 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
       (fun col hc => grow_bound (mul_abs_pow_bound q _ 27 (35*col+34) qSmall (sourceC col hc)) (by omega))
       ((qRegs .x2 (by simp [MainRegister])).trans sp)
   refine ⟨finish,quotientSteps+rowSteps,quotientCycles+rowCycles,
-    quotientRun.thenDo rowRun,by omega,rowResult.pc,?_,?_,?_⟩
+    quotientRun.thenDo rowRun,by omega,fun no => absurd reduce no,rowResult.pc,?_,?_,?_⟩
   · exact nativeStored_of_rows quotientEnd finish s j k hjk nle reduce afterQ rowResult
   · exact qRegs.column.trans rowResult.registers.column
   · exact (quotientResult.effect.columnMemory k.val j.val
@@ -149,7 +168,7 @@ theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionColumnCycleBudget k.val j.val - 3 ∧
-      (¬columnReduces s j k → cycles ≤ reductionProbeBudget k.val (j.val+1) + 1) ∧
+      (¬columnReduces s j k → cycles ≤ reductionProbeBudget k.val (j.val+1) + reductionDivisionBudget k.val (j.val+1) + 1) ∧
       ReduceColumnResult state finish s j k hjk := by
   let headerEnd := probeHeader state
   have header := probeHeader_fields state j.val pc rj
@@ -175,29 +194,17 @@ theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
   have probeNative := headerNative.workFrame nle (fun index hi =>
     probeResult.effect.memory index (by omega) (by simp; omega))
   have probeOne := probeResult.effect.frame 282 (by decide) (by simp) (oneStored.frame (headerFrame _))
-  by_cases reduce : columnReduces s j k
-  · have raw : s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩ <
-        2*((s.ν.getRow k).get j).natAbs := reduce
-    have probePc : probeEnd.pc = BitVec.ofNat 64 (4096+4*196) := by
-      simpa only [raw,ite_true] using probeResult.pc
-    obtain ⟨finish,bodySteps,bodyCycles,bodyRun,bodyCost,bodyResult⟩ :=
-      run_reducingColumnBody probeEnd s j k hjk nle probePc
-        ((probeRegs .x18 (by simp [MainRegister]) (by decide) (by decide)).trans rn)
-        ((probeRegs .x19 (by simp [MainRegister]) (by decide) (by decide)).trans rk)
-        ((probeRegs .x20 (by simp [MainRegister]) (by decide) (by decide)).trans rj)
-        ((probeResult.effect.main .x24 (by simp [MainRegister])).trans header.2.1)
-        probeNative bounds reduce probeResult.doubled probeOne
-        ((probeRegs .x2 (by simp [MainRegister]) (by decide) (by decide)).trans sp)
-    exact ⟨finish,1+probeSteps+bodySteps,1+probeCycles+bodyCycles,
-      ((run_probeHeader state pc).thenDo probeRun).thenDo bodyRun,by unfold reductionColumnCycleBudget; omega,
-      (fun no => False.elim (no reduce)),bodyResult.pc,bodyResult.native,probeRegs.trans bodyResult.registers,
-      probeMemory.trans bodyResult.memory⟩
-  · refine ⟨probeEnd,1+probeSteps,1+probeCycles,(run_probeHeader state pc).thenDo probeRun,
-      by unfold reductionColumnCycleBudget; omega,(fun _ => by omega),?_,?_,probeRegs,probeMemory⟩
-    · have raw : ¬s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩ <
-          2*((s.ν.getRow k).get j).natAbs := reduce
-      simpa only [raw,ite_false] using probeResult.pc
-    · rw [column_noop s j k hjk reduce]
-      exact probeNative
+  obtain ⟨finish,bodySteps,bodyCycles,bodyRun,bodyCost,bodyNoop,bodyResult⟩ :=
+    run_reducingColumnBody probeEnd s j k hjk nle probeResult.pc
+      ((probeRegs .x18 (by simp [MainRegister]) (by decide) (by decide)).trans rn)
+      ((probeRegs .x19 (by simp [MainRegister]) (by decide) (by decide)).trans rk)
+      ((probeRegs .x20 (by simp [MainRegister]) (by decide) (by decide)).trans rj)
+      ((probeResult.effect.main .x24 (by simp [MainRegister])).trans header.2.1)
+      probeNative bounds probeResult.doubled probeOne
+      ((probeRegs .x2 (by simp [MainRegister]) (by decide) (by decide)).trans sp)
+  exact ⟨finish,1+probeSteps+bodySteps,1+probeCycles+bodyCycles,
+    ((run_probeHeader state pc).thenDo probeRun).thenDo bodyRun,by unfold reductionColumnCycleBudget; omega,
+    (fun no => by have := bodyNoop no; omega),bodyResult.pc,bodyResult.native,probeRegs.trans bodyResult.registers,
+    probeMemory.trans bodyResult.memory⟩
 
 end HermiteSVP.RiscvCandidate.MainExecution

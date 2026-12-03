@@ -1002,8 +1002,8 @@ and the Gram-determinants are unchanged (`gramDet_sizeReduce`). -/
 /-- Field projection: `sizeReduceColumn`'s `.b` field under the reducing branch. -/
 private theorem sizeReduceColumn_b_reduce (s : LLLState n m) (j k : Fin n)
     (hjk : j.val < k.val)
-    (hreduce : 2 * Int.natAbs ((s.ν.getRow k).get j) >
-      s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) :
+    (hreduce : nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0) :
     (s.sizeReduceColumn j k hjk).b =
       GramSchmidt.Int.sizeReduce s.b j k
         (nearestQuotient ((s.ν.getRow k).get j)
@@ -1016,8 +1016,8 @@ private theorem sizeReduceColumn_d_eq (s : LLLState n m) (j k : Fin n)
     (s.sizeReduceColumn j k hjk).d = s.d := by
   unfold sizeReduceColumn
   by_cases hreduce :
-      2 * Int.natAbs ((s.ν.getRow k).get j) >
-        s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
+      nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0
   · rw [dif_pos hreduce]
   · rw [dif_neg hreduce]
 
@@ -1027,8 +1027,8 @@ the integer nearest quotient `r` as an explicit parameter so callers can
 keep it opaque. -/
 private theorem sizeReduceColumn_ν_get_k (s : LLLState n m) (j k : Fin n)
     (hjk : j.val < k.val)
-    (hreduce : 2 * Int.natAbs ((s.ν.getRow k).get j) >
-      s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩)
+    (hreduce : nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0)
     (r : Int)
     (hr : r = nearestQuotient ((s.ν.getRow k).get j)
       (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩)) :
@@ -1047,8 +1047,8 @@ private theorem sizeReduceColumn_ν_get_k (s : LLLState n m) (j k : Fin n)
 under the reducing branch (unchanged). -/
 private theorem sizeReduceColumn_ν_get_ne (s : LLLState n m) (j k : Fin n)
     (hjk : j.val < k.val)
-    (hreduce : 2 * Int.natAbs ((s.ν.getRow k).get j) >
-      s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩)
+    (hreduce : nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0)
     (i : Fin n) (hi : i ≠ k) :
     (s.sizeReduceColumn j k hjk).ν.getRow i = s.ν.getRow i := by
   unfold sizeReduceColumn; rw [dif_pos hreduce]
@@ -1059,8 +1059,8 @@ theorem sizeReduceColumn_valid (s : LLLState n m) (j k : Fin n)
     (hjk : j.val < k.val) (hvalid : s.Valid) :
     (s.sizeReduceColumn j k hjk).Valid := by
   by_cases hreduce :
-      2 * Int.natAbs ((s.ν.getRow k).get j) >
-        s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
+      nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0
   · -- The reducing branch.  Let r be the integer nearest quotient.
     -- Bridges from Valid to the Mathlib-side scaledCoeffs/gramDet.
     have hν_at : ∀ (i : Fin n) (j' : Fin n), j'.val < i.val →
@@ -1249,8 +1249,8 @@ private theorem sizeReduceColumn_b_gramDet (s : LLLState n m) (j k : Fin n)
       GramSchmidt.Int.gramDet s.b t ht := by
   unfold sizeReduceColumn
   by_cases hreduce :
-      2 * Int.natAbs ((s.ν.getRow k).get j) >
-        s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
+      nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0
   · rw [dif_pos hreduce]
     exact GramSchmidt.Int.gramDet_sizeReduce s.b j k hjk _ t ht
   · rw [dif_neg hreduce]
@@ -1270,8 +1270,8 @@ private theorem sizeReduceColumn_ν_pivot_bound (s : LLLState n m) (j k : Fin n)
     2 * Int.natAbs (((s.sizeReduceColumn j k hjk).ν.getRow k).get j) ≤
       s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩ := by
   by_cases hreduce :
-      2 * Int.natAbs ((s.ν.getRow k).get j) >
-        s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
+      nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0
   · rw [sizeReduceColumn_ν_get_k s j k hjk hreduce _ rfl]
     rw [show ∀ (xs : Vector Int n) (x : Int),
             (xs.set j.val x j.isLt).get j = x from
@@ -1280,7 +1280,10 @@ private theorem sizeReduceColumn_ν_pivot_bound (s : LLLState n m) (j k : Fin n)
   · have h_eq : s.sizeReduceColumn j k hjk = s := by
       unfold sizeReduceColumn; rw [dif_neg hreduce]
     rw [h_eq]
-    exact Nat.le_of_not_lt hreduce
+    have zero := not_not.mp hreduce
+    have residue := nearestQuotient_residue_bound ((s.ν.getRow k).get j) _ hdpos
+    rw [zero, zero_mul, sub_zero] at residue
+    exact residue
 
 /-- Single-column preservation of `ν[k][l]` for columns `l` strictly above
 the pivot `j`. -/
@@ -1288,8 +1291,8 @@ private theorem sizeReduceColumn_ν_get_above_pivot (s : LLLState n m)
     (j k : Fin n) (hjk : j.val < k.val) (l : Fin n) (hjl : j.val < l.val) :
     ((s.sizeReduceColumn j k hjk).ν.getRow k).get l = (s.ν.getRow k).get l := by
   by_cases hreduce :
-      2 * Int.natAbs ((s.ν.getRow k).get j) >
-        s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
+      nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0
   · rw [sizeReduceColumn_ν_get_k s j k hjk hreduce _ rfl]
     have hj_ne_l : j.val ≠ l.val := Nat.ne_of_lt hjl
     rw [show ∀ (xs : Vector Int n) (x : Int),
@@ -1420,6 +1423,120 @@ theorem sizeReduce_ν_bound (s : LLLState n m) (k : Nat) (hk : k < n)
   rw [dif_pos hk]
   simpa [Fin.foldr_eq_finRange_foldr] using
     sizeReduce_foldl_size_reduced k hk (List.finRange k).reverse
+      (pairwise_finRange_reverse_lt k)
+      s hvalid hind ⟨j, hj⟩ (List.mem_reverse.mpr (List.mem_finRange _))
+
+private theorem nearestQuotient_residue_zero (νjk : Int) (dj1 : Nat) (hdpos : 0 < dj1) :
+    nearestQuotient (νjk - nearestQuotient νjk dj1 * Int.ofNat dj1) dj1 = 0 := by
+  unfold nearestQuotient
+  have hnn : (0 : Int) ≤ 2 * Int.ofNat dj1 := by
+    have : (0 : Int) ≤ Int.ofNat dj1 := Int.natCast_nonneg dj1
+    omega
+  have hne : (2 * Int.ofNat dj1 : Int) ≠ 0 := by
+    have : (0 : Int) < Int.ofNat dj1 := by
+      show (0 : Int) < (dj1 : Int)
+      exact_mod_cast hdpos
+    omega
+  rw [Int.fdiv_eq_ediv_of_nonneg _ hnn, Int.fdiv_eq_ediv_of_nonneg _ hnn]
+  set q := (2 * νjk + Int.ofNat dj1) / (2 * Int.ofNat dj1)
+  have shift : 2 * (νjk - q * Int.ofNat dj1) + Int.ofNat dj1 =
+      (2 * νjk + Int.ofNat dj1) + (-q) * (2 * Int.ofNat dj1) := by ring
+  rw [shift, Int.add_mul_ediv_right _ _ hne]
+  ring
+
+/-- Per-column quotient: after `sizeReduceColumn` at pivot `j`, the nearest quotient of
+`ν[k][j]` by `d[j+1]` is zero. -/
+private theorem sizeReduceColumn_ν_pivot_quotient (s : LLLState n m) (j k : Fin n)
+    (hjk : j.val < k.val)
+    (hdpos : 0 < s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) :
+    nearestQuotient (((s.sizeReduceColumn j k hjk).ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) = 0 := by
+  by_cases hreduce :
+      nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0
+  · rw [sizeReduceColumn_ν_get_k s j k hjk hreduce _ rfl]
+    rw [show ∀ (xs : Vector Int n) (x : Int),
+            (xs.set j.val x j.isLt).get j = x from
+          fun xs x => Vector.getElem_set_self j.isLt]
+    exact nearestQuotient_residue_zero _ _ hdpos
+  · have h_eq : s.sizeReduceColumn j k hjk = s := by
+      unfold sizeReduceColumn; rw [dif_neg hreduce]
+    rw [h_eq]
+    exact not_not.mp hreduce
+
+private theorem sizeReduce_foldl_quotient_zero {n m : Nat}
+    (k : Nat) (hk : k < n) :
+    ∀ (xs : List (Fin k)),
+      xs.Pairwise (fun a b : Fin k => b.val < a.val) →
+      ∀ (s' : LLLState n m), s'.Valid → s'.b.independent →
+        ∀ e ∈ xs,
+          nearestQuotient
+              (((xs.foldl
+                  (fun state j =>
+                    let jFin : Fin n := ⟨j.val, Nat.lt_trans j.isLt hk⟩
+                    state.sizeReduceColumn jFin ⟨k, hk⟩ j.isLt)
+                  s').ν.getRow ⟨k, hk⟩).get
+                ⟨e.val, Nat.lt_trans e.isLt hk⟩)
+            (s'.d.get ⟨e.val + 1, Nat.succ_lt_succ (Nat.lt_trans e.isLt hk)⟩) = 0 := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro _ s' _ _ e he
+    exact absurd he List.not_mem_nil
+  | cons j js ih =>
+    intro hpairwise s' hvalid hind e he
+    have hpairwise' : js.Pairwise (fun a b : Fin k => b.val < a.val) :=
+      List.Pairwise.tail hpairwise
+    have hj_gt_js : ∀ l ∈ js, l.val < j.val := by
+      intro l hl
+      have := List.rel_of_pairwise_cons hpairwise hl
+      exact this
+    simp only [List.foldl_cons]
+    set jFin : Fin n := ⟨j.val, Nat.lt_trans j.isLt hk⟩ with hjFin_def
+    have hjFinLt : jFin.val < k := j.isLt
+    set s'' : LLLState n m := s'.sizeReduceColumn jFin ⟨k, hk⟩ hjFinLt with hs''_def
+    by_cases h_eq : e = j
+    · subst h_eq
+      have hdpos :
+          0 < s'.d.get ⟨jFin.val + 1, Nat.succ_lt_succ jFin.isLt⟩ := by
+        have := hvalid.d_eq (jFin.val + 1) (Nat.succ_lt_succ jFin.isLt)
+        rw [this]
+        exact hind ⟨jFin.val, jFin.isLt⟩
+      have hpivot :=
+        sizeReduceColumn_ν_pivot_quotient s' jFin ⟨k, hk⟩ hjFinLt hdpos
+      have hpres :=
+        sizeReduce_foldl_preserves_ν_above k hk
+          (⟨e.val, Nat.lt_trans e.isLt hk⟩ : Fin n) js
+          s'' hj_gt_js
+      show nearestQuotient ((((js.foldl _ s'').ν.getRow ⟨k, hk⟩).get _)) _ = 0
+      rw [hpres]
+      exact hpivot
+    · have he_js : e ∈ js := by
+        rcases List.mem_cons.mp he with h | h
+        · exact absurd h h_eq
+        · exact h
+      have hd_step := sizeReduceColumn_d_get s' jFin ⟨k, hk⟩ hjFinLt
+        ⟨e.val + 1, Nat.succ_lt_succ (Nat.lt_trans e.isLt hk)⟩
+      rw [← hd_step]
+      exact ih hpairwise' s''
+        (sizeReduceColumn_valid s' jFin ⟨k, hk⟩ hjFinLt hvalid)
+        (sizeReduceColumn_independent s' jFin ⟨k, hk⟩ hjFinLt hind)
+        e he_js
+
+/-- After `s.sizeReduce k`, every column `j < k` of row `k` has nearest quotient zero:
+no column of the row would reduce again. -/
+theorem sizeReduce_quotient_zero (s : LLLState n m) (k : Nat) (hk : k < n)
+    (hvalid : s.Valid) (hind : s.b.independent) :
+    ∀ (j : Nat) (hj : j < k),
+      let kFin : Fin n := ⟨k, hk⟩
+      let jFin : Fin n := ⟨j, Nat.lt_trans hj hk⟩
+      nearestQuotient (((s.sizeReduce k).ν.getRow kFin).get jFin)
+        (s.d.get ⟨j + 1, Nat.succ_lt_succ (Nat.lt_trans hj hk)⟩) = 0 := by
+  intro j hj
+  unfold sizeReduce
+  rw [dif_pos hk]
+  simpa [Fin.foldr_eq_finRange_foldr] using
+    sizeReduce_foldl_quotient_zero k hk (List.finRange k).reverse
       (pairwise_finRange_reverse_lt k)
       s hvalid hind ⟨j, hj⟩ (List.mem_reverse.mpr (List.mem_finRange _))
 
@@ -2072,8 +2189,8 @@ private theorem sizeReduceColumn_coeffs_row_of_ne (s : LLLState n m) (j k : Fin 
       (GramSchmidt.Int.coeffs s.b).row i := by
   unfold sizeReduceColumn
   by_cases hreduce :
-      2 * Int.natAbs ((s.ν.getRow k).get j) >
-        s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
+      nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0
   · rw [dif_pos hreduce]
     exact GramSchmidt.Int.coeffs_sizeReduce_other_row s.b j k hjk _ i hik
   · rw [dif_neg hreduce]

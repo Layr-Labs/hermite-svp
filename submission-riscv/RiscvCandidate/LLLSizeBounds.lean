@@ -171,8 +171,8 @@ theorem sizeReduceColumn_active_bound {n m : Nat} (s : LLLState n m) (j k : Fin 
   have rbound : r.natAbs ≤ A + 1 :=
     (nearestQuotient_abs_le _ _ dpositive).trans (Nat.add_le_add_right (active.1 j) 1)
   have enlarges : A ≤ A * (2 * (U + 1)) := by nlinarith
-  by_cases reduce : 2 * ((s.ν.getRow k).get j).natAbs >
-      s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
+  by_cases reduce : LLLState.nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0
   · have nuRow : (s.sizeReduceColumn j k hjk).ν.getRow k =
         (Fin.foldl j.val
           (fun (row : _root_.Vector Int n) (l : Fin j.val) =>
@@ -215,8 +215,8 @@ theorem sizeReduceColumn_other_row {n m : Nat} (s : LLLState n m) (j k i : Fin n
     (hjk : j.val < k.val) (different : i ≠ k) (U : Nat)
     (bounded : ActiveRowBound s i U) :
     ActiveRowBound (s.sizeReduceColumn j k hjk) i U := by
-  by_cases reduce : 2 * ((s.ν.getRow k).get j).natAbs >
-      s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
+  by_cases reduce : LLLState.nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0
   · constructor
     · intro l
       have row_eq : (s.sizeReduceColumn j k hjk).ν.getRow i = s.ν.getRow i := by
@@ -646,8 +646,8 @@ theorem swapStep_upper_eq {n m : Nat} (s : LLLState n m) (k : Nat) :
 theorem sizeReduceColumn_upper_eq {n m : Nat} (s : LLLState n m) (j k : Fin n)
     (hjk : j.val < k.val) : UpperTriangleEq (s.sizeReduceColumn j k hjk).ν s.ν := by
   intro i col upper
-  by_cases reduce : 2 * ((s.ν.getRow k).get j).natAbs >
-      s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
+  by_cases reduce : LLLState.nearestQuotient ((s.ν.getRow k).get j)
+      (s.d.get ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩) ≠ 0
   · by_cases same : i = k
     · subst i
       let r := LLLState.nearestQuotient ((s.ν.getRow k).get j)

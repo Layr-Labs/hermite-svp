@@ -5,6 +5,7 @@ import RiscvCandidate.NQRun
 /-! Actual machine computation of the nearest quotient used by native LLL. -/
 namespace HermiteSVP.RiscvCandidate.MainExecution
 open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout Hex.Internal
+open ExactDiv (reg_pc mem_pc reg_zero)
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
@@ -14,12 +15,12 @@ theorem nearestQuotient_ediv (a : Int) (d : Nat) :
   exact Int.fdiv_eq_ediv_of_nonneg _ (Int.mul_nonneg (by decide) (Int.natCast_nonneg d))
 
 structure QuotientResult (start finish : State) (value : Int) : Prop where
-  stored : StoresInt finish (workSlot 272) value
-  pc : finish.pc = BitVec.ofNat 64 (4096 + 4 * 214)
+  stored : value ≠ 0 → StoresInt finish (workSlot 272) value
+  pc : finish.pc = BitVec.ofNat 64 (4096 + 4 * (if value = 0 then 288 else 214))
   effect : WorkEffect start finish [257,258,272,280,281]
 
 theorem run_nearestQuotient (state : State) (index rank : Nat) (a : Int) (d : Nat)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 196))
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 1887))
     (counter : state.getReg .x24 = BitVec.ofNat 64 index)
     (indexBound : index ≤ 8) (rankBound : rank ≤ 7)
     (doubleStored : StoresInt state (workSlot 256) (2*a))
@@ -97,22 +98,51 @@ theorem run_nearestQuotient (state : State) (index rank : Nat) (a : Int) (d : Na
     rw [hm] at h2
     generalize (limbValue ad - (if neg then 1 else 0)) / limbValue dd = Q at h2 ⊢
     omega
-  obtain ⟨finish, steps, cycles, run, cost, pcF, stored, frame, main⟩ :=
+  obtain ⟨nqEnd, steps, cycles, run, cost, pcN, x12N, stored, frame, main⟩ :=
     ExactDiv.run_nqBlock state index neg ad dd indexBound pc counter sA sD hdd len9 hQ
-  refine ⟨finish, steps, cycles, run, ?_, ⟨?_, pcF, ?_⟩⟩
+  rw [← hm] at x12N stored
+  have zeroIff : LLLState.nearestQuotient a d = 0 ↔ m = 0 := by
+    rw [nearestEq]; cases neg <;> simp
+  by_cases mz : m = 0
+  · have same : nqEnd.getReg .x12 = nqEnd.getReg .x0 := by rw [x12N, mz]; rfl
+    have runB := ExactDiv.run_beq_taken nqEnd 213 .x12 .x0 (BitVec.ofInt 13 300) pcN (by decide) rfl same
+    refine ⟨_, steps + 1, cycles + 1, run.thenDo runB, ?_, ⟨fun h => absurd (zeroIff.2 mz) h, ?_, ?_⟩⟩
+    · unfold reductionDivisionBudget reductionQuotientPrepBudget
+      have : 14 * dd.length ≤ 14 * (35 * index / 32 + 1) := Nat.mul_le_mul_left _ (by omega)
+      omega
+    · rw [if_pos (zeroIff.2 mz)]
+      show nqEnd.pc + signExtend13 (BitVec.ofInt 13 300) = _
+      rw [pcN]; decide
+    · refine ⟨fun reg h => (reg_pc _ _ reg).trans (main reg h), ?_⟩
+      intro i hi out offset hoff
+      rw [mem_pc]
+      apply frame
+      intro off hoffs
+      have ne : i ≠ 272 := by intro e; subst e; simp at out
+      exact ExactDiv.slots_ne i 272 offset off hi (by decide) hoff hoffs ne
+  have different : nqEnd.getReg .x12 ≠ nqEnd.getReg .x0 := by
+    rw [x12N, reg_zero]
+    intro e
+    have h := congrArg BitVec.toNat e
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show m < 2 ^ 64 by omega)] at h
+    simp at h
+    exact mz h
+  have runB := ExactDiv.run_beq_fall nqEnd 213 .x12 .x0 (BitVec.ofInt 13 300) pcN (by decide) rfl different
+  refine ⟨_, steps + 1, cycles + 1, run.thenDo runB, ?_, ⟨?_, ?_, ?_⟩⟩
   · unfold reductionDivisionBudget reductionQuotientPrepBudget
     have : 14 * dd.length ≤ 14 * (35 * index / 32 + 1) := Nat.mul_le_mul_left _ (by omega)
     omega
-  · refine ⟨_, _, stored, ?_⟩
-    rw [nearestEq, ← hm]
-    by_cases h : 0 < m
-    · simp only [h, decide_true, Bool.and_true, ↓reduceIte]
-      cases neg <;> simp [signedLimbValue, limbValue]
-    · have m0 : m = 0 := Nat.eq_zero_of_not_pos h
-      simp only [h, decide_false, Bool.and_false, ↓reduceIte, m0]
-      cases neg <;> simp [signedLimbValue, limbValue]
-  · refine ⟨main, ?_⟩
+  · intro _
+    have mpos : 0 < m := Nat.pos_of_ne_zero mz
+    refine ⟨_, _, MulWide.stores_congr (fun x => mem_pc nqEnd _ x) _ _ _ (stored mpos), ?_⟩
+    rw [nearestEq]
+    simp only [mpos, decide_true, Bool.and_true, ↓reduceIte]
+    cases neg <;> simp [signedLimbValue, limbValue]
+  · rw [if_neg (fun h => mz (zeroIff.1 h))]
+    rfl
+  · refine ⟨fun reg h => (reg_pc _ _ reg).trans (main reg h), ?_⟩
     intro i hi out offset hoff
+    rw [mem_pc]
     apply frame
     intro off hoffs
     have ne : i ≠ 272 := by intro e; subst e; simp at out

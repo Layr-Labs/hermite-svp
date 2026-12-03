@@ -62,9 +62,10 @@ def reductionRowBudget (column : Nat) : Nat :=
   110 + coefRowCost column + 3 +
     pivotCycleBudget (35 * (column + 1)) (35 * (column + 1) + 27)
 
-/-- The probe block (word 177 → 2194): store `2a` by a shift loop, then compare with `d`. -/
+/-- The probe block (word 177 → 2194): store `2a` by a shift loop, then enter the
+nearest-quotient block at 1887. -/
 def reductionProbeBudget (rank index : Nat) : Nat :=
-  39 + 15 * (reductionCoefficientBits rank index / 32 + 1)
+  25 + 9 * (reductionCoefficientBits rank index / 32 + 1)
 
 /-- No separate preparation: the block reads `2a` and `d` directly. -/
 def reductionQuotientPrepBudget (_rank _index : Nat) : Nat := 0
@@ -79,7 +80,8 @@ def reductionSweepBudget (rank : Nat) : Nat → Nat
 
 def reductionNoopBudget (rank : Nat) : Nat → Nat
   | 0 => 0
-  | count+1 => reductionNoopBudget rank count + (reductionProbeBudget rank (count+1) + 4)
+  | count+1 => reductionNoopBudget rank count +
+      (reductionProbeBudget rank (count+1) + reductionDivisionBudget rank (count+1) + 4)
 
 theorem reductionNoopBudget_le (rank count : Nat) :
     reductionNoopBudget rank count ≤ reductionSweepBudget rank count := by
@@ -91,7 +93,8 @@ theorem reductionNoopBudget_le (rank count : Nat) :
     omega
 
 def pricedReductionColumn (rank column : Nat) (skip : Bool) : Nat :=
-  if skip then reductionProbeBudget rank (column+1) + 4 else reductionColumnCycleBudget rank column
+  if skip then reductionProbeBudget rank (column+1) + reductionDivisionBudget rank (column+1) + 4
+  else reductionColumnCycleBudget rank column
 
 def pricedReductionSweep (rank count : Nat) (skip : Bool) : Nat :=
   if skip then reductionNoopBudget rank count else reductionSweepBudget rank count

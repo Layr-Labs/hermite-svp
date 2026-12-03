@@ -10,7 +10,8 @@ def columnQuotient {n m : Nat} (s : LLLState n m) (j k : Fin n) : Int :=
   LLLState.nearestQuotient ((s.ν.getRow k).get j)
     (s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩)
 def columnReduces {n m : Nat} (s : LLLState n m) (j k : Fin n) : Prop :=
-  s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩ < 2*((s.ν.getRow k).get j).natAbs
+  LLLState.nearestQuotient ((s.ν.getRow k).get j)
+    (s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩) ≠ 0
 
 def RowNoops {n m : Nat} (s : LLLState n m) (row : Fin n) : Prop :=
   ∀ col : Fin n, col.val < row.val → ¬columnReduces s col row

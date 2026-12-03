@@ -10,7 +10,7 @@ set_option maxHeartbeats 1000000
 
 structure ProbeResult (start finish : State) (a : Int) (d : Nat) : Prop where
   doubled : StoresInt finish (workSlot 256) (2*a)
-  pc : finish.pc = BitVec.ofNat 64 (4096+4*(if d < 2*a.natAbs then 196 else 288))
+  pc : finish.pc = BitVec.ofNat 64 (4096+4*1887)
   effect : WorkEffect start finish [256]
 
 theorem run_probe (state : State) (k j : Nat) (a : Int) (d : Nat)
@@ -43,7 +43,7 @@ theorem run_probe (state : State) (k j : Nat) (a : Int) (d : Nat)
   refine ⟨fin, st, cy, run, by unfold reductionProbeBudget; omega, ⟨sA, wl, wSt, ?_⟩, ?_, ?_⟩
   · rw [← aVal]; unfold signedLimbValue
     cases sA <;> simp only [wVal, Bool.false_eq_true, ite_false, ite_true] <;> push_cast <;> ring
-  · rw [fpc, aAbs, dAbs]
+  · exact fpc
   · refine ⟨fregs, fun index hi hn offset ho => fmem _ (fun off o => ?_)⟩
     exact ExactDiv.slots_ne index 256 offset off hi (by norm_num) ho o (by simpa using hn)
 

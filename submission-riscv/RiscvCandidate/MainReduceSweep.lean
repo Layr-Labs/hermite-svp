@@ -98,7 +98,7 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
         omega
       | true =>
         have cheap := noopCost (already rfl j index.isLt)
-        change columnCycles ≤ reductionProbeBudget k.val (count+1) + 1 at cheap
+        change columnCycles ≤ reductionProbeBudget k.val (count+1) + reductionDivisionBudget k.val (count+1) + 1 at cheap
         simp only [pricedReductionColumn,if_true]
         omega
     have columnCounter := (columnResult.registers .x20 (by simp [MainRegister])

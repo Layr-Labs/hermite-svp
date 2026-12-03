@@ -47,15 +47,15 @@ theorem movedRowNoops {n : Nat} (s : LLLState n n) (k : Fin n)
     change j.val < k.val-1 at earlier
     change j.val+1 ≠ k.val
     omega
-  change (reduced.swapStep k.val).d.get determinant <
-    2 * ((((reduced.swapStep k.val).ν.getRow (previousRow k)).get j).natAbs) at reducing
+  change LLLState.nearestQuotient (((reduced.swapStep k.val).ν.getRow (previousRow k)).get j)
+    ((reduced.swapStep k.val).d.get determinant) ≠ 0 at reducing
   rw [NativeSwap.determinant_get reduced k positive determinant,if_neg unchanged,
     NativeSwap.coefficients_previous reduced k positive j,if_pos earlier] at reducing
   dsimp only [reduced] at reducing
   rw [LLLState.sizeReduce_d] at reducing
-  have bounded := LLLState.sizeReduce_ν_bound s k.val k.isLt valid independent j.val smaller
-  change 2 * ((reduced.ν.getRow k).get j).natAbs ≤ s.d.get determinant at bounded
-  exact (Nat.not_lt_of_ge bounded) reducing
+  have zero := LLLState.sizeReduce_quotient_zero s k.val k.isLt valid independent j.val smaller
+  change LLLState.nearestQuotient ((reduced.ν.getRow k).get j) (s.d.get determinant) = 0 at zero
+  exact reducing zero
 
 /-- The current row is running and only probes its columns: the machine may enter the
 iteration at the skip head (image word 179), which bypasses the descending sweep. -/
