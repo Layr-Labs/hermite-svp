@@ -32,7 +32,7 @@ theorem ColumnMemory.widen {a b : State} {k j upper : Nat}
   exact memory index hi ⟨outside.1,outside.2.1,fun col hc => outside.2.2 col (by omega)⟩
 
 def SweepRegisters (start finish : State) : Prop :=
-  ∀ reg, MainRegister reg → reg ≠ .x20 → reg ≠ .x21 → reg ≠ .x24 →
+  ∀ reg, SweepKept reg → reg ≠ .x20 → reg ≠ .x21 → reg ≠ .x24 →
     finish.getReg reg = start.getReg reg
 theorem SweepRegisters.trans {a b c : State}
     (ab : SweepRegisters a b) (bc : SweepRegisters b c) : SweepRegisters a c :=

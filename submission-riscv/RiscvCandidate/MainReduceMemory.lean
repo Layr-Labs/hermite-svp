@@ -17,7 +17,7 @@ def ColumnMemory (start finish : State) (k j : Nat) : Prop :=
     SlotMemoryEq start finish (workSlot index)
 
 def ColumnRegisters (start finish : State) : Prop :=
-  ∀ reg, MainRegister reg → reg ≠ .x21 → reg ≠ .x24 →
+  ∀ reg, SweepKept reg → reg ≠ .x21 → reg ≠ .x24 →
     finish.getReg reg = start.getReg reg
 
 theorem ColumnMemory.refl (state : State) (k j : Nat) : ColumnMemory state state k j :=
@@ -39,7 +39,7 @@ theorem ColumnRegisters.trans {a b c : State}
     (ab : ColumnRegisters a b) (bc : ColumnRegisters b c) : ColumnRegisters a c :=
   fun reg main n21 n24 => (bc reg main n21 n24).trans (ab reg main n21 n24)
 theorem MainPreserved.column {a b : State} (main : MainPreserved a b) : ColumnRegisters a b :=
-  fun reg h _ _ => main reg h
+  fun reg h _ _ => main reg h.1
 theorem RowRegisters.column {a b : State} (regs : RowRegisters a b) : ColumnRegisters a b :=
   fun reg h n21 _ => regs reg h n21
 

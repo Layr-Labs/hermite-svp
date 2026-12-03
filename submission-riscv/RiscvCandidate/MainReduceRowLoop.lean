@@ -19,7 +19,7 @@ def RowMemory (start finish : State) (coefficients : Bool) (k limit : Nat) : Pro
     (∀ col, col < limit → index ≠ reduceRowWork coefficients k col) →
     SlotMemoryEq start finish (workSlot index)
 def RowRegisters (start finish : State) : Prop :=
-  ∀ reg, MainRegister reg → reg ≠ .x21 → finish.getReg reg = start.getReg reg
+  ∀ reg, SweepKept reg → reg ≠ .x21 → finish.getReg reg = start.getReg reg
 structure ReduceRowProgress (start finish : State) (coefficients : Bool) (k j limit count : Nat)
     (quotient : Int) (source target : Nat → Int) : Prop where
   pc : finish.pc = BitVec.ofNat 64 (4096 + 4 * (if count < limit then
@@ -36,10 +36,12 @@ structure ReduceRowProgress (start finish : State) (coefficients : Bool) (k j li
 
 structure CoefRowInv (start cur : State) (k j count : Nat) (quotient : Int)
     (source target : Nat → Int) : Prop where
-  pc : cur.pc = BitVec.ofNat 64 (4096 + 4 * (if count < j then 268 else 286))
+  pc : cur.pc = BitVec.ofNat 64 (4096 + 4 * (if count < j then 268 else 281))
   counter : cur.getReg .x21 = BitVec.ofNat 64 count
   base : cur.getReg .x10 = workSlot (64 + 8 * k + count)
-  qWord : cur.getMem (workSlot 259) = BitVec.ofInt 64 quotient
+  qReg : cur.getReg .x16 = BitVec.ofInt 64 quotient
+  stride : cur.getReg .x17 = 4096#64
+  delta : cur.getReg .x22 = (BitVec.ofNat 64 j - BitVec.ofNat 64 k) * 32768#64
   quotientStored : StoresInt cur (temporarySlot 16) quotient
   sourceStored : ∀ col, col < j → StoresInt cur (reduceRowSlot true j col) (source col)
   targetStored : ∀ col, col < j → StoresInt cur (reduceRowSlot true k col)
@@ -54,43 +56,38 @@ theorem coefRow_start (state : State) (k j : Nat) (quotient : Int) (source targe
     (positive : 0 < j) (hk : k < 8) (hj : j < 8)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 242))
     (counter : state.getReg .x21 = 0#64)
-    (rk : state.getReg .x19 = BitVec.ofNat 64 k)
+    (rk : state.getReg .x19 = BitVec.ofNat 64 k) (rj : state.getReg .x20 = BitVec.ofNat 64 j)
+    (r16 : state.getReg .x16 = BitVec.ofInt 64 quotient)
     (qStored : StoresInt state (temporarySlot 16) quotient)
-    (qBound : quotient.natAbs ≤ 2^29)
     (sourceStored : ∀ col, col < j → StoresInt state (reduceRowSlot true j col) (source col))
     (targetStored : ∀ col, col < j → StoresInt state (reduceRowSlot true k col) (target col)) :
-    Runs Program.image state (cproEnd state) 15 15 ∧
+    Runs Program.image state (cproEnd state) 7 7 ∧
       CoefRowInv state (cproEnd state) k j 0 quotient source target := by
-  obtain ⟨pP, x10P, memP, regsP⟩ := cproEnd_fields state k hk pc rk
-  have frame : ∀ index, index < 288 → index ≠ 259 → SlotMemoryEq state (cproEnd state) (workSlot index) := by
-    intro index hi ne offset ho
-    rw [memP, if_neg]
-    have := ws_ne index 259 offset 0 hi (by decide) ho (by decide) ne
-    rwa [wordAddress_zero] at this
+  obtain ⟨pP, x10P, memP, x17P, x22P, regsP⟩ := cproEnd_fields state k j hk pc rk rj
+  have frame : ∀ index, index < 288 → SlotMemoryEq state (cproEnd state) (workSlot index) := by
+    intro index _ offset _
+    rw [memP]
   have q272 : StoresInt state (workSlot 272) quotient := by
     simpa only [temporarySlot_work] using qStored
   refine ⟨run_cpro state pc, ?_⟩
-  refine ⟨by simpa only [positive, ite_true] using pP, ?_, by simpa using x10P, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [regsP .x21 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), counter]
-  · rw [memP, if_pos rfl]
-    obtain ⟨qn, qd, qS, qv⟩ := q272
-    have qlen : qd.length ≤ 1 := by
-      have := Axpy.stores_length qS 29 (by rw [qv]; exact qBound); simpa using this
-    rw [shortWord_value qS qlen, qv]
-  · rw [temporarySlot_work]; exact q272.frame (frame 272 (by decide) (by decide))
+  refine ⟨by simpa only [positive, ite_true] using pP, ?_, by simpa using x10P,
+    by rw [regsP .x16 (by decide) (by decide) (by decide) (by decide), r16],
+    x17P, x22P, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [regsP .x21 (by decide) (by decide) (by decide) (by decide), counter]
+  · rw [temporarySlot_work]; exact q272.frame (frame 272 (by decide))
   · intro col hc
     rw [coefSlot_work]
     exact (by simpa only [coefSlot_work] using sourceStored col hc : StoresInt state _ _).frame
-      (frame _ (by omega) (by omega))
+      (frame _ (by omega))
   · intro col hc
     rw [coefSlot_work]
     simp only [Nat.not_lt_zero, ite_false]
     exact (by simpa only [coefSlot_work] using targetStored col hc : StoresInt state _ _).frame
-      (frame _ (by omega) (by omega))
+      (frame _ (by omega))
   · intro reg main _
     apply regsP <;> rintro rfl <;> simp [MainRegister] at main
-  · intro index hi n259 _ _
-    exact frame index hi n259
+  · intro index hi _ _ _
+    exact frame index hi
 
 theorem coefRow_step (start cur : State) (k j count : Nat) (quotient : Int) (source target : Nat → Int)
     (inv : CoefRowInv start cur k j count quotient source target)
@@ -100,7 +97,7 @@ theorem coefRow_step (start cur : State) (k j count : Nat) (quotient : Int) (sou
     (sourceBound : ∀ col, col < j → (source col).natAbs ≤ 2^coordinateSourceBits true col)
     (targetBound : ∀ col, col < j → (target col).natAbs ≤ 2^coordinateUpdateBits true col) :
     ∃ finish steps cycles, Runs Program.image cur finish steps cycles ∧
-      cycles ≤ 60 + 25 * (coordinateUpdateBits true count / 32 + 1) ∧
+      cycles ≤ 55 + 25 * (coordinateUpdateBits true count / 32 + 1) ∧
       CoefRowInv start finish k j (count+1) quotient source target := by
   have hc : count < 8 := by omega
   have pc0 : cur.pc = BitVec.ofNat 64 (4096 + 4 * 268) := by
@@ -116,9 +113,9 @@ theorem coefRow_step (start cur : State) (k j count : Nat) (quotient : Int) (sou
   obtain ⟨sn, sd, sS, sv⟩ := inv.sourceStored count before
   rw [coefSlot_work] at tS sS
   simp only [lt_irrefl, ite_false] at tv
-  have fB := cbodyEnd_fields cur k j count quotient tn sn td.length sd.length hk hj8 hc pc0 inv.base ck cj
-    inv.qWord (by rw [tS.1, bitWord_eq]) (by rw [sS.1, bitWord_eq]) tS.2.1 sS.2.1
-  have runB := run_cbody cur k j count hk hj8 hc pc0 inv.base ck cj
+  have fB := cbodyEnd_fields cur k j count quotient tn sn td.length sd.length hk hj8 hc pc0 inv.base
+    inv.delta inv.qReg (by rw [tS.1, bitWord_eq]) (by rw [sS.1, bitWord_eq]) tS.2.1 sS.2.1
+  have runB := run_cbody cur k j count hk hj8 hc pc0 inv.base inv.delta
   obtain ⟨pB, x11B, x5B, x9B, x12B, x13B, x1B, memB, regsB⟩ := fB
   have bitsv : coordinateUpdateBits true count = 35 * count + 62 := by simp [coordinateUpdateBits]
   have lenT : td.length ≤ coordinateUpdateBits true count / 32 + 1 :=
@@ -135,7 +132,7 @@ theorem coefRow_step (start cur : State) (k j count : Nat) (quotient : Int) (sou
       (coordinateUpdateBits true count / 32 + 1) hT hS TS pB x10B x11B x9B x5B x12B x13B
       (stores_of_mem memB tS) (stores_of_mem memB sS) (qBound.trans (by norm_num)) (by omega)
       (by rw [bitsv]; omega) lenT lenS
-  have pcF : fin.pc = BitVec.ofNat 64 (4096 + 4 * 282) := by rw [fpc, x1B]; decide
+  have pcF : fin.pc = BitVec.ofNat 64 (4096 + 4 * 278) := by rw [fpc, x1B]; decide
   have mainF : ∀ reg, MainRegister reg → fin.getReg reg = cur.getReg reg := by
     intro reg main
     rw [keep reg (Or.inl main)]
@@ -143,21 +140,25 @@ theorem coefRow_step (start cur : State) (k j count : Nat) (quotient : Int) (sou
   have x10F : fin.getReg .x10 = workSlot (64 + 8 * k + count) := by rw [keep .x10 (by simp), x10B]
   have x21F : fin.getReg .x21 = BitVec.ofNat 64 count := by
     rw [mainF .x21 (by simp [MainRegister]), inv.counter]
-  obtain ⟨pC, x10C, x21C, memC, regsC⟩ := cctlEnd_fields fin k count hk hc pcF x10F x21F
+  have x17F : fin.getReg .x17 = 4096#64 := by rw [mainF .x17 (by simp [MainRegister]), inv.stride]
+  obtain ⟨pC, x10C, x21C, memC, regsC⟩ := cctlEnd_fields fin k count hk hc pcF x10F x17F x21F
   have runC := run_cctl fin pcF
+  have mainC : ∀ reg, MainRegister reg → reg ≠ .x21 → (cctlEnd fin).getReg reg = cur.getReg reg := by
+    intro reg main n21
+    rw [regsC reg (by rintro rfl; simp [MainRegister] at main) n21, mainF reg main]
   have x20C : (cctlEnd fin).getReg .x20 = BitVec.ofNat 64 j := by
-    rw [regsC .x20 (by decide) (by decide) (by decide), mainF .x20 (by simp [MainRegister]), cj]
+    rw [regsC .x20 (by decide) (by decide), mainF .x20 (by simp [MainRegister]), cj]
   have test : BitVec.ult ((cctlEnd fin).getReg .x21) ((cctlEnd fin).getReg .x20) =
       decide (count + 1 < j) := by
     rw [x21C, x20C]
     simp only [BitVec.ult, BitVec.toNat_ofNat]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   have runE : Runs Program.image (cctlEnd fin) ((cctlEnd fin).setPC
-      (BitVec.ofNat 64 (4096 + 4 * (if count + 1 < j then 268 else 286)))) 1 1 := by
+      (BitVec.ofNat 64 (4096 + 4 * (if count + 1 < j then 268 else 281)))) 1 1 := by
     by_cases more : count + 1 < j
     · rw [if_pos more]; exact run_cbltu_taken _ .x21 .x20 pC rfl (by rw [test]; simpa using more)
     · rw [if_neg more]; exact run_cbltu_fall _ .x21 .x20 pC rfl (by rw [test]; simpa using more)
-  set fin2 := (cctlEnd fin).setPC (BitVec.ofNat 64 (4096 + 4 * (if count + 1 < j then 268 else 286)))
+  set fin2 := (cctlEnd fin).setPC (BitVec.ofNat 64 (4096 + 4 * (if count + 1 < j then 268 else 281)))
     with hfin2
   have memE : ∀ a, fin2.getMem a = fin.getMem a := fun a => by rw [hfin2, mem_pc, memC]
   have frameAll : ∀ address, (∀ offset < 4096, address ≠ wordAddress (workSlot (64 + 8 * k + count)) offset) →
@@ -168,14 +169,14 @@ theorem coefRow_step (start cur : State) (k j count : Nat) (quotient : Int) (sou
       SlotMemoryEq cur fin2 (workSlot index) := by
     intro index hi ne offset ho
     exact frameAll _ (fun o oo => ws_ne index _ offset o hi hT ho oo ne)
-  refine ⟨fin2, _, _, runB.thenDo (run.thenDo (runC.thenDo runE)), by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨fin2, _, _, runB.thenDo (run.thenDo (runC.thenDo runE)), by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_, ?_, ?_, ?_⟩
   · rfl
   · rw [hfin2, reg_pc, x21C]
   · rw [hfin2, reg_pc, x10C]
-  · rw [frameAll _ (fun o oo => by
-      have := ws_ne 259 _ 0 o (by decide) hT (by decide) oo (by omega)
-      rwa [wordAddress_zero] at this)]
-    exact inv.qWord
+  · rw [hfin2, reg_pc, mainC .x16 (by simp [MainRegister]) (by decide), inv.qReg]
+  · rw [hfin2, reg_pc, mainC .x17 (by simp [MainRegister]) (by decide), inv.stride]
+  · rw [hfin2, reg_pc, mainC .x22 (by simp [MainRegister]) (by decide), inv.delta]
   · rw [temporarySlot_work]
     have q := inv.quotientStored
     rw [temporarySlot_work] at q
@@ -198,8 +199,7 @@ theorem coefRow_step (start cur : State) (k j count : Nat) (quotient : Int) (sou
       simp only [compare]
       exact old.frame (slotFrame _ (by omega) (by omega))
   · intro reg main ne21
-    rw [hfin2, reg_pc, regsC reg (by rintro rfl; simp [MainRegister] at main)
-      (by rintro rfl; simp [MainRegister] at main) ne21, mainF reg main]
+    rw [hfin2, reg_pc, mainC reg main.1 ne21]
     exact inv.registers reg main ne21
   · intro index hi n259 n260 outside
     exact (inv.memory index hi n259 n260 outside).trans (slotFrame index hi (by
@@ -230,6 +230,7 @@ theorem run_coefRow (state : State) (k j : Nat) (quotient : Int) (source target 
     (counter : state.getReg .x21 = 0#64)
     (rk : state.getReg .x19 = BitVec.ofNat 64 k)
     (rj : state.getReg .x20 = BitVec.ofNat 64 j)
+    (r16 : state.getReg .x16 = BitVec.ofInt 64 quotient)
     (qStored : StoresInt state (temporarySlot 16) quotient)
     (sourceStored : ∀ col, col < j → StoresInt state (reduceRowSlot true j col) (source col))
     (targetStored : ∀ col, col < j → StoresInt state (reduceRowSlot true k col) (target col))
@@ -237,37 +238,37 @@ theorem run_coefRow (state : State) (k j : Nat) (quotient : Int) (source target 
     (sourceBound : ∀ col, col < j → (source col).natAbs ≤ 2^coordinateSourceBits true col)
     (targetBound : ∀ col, col < j → (target col).natAbs ≤ 2^coordinateUpdateBits true col) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 15 + coefPrefixCost j ∧ CoefRowInv state finish k j j quotient source target := by
-  obtain ⟨run0, inv0⟩ := coefRow_start state k j quotient source target positive hk hj8 pc counter rk
-    qStored qBound sourceStored targetStored
+      cycles ≤ 7 + coefPrefixCost j ∧ CoefRowInv state finish k j j quotient source target := by
+  obtain ⟨run0, inv0⟩ := coefRow_start state k j quotient source target positive hk hj8 pc counter rk rj
+    r16 qStored sourceStored targetStored
   obtain ⟨cur, steps, cycles, run, cost, inv⟩ :=
     coefRow_upto state (cproEnd state) k j quotient source target hj8 hk different rk rj qBound
       sourceBound targetBound inv0 j le_rfl
   exact ⟨cur, _, _, run0.thenDo run, by omega, inv⟩
 
-/-- The fused pivot update `ν[k][j] -= q·d_index` after the coefficient-row loop (286 → 288). -/
+/-- The fused pivot update `ν[k][j] -= q·d_index` after the coefficient-row loop (281 → 288). -/
 theorem run_coefPivot (state : State) (k j index : Nat) (quotient divisor target : Int) (bits : Nat)
     (hk : k < 8) (hj : j < 8) (hi : index ≤ 8) (bitsCap : bits ≤ 6000)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 286))
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 281))
     (r10 : state.getReg .x10 = workSlot (64 + 8 * k + j))
     (r24 : state.getReg .x24 = BitVec.ofNat 64 index)
-    (qWord : state.getMem (workSlot 259) = BitVec.ofInt 64 quotient)
+    (qReg : state.getReg .x16 = BitVec.ofInt 64 quotient)
     (dStored : StoresInt state (workSlot (192 + index)) divisor)
     (targetStored : StoresInt state (workSlot (64 + 8 * k + j)) target)
     (qBound : quotient.natAbs ≤ 2^29) (dBound : divisor.natAbs ≤ 2^bits)
     (targetBound : target.natAbs ≤ 2^bits) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 58 + 25 * (bits / 32 + 1) ∧
+      cycles ≤ 56 + 25 * (bits / 32 + 1) ∧
       StoresInt finish (workSlot (64 + 8 * k + j)) (target - quotient * divisor) ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 288) ∧ MainPreserved state finish ∧
       MemFrame state finish [64 + 8 * k + j] := by
   have hT : 64 + 8 * k + j < 288 := by omega
   have hS : 192 + index < 288 := by omega
   have TS : 64 + 8 * k + j ≠ 192 + index := by omega
-  have run0 := run_jalZ state 286 (BitVec.ofInt 21 (-356)) pc (by decide) rfl
-  set s1 := execInstrBr state (.JAL .x0 (BitVec.ofInt 21 (-356))) with hs1
+  have run0 := run_jalZ state 281 (BitVec.ofInt 21 (-336)) pc (by decide) rfl
+  set s1 := execInstrBr state (.JAL .x0 (BitVec.ofInt 21 (-336))) with hs1
   have pc1 : s1.pc = BitVec.ofNat 64 (4096 + 4 * 197) := by
-    show state.pc + signExtend21 (BitVec.ofInt 21 (-356)) = _
+    show state.pc + signExtend21 (BitVec.ofInt 21 (-336)) = _
     rw [pc]; decide
   have mem1 : ∀ a, s1.getMem a = state.getMem a := fun a => jalZ_mem _ _ a
   have reg1 : ∀ reg, s1.getReg reg = state.getReg reg := fun reg => jalZ_regs _ _ reg
@@ -277,7 +278,7 @@ theorem run_coefPivot (state : State) (k j index : Nat) (quotient divisor target
   have dS1 := stores_of_mem mem1 dS
   obtain ⟨pB, x11B, x5B, x9B, x12B, x13B, x1B, memB, regsB⟩ :=
     cpvEnd_fields s1 (64 + 8 * k + j) index quotient tn dn td.length dd.length hi pc1
-      (by rw [reg1, r10]) (by rw [reg1, r24]) (by rw [mem1, qWord])
+      (by rw [reg1, r10]) (by rw [reg1, r24]) (by rw [reg1, qReg])
       (by rw [tS1.1, bitWord_eq]) (by rw [dS1.1, bitWord_eq]) tS1.2.1 dS1.2.1
   have runB := run_cpv s1 (64 + 8 * k + j) index hT hi pc1 (by rw [reg1, r10]) (by rw [reg1, r24])
   have x10B : (cpvEnd s1).getReg .x10 = workSlot (64 + 8 * k + j) := by
@@ -290,11 +291,11 @@ theorem run_coefPivot (state : State) (k j index : Nat) (quotient divisor target
       hT hS TS pB x10B x11B x9B x5B x12B x13B
       (stores_of_mem memB tS1) (stores_of_mem memB dS1) (qBound.trans (by norm_num)) (by omega)
       (by omega) lenT lenS
-  have pcF : fin.pc = BitVec.ofNat 64 (4096 + 4 * 211) := by rw [fpc, x1B]; decide
-  have runE := run_jalZ fin 211 (BitVec.ofInt 21 308) pcF (by decide) rfl
+  have pcF : fin.pc = BitVec.ofNat 64 (4096 + 4 * 209) := by rw [fpc, x1B]; decide
+  have runE := run_jalZ fin 209 (BitVec.ofInt 21 316) pcF (by decide) rfl
   refine ⟨_, _, _, run0.thenDo (runB.thenDo (run.thenDo runE)), by omega, ?_, ?_, ?_, ?_⟩
   · rw [← tv, ← dv]; exact stored.frame (fun o _ => jalZ_mem _ _ _)
-  · show fin.pc + signExtend21 (BitVec.ofInt 21 308) = _
+  · show fin.pc + signExtend21 (BitVec.ofInt 21 316) = _
     rw [pcF]; decide
   · intro reg main
     rw [jalZ_regs, keep reg (Or.inl main), regsB reg, reg1]

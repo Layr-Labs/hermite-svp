@@ -45,21 +45,25 @@ theorem rowPrefixCost_basis (count : Nat) : rowPrefixCost false count = 70 * cou
     omega
 
 /-- Coordinates `0..count-1` of the fused coefficient-row loop (`CoefRowCode`): each costs
-the 14-instruction head, the shared core from its setup (`42 + 25·N`), and the 4-cycle tail. -/
+the 10-instruction head, the shared core from its setup (`42 + 25·N`), and the 3-cycle tail. -/
 def coefPrefixCost : Nat → Nat
   | 0 => 0
-  | count + 1 => coefPrefixCost count + (60 + 25 * (coordinateUpdateBits true count / 32 + 1))
+  | count + 1 => coefPrefixCost count + (55 + 25 * (coordinateUpdateBits true count / 32 + 1))
 
-/-- The coefficient row of a column `j ≥ 1` (15-cycle prologue and the coordinates), less the
-13 cycles that its fused pivot update (`58 + 25·N`) saves against `pivotCycleBudget`. -/
-def coefRowCost (j : Nat) : Nat := if j = 0 then 0 else 2 + coefPrefixCost j
+/-- The coefficient row of a column `j ≥ 1` (7-cycle prologue and the coordinates), less the
+15 cycles that its fused pivot update (`56 + 25·N`) saves against `pivotCycleBudget`. -/
+def coefRowCost (j : Nat) : Nat := if j = 0 then 0 else coefPrefixCost j - 8
+
+theorem coefPrefixCost_ge (j : Nat) (positive : j ≠ 0) : 55 ≤ coefPrefixCost j := by
+  obtain ⟨i, rfl⟩ := Nat.exists_eq_succ_of_ne_zero positive
+  rw [coefPrefixCost]; omega
 
 /-- Final update `ν[k][j] -= q·d_(j+1)` of one reduction column. -/
 def pivotCycleBudget (divisorBits updateBits : Nat) : Nat :=
   71 + 25 * (max divisorBits updateBits / 32 + 1)
 
 def reductionRowBudget (column : Nat) : Nat :=
-  110 + coefRowCost column + 3 +
+  108 + coefRowCost column + 3 +
     pivotCycleBudget (35 * (column + 1)) (35 * (column + 1) + 27)
 
 /-- The probe block (word 177 → 2194): store `2a` by a shift loop, then enter the

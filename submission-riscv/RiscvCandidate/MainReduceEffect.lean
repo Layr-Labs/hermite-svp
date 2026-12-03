@@ -24,11 +24,13 @@ theorem ColumnMemory.constants {a b : State} {k : Nat}
 
 theorem ReduceSweepResult.effect {n : Nat} {a b : State} {s : LLLState n n} {k : Fin n}
     (result : ReduceSweepResult a b s k) :
-    LoopEffect a b [.x20,.x21,.x24] (reductionWrites k.val) := by
+    LoopEffect a b [.x16,.x17,.x20,.x21,.x22,.x24] (reductionWrites k.val) := by
   constructor
   · intro reg main outside
-    have apart : reg ≠ .x20 ∧ reg ≠ .x21 ∧ reg ≠ .x24 := by simpa using outside
-    exact result.registers reg main apart.1 apart.2.1 apart.2.2
+    have apart : reg ≠ .x16 ∧ reg ≠ .x17 ∧ reg ≠ .x20 ∧ reg ≠ .x21 ∧ reg ≠ .x22 ∧ reg ≠ .x24 := by
+      simpa using outside
+    exact result.registers reg ⟨main, apart.1, apart.2.1, apart.2.2.2.2.1⟩ apart.2.2.1 apart.2.2.2.1
+      apart.2.2.2.2.2
   · intro index hi outside
     have parts : index ∉ List.range' 256 26 ∧
         index ∉ (List.range 8).map (reduceRowWork false k.val) ∧

@@ -250,19 +250,19 @@ def code : List (BitVec 32) := [
   0x0005b303, -- ld 6 11 0
   0x0062c3b3, -- xor 7 5 6
   0xfff38393, -- addi 7 7 -1
-  0x002034b7, -- lui 9 515
-  0x0004b483, -- ld 9 9 0
-  0x0074c4b3, -- xor 9 9 7
+  0x007844b3, -- xor 9 16 7
   0x407484b3, -- sub 9 9 7
   0x00853603, -- ld 12 10 8
   0x0085b683, -- ld 13 11 8
-  0x4c9010ef, -- jal 1 2052
-  0x1340006f, -- jal 0 288
+  0x4d1010ef, -- jal 1 2052
+  0x13c0006f, -- jal 0 288
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
   0x00202637, -- lui x12,514
   0x12060663, -- beq 12 0 288
   0x00000a93, -- addi x21,x0,0
   -- reduce_basis:
-  0x3a10106f, -- jal x0,brow_1983
+  0x3a90106f, -- jal 0 1985
   0x002105b7, -- lui x11,528
   0x003a1613, -- slli x12,x20,3
   0x01560633, -- add x12,x12,x21
@@ -290,24 +290,24 @@ def code : List (BitVec 32) := [
   0x00000a93, -- addi x21,x0,0
   0x060a0463, -- beq x20,x0,reduce_pivot
   -- reduce_nu:
-  0x002102b7, -- lui 5 528
-  0x0002b303, -- ld 6 5 0
-  0x0082b383, -- ld 7 5 8
-  0x0102b483, -- ld 9 5 16
-  0x407003b3, -- sub 7 0 7
-  0x0074f4b3, -- and 9 9 7
-  0x40600333, -- sub 6 0 6
-  0x0064c4b3, -- xor 9 9 6
-  0x406484b3, -- sub 9 9 6
-  0x002032b7, -- lui 5 515
-  0x0092b023, -- sd 5 9 0
   0x00f99513, -- slli 10 19 15
   0x001407b7, -- lui 15 320
   0x00f50533, -- add 10 10 15
-  0x0300006f, -- jal 0 268
-  0x00000013, -- nop
-  0x00000013, -- nop
-  0x00000013, -- nop
+  0x413a0b33, -- sub 22 20 19
+  0x00fb1b13, -- slli 22 22 15
+  0x000018b7, -- lui 17 1
+  0x0500006f, -- jal 0 268
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
   0x00000013, -- nop
   0x00000013, -- nop
   0x00000013, -- nop
@@ -317,26 +317,26 @@ def code : List (BitVec 32) := [
   0xfb4ae0e3, -- bltu x21,x20,reduce_nu
   -- reduce_pivot:
   0x3b80106f, -- jal x0,axpy_pivot
-  0x413a05b3, -- sub 11 20 19
-  0x00f59593, -- slli 11 11 15
-  0x00b505b3, -- add 11 10 11
+  0x016505b3, -- add 11 10 22
   0x00053283, -- ld 5 10 0
   0x0005b303, -- ld 6 11 0
   0x0062c3b3, -- xor 7 5 6
   0xfff38393, -- addi 7 7 -1
-  0x002034b7, -- lui 9 515
-  0x0004b483, -- ld 9 9 0
-  0x0074c4b3, -- xor 9 9 7
+  0x007844b3, -- xor 9 16 7
   0x407484b3, -- sub 9 9 7
   0x00853603, -- ld 12 10 8
   0x0085b683, -- ld 13 11 8
-  0x3ad010ef, -- jal 1 2052
-  0x000012b7, -- lui 5 1
-  0x00550533, -- add 10 10 5
+  0x3bd010ef, -- jal 1 2052
+  0x01150533, -- add 10 10 17
   0x001a8a93, -- addi 21 21 1
-  0xfb4aeee3, -- bltu 21 20 l
-  0xe9dff06f, -- jal 0 197
-  0x00000013, -- nop
+  0xfd4ae8e3, -- bltu 21 20 268
+  0xeb1ff06f, -- jal 0 197
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
   -- reduce_next:
   0x000a0663, -- beq x20,x0,lovasz
   0xfffa0a13, -- addi x20,x20,-1
@@ -2154,28 +2154,28 @@ def code : List (BitVec 32) := [
   0x00053423, -- .sd .x10 .x0 8
   0xc60fe06f, -- .jal .x0 (bitvec.ofint 21 (-7072))
   -- brow (size reduction of one basis row: quotient decoded once, 44 cycles per coordinate):
-  0x002103b7, -- .lui .x7 528
-  0x0083b403, -- .ld .x8 .x7 8
-  0x0103b483, -- .ld .x9 .x7 16
-  0x40800433, -- .sub .x8 .x0 .x8
-  0x0084f4b3, -- .and .x9 .x9 .x8
-  0x0003b403, -- .ld .x8 .x7 0
-  0x40800433, -- .sub .x8 .x0 .x8
-  0x0084c4b3, -- .xor .x9 .x9 .x8
-  0x408484b3, -- .sub .x9 .x9 .x8
-  0x00fa1293, -- .slli .x5 .x20 15
-  0x001007b7, -- .lui .x15 256
-  0x00f282b3, -- .add .x5 .x5 .x15
-  0x00f99513, -- .slli .x10 .x19 15
-  0x00f50533, -- .add .x10 .x10 .x15
-  0x00001237, -- .lui .x4 1
-  0x00c91193, -- .slli .x3 .x18 12
-  0x005181b3, -- .add .x3 .x3 .x5
-  0xfff00093, -- .addi .x1 .x0 (bitvec.ofint 12 (-1))
-  0x0200d093, -- .srli .x1 .x1 32
+  0x00000013, -- addi 0 0 0
+  0x00000013, -- addi 0 0 0
+  0x002103b7, -- lui 7 528
+  0x0083b403, -- ld 8 7 8
+  0x0103b483, -- ld 9 7 16
+  0x40800433, -- sub 8 0 8
+  0x0084f4b3, -- and 9 9 8
+  0x0003b403, -- ld 8 7 0
+  0x40800433, -- sub 8 0 8
+  0x0084c4b3, -- xor 9 9 8
+  0x40848833, -- sub 16 9 8
+  0x00fa1293, -- slli 5 20 15
+  0x001007b7, -- lui 15 256
+  0x00f282b3, -- add 5 5 15
+  0x00f99513, -- slli 10 19 15
+  0x00f50533, -- add 10 10 15
+  0x00001237, -- lui 4 1
+  0x00c91193, -- slli 3 18 12
+  0x005181b3, -- add 3 3 5
   -- loop:
   0x0002b303, -- ld 6 5 0  (shadow brow loop)
-  0x02930333, -- mul 6 6 9
+  0x03030333, -- mul 6 6 16
   0x00053603, -- ld 12 10 0
   0x40660633, -- sub 12 12 6
   0x00c53023, -- sd 10 12 0

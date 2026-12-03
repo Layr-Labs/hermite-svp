@@ -11,6 +11,10 @@ def MainRegister (reg : Reg) : Prop :=
   reg = .x2 ∨ reg = .x16 ∨ reg = .x17 ∨ reg = .x18 ∨ reg = .x19 ∨ reg = .x20 ∨
   reg = .x21 ∨ reg = .x22 ∨ reg = .x23 ∨ reg = .x24 ∨ reg = .x25 ∨ reg = .x26 ∨
   reg = .x27 ∨ reg = .x28 ∨ reg = .x29 ∨ reg = .x30 ∨ reg = .x31
+/-- Main registers that survive a size-reduction sweep, which uses `x16`, `x17`, `x22` as
+row-loop scratch. -/
+@[simp] def SweepKept (reg : Reg) : Prop :=
+  MainRegister reg ∧ reg ≠ .x16 ∧ reg ≠ .x17 ∧ reg ≠ .x22
 def MainPreserved (start finish : State) : Prop :=
   ∀ reg, MainRegister reg → finish.getReg reg = start.getReg reg
 
