@@ -1,7 +1,7 @@
 import RiscvCandidate.H64Arith
 
 /-!
-The two inner loops of `h64`: packing the divisor window (3210..3221) and the inner product loop of one
+The two inner loops of `h64`: packing the divisor window (3211..3222) and the inner product loop of one
 column (3238..3250).
 -/
 namespace HermiteSVP.RiscvCandidate.ExactDiv
@@ -15,12 +15,12 @@ set_option maxHeartbeats 4000000
 theorem run_pack (Df : ℕ → ℕ) (E : ℕ) (hE : E ≤ 256) (hD : ∀ j, Df j < B)
     (hDE : ∀ i, E ≤ i → Df i = 0) :
     ∀ (count k : ℕ) (state : State), k + count = (E + 1) / 2 → 0 < count →
-      state.pc = BitVec.ofNat 64 (4096 + 4 * 3210) →
+      state.pc = BitVec.ofNat 64 (4096 + 4 * 3211) →
       state.getReg .x9 = dAddr (2 * k) → state.getReg .x8 = pAddr k → state.getReg .x12 = dAddr E →
       (∀ x < E, state.getMem (dAddr x) = BitVec.ofNat 64 (Df x)) →
       (∀ j < k, state.getMem (pAddr j) = BitVec.ofNat 64 (pairF Df j)) →
       ∃ finish steps, Runs Program.image state finish steps (12 * count) ∧
-        finish.pc = BitVec.ofNat 64 (4096 + 4 * 3222) ∧
+        finish.pc = BitVec.ofNat 64 (4096 + 4 * 3223) ∧
         finish.getReg .x8 = pAddr ((E + 1) / 2) ∧
         (∀ j < (E + 1) / 2, finish.getMem (pAddr j) = BitVec.ofNat 64 (pairF Df j)) ∧
         (∀ address, (∀ j < (E + 1) / 2, address ≠ pAddr j) → finish.getMem address = state.getMem address) ∧
@@ -46,7 +46,7 @@ theorem run_pack (Df : ℕ → ℕ) (E : ℕ) (hE : E ≤ 256) (hD : ∀ j, Df j
       · rw [if_neg (pAddr_ne j k (by omega) (by omega) hjk), memP j (by omega)]
     have memD1 : ∀ x < E, (hpkEnd state).getMem (dAddr x) = BitVec.ofNat 64 (Df x) := by
       intro x hx
-      rw [mem1, r8, if_neg (by unfold pAddr; exact slot280_ne_d x (16 + 8 * k) (by omega) (by omega)), memD x hx]
+      rw [mem1, r8, if_neg (pAddr_ne_d x k (by omega) (by omega)), memD x hx]
     have x9' : (hpkEnd state).getReg .x9 = dAddr (2 * (k + 1)) := by
       rw [x9, r9, dAddr_add16]; congr 1
     have x8' : (hpkEnd state).getReg .x8 = pAddr (k + 1) := by rw [x8, r8, pAddr_add8]
@@ -56,7 +56,7 @@ theorem run_pack (Df : ℕ → ℕ) (E : ℕ) (hE : E ≤ 256) (hD : ∀ j, Df j
     · subst last
       have notLess : BitVec.ult ((hpkEnd state).getReg .x9) ((hpkEnd state).getReg .x12) = false := by
         rw [x9', x12', dAddr_ult _ _ (by omega) (by omega)]; simp; omega
-      have run2 := run_bltu_fall' (hpkEnd state) 3221 .x9 .x12 _ pc1 (by decide) rfl notLess
+      have run2 := run_bltu_fall' (hpkEnd state) 3222 .x9 .x12 _ pc1 (by decide) rfl notLess
       refine ⟨_, _, run1.thenDo run2, rfl, ?_, ?_, ?_, ?_⟩
       · rw [reg_pc, x8']; congr 1
       · intro j hj; rw [mem_pc]; exact memP1 j (by omega)
@@ -64,9 +64,9 @@ theorem run_pack (Df : ℕ → ℕ) (E : ℕ) (hE : E ≤ 256) (hD : ∀ j, Df j
       · intro reg h5 h8 h9 h13 h15; rw [reg_pc, regs1 reg h5 h8 h9 h13 h15]
     · have less : BitVec.ult ((hpkEnd state).getReg .x9) ((hpkEnd state).getReg .x12) = true := by
         rw [x9', x12', dAddr_ult _ _ (by omega) (by omega)]; simp; omega
-      have run2 := run_bltu_taken' (hpkEnd state) 3221 .x9 .x12 _ pc1 (by decide) rfl less
+      have run2 := run_bltu_taken' (hpkEnd state) 3222 .x9 .x12 _ pc1 (by decide) rfl less
       let s2 := (hpkEnd state).setPC ((hpkEnd state).pc + signExtend13 (BitVec.ofInt 13 (-44)))
-      have pc2 : s2.pc = BitVec.ofNat 64 (4096 + 4 * 3210) := by
+      have pc2 : s2.pc = BitVec.ofNat 64 (4096 + 4 * 3211) := by
         show (hpkEnd state).pc + signExtend13 (BitVec.ofInt 13 (-44)) = _
         rw [pc1]; decide
       obtain ⟨finish, steps, run3, p3, y8, yP, frame3, regs3⟩ :=

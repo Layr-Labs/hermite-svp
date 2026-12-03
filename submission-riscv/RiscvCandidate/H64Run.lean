@@ -1,8 +1,9 @@
 import RiscvCandidate.H64Cols
+import RiscvCandidate.H64Pack
 
 /-!
-The whole quotient loop from word 1849: the `Q < 4` dispatch back to the 32-bit column loop, or packing,
-the inverse lift and the packed 64-bit columns. Either way the destination holds the limbs of the exact
+The whole quotient loop from word 1849: the `Q < 4` dispatch back to the 32-bit column loop, or the
+packed 64-bit columns over the packed divisor and 64-bit inverse cached in slot 281 (see `H64Pack`). Either way the destination holds the limbs of the exact
 quotient and control reaches the trimming code at 1487.
 -/
 namespace HermiteSVP.RiscvCandidate.ExactDiv
@@ -15,7 +16,7 @@ set_option maxHeartbeats 4000000
 
 /-- Cycles from word 1849 to the trimming code. -/
 def hCycles (E Q : Nat) : Nat :=
-  if Q < 4 then 6 + colCycles E 0 Q else 25 + 12 * ((E + 1) / 2) + h64Cols ((E + 1) / 2) 0 ((Q + 1) / 2)
+  if Q < 4 then 6 + colCycles E 0 Q else max (6 + colCycles E 0 3) (13 + h64Cols ((E + 1) / 2) 0 ((Q + 1) / 2))
 
 theorem run_quot (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (d' q : ℕ) (hd : dest < 280)
     (hQ : 16 + 8 * Q + 8 ≤ 4096) (hQpos : 0 < Q) (hE1 : 1 ≤ E) (hE : E ≤ 256)
@@ -28,7 +29,10 @@ theorem run_quot (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (d' q 
     (r12 : state.getReg .x12 = dAddr E) (r9 : state.getReg .x9 = dAddr 1)
     (r14 : state.getReg .x14 = qAddr dest 0) (r1 : state.getReg .x1 = qAddr dest Q)
     (memR : ∀ x < Q, state.getMem (qAddr dest x) = BitVec.ofNat 64 (Rf x))
-    (memD : ∀ x < E, state.getMem (dAddr x) = BitVec.ofNat 64 (Df x)) :
+    (memD : ∀ x < E, state.getMem (dAddr x) = BitVec.ofNat 64 (Df x))
+    (memP : ∀ k < (E + 1) / 2, state.getMem (pAddr k) = BitVec.ofNat 64 (pairF Df k))
+    (hinv64 : pairF Df 0 * (state.getMem inv64Addr).toNat % W = 1)
+    (pend : state.getMem pendAddr = pAddr ((E + 1) / 2)) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ hCycles E Q ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 1487) ∧
       finish.getReg .x14 = qAddr dest Q ∧
@@ -90,76 +94,47 @@ theorem run_quot (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (d' q 
   · -- the packed 64-bit path
     have same : s1.getReg .x13 = s1.getReg .x0 := by rw [small, if_neg hQ4]; rfl
     have run2 := run_beq_taken s1 3205 .x13 .x0 _ pc1 (by decide) rfl same
-    set s2 := s1.setPC (s1.pc + signExtend13 8)
-    have pc2 : s2.pc = BitVec.ofNat 64 (4096 + 4 * 3207) := by
-      show s1.pc + signExtend13 8 = _; rw [pc1]; decide
+    set s2 := s1.setPC (s1.pc + signExtend13 80)
+    have pc2 : s2.pc = BitVec.ofNat 64 (4096 + 4 * 3225) := by
+      show s1.pc + signExtend13 80 = _; rw [pc1]; decide
     have k2 : ∀ reg, reg ≠ .x4 → reg ≠ .x13 → s2.getReg reg = state.getReg reg := by
       intro reg h4 h13; rw [reg_pc, k1 reg h4 h13]
-    obtain ⟨pc3, x9_3, x6_3, x8_3, mem3, regs3⟩ :=
-      hgoEnd_fields s2 pc2 (by rw [k2 .x9 (by decide) (by decide), r9])
-    have run3 := run_hgo s2 pc2
-    set s3 := hgoEnd s2
-    have k3 : ∀ reg, reg ≠ .x4 → reg ≠ .x6 → reg ≠ .x8 → reg ≠ .x9 → reg ≠ .x13 →
-        s3.getReg reg = state.getReg reg := by
-      intro reg h4 h6 h8 h9 h13; rw [regs3 reg h6 h8 h9, k2 reg h4 h13]
-    have m3 : ∀ a, s3.getMem a = state.getMem a := by intro a; rw [mem3, mem_pc, m1]
+    have m2 : ∀ a, s2.getMem a = state.getMem a := by intro a; rw [mem_pc, m1]
+    obtain ⟨pc5, x7_5, x10_5, x9_5, x6_5, x15_5, mem5, regs5⟩ := hgoEnd_fields s2 pc2
+    have run5 := run_hgo s2 pc2
+    set s5 := hgoEnd s2
     set E2 := (E + 1) / 2 with hE2
-    obtain ⟨s4, steps4, run4, pc4, x8_4, memP4, frame4, regs4⟩ :=
-      run_pack Df E hE hD hDE E2 0 s3 (by omega) (by omega) pc3 (by rw [x9_3]) (by rw [x8_3])
-        (by rw [k3 .x12 (by decide) (by decide) (by decide) (by decide) (by decide), r12])
-        (by intro x hx; rw [m3, memD x hx]) (by intro j hj; omega)
-    have k4 : ∀ reg, reg ≠ .x4 → reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x8 → reg ≠ .x9 → reg ≠ .x13 → reg ≠ .x15 →
-        s4.getReg reg = state.getReg reg := by
-      intro reg h4 h5 h6 h8 h9 h13 h15; rw [regs4 reg h5 h8 h9 h13 h15, k3 reg h4 h6 h8 h9 h13]
-    have notP : ∀ a, (∀ off, 16 ≤ off → off < 1040 → a ≠ wordAddress (workSlot 280) off) →
-        ∀ j < E2, a ≠ pAddr j := fun a h j hj => h (16 + 8 * j) (by omega) (by omega)
-    have m4 : ∀ a, (∀ off, 16 ≤ off → off < 1040 → a ≠ wordAddress (workSlot 280) off) →
-        s4.getMem a = state.getMem a := fun a h => by rw [frame4 a (notP a h), m3]
-    have x6_4 : s4.getReg .x6 = workSlot 280 := by
-      rw [regs4 .x6 (by decide) (by decide) (by decide) (by decide) (by decide), x6_3]
-    obtain ⟨pc5, x10_5, x11_5, x7_5, x9_5, x6_5, x4_5, x15_5, mem5, regs5⟩ := hpinvEnd_fields s4 pc4 x6_4
-    have run5 := run_hpinv s4 pc4 x6_4
-    set s5 := hpinvEnd s4
     set Dw := pairF Df with hDw
     have hDw : ∀ j, Dw j < W := pairF_lt Df hD
     have hDwE : ∀ i, E2 ≤ i → Dw i = 0 := by
       intro i hi; show pairF Df i = 0; unfold pairF; rw [hDE _ (by omega), hDE _ (by omega)]; rfl
-    have D0 : s4.getMem (pAddr 0) = BitVec.ofNat 64 (Dw 0) := memP4 0 (by omega)
     set inv64 := s5.getReg .x7 with hinv64def
-    have hinv64 : Dw 0 * inv64.toNat % W = 1 := by
-      rw [x7_5, D0, k4 .x7 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide), r7]
-      apply newton64 _ _ (hDw 0)
-      show (Df 0 + Df 1 * B) % B * inv.toNat % B = 1
-      rw [Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt (hD 0), hinv]
+    have hinv64' : Dw 0 * inv64.toNat % W = 1 := by rw [x7_5, m2]; exact hinv64
+    have x4_5 : s5.getReg .x4 = BitVec.ofNat 64 0 := by
+      rw [regs5 .x4 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), reg_pc, x4_1]
+    have k5 : ∀ reg, reg ≠ .x4 → reg ≠ .x6 → reg ≠ .x7 → reg ≠ .x8 → reg ≠ .x9 → reg ≠ .x10 →
+        reg ≠ .x13 → reg ≠ .x15 → s5.getReg reg = state.getReg reg := by
+      intro reg h4 h6 h7 h8 h9 h10 h13 h15
+      rw [regs5 reg h6 h7 h8 h9 h10 h15, k2 reg h4 h13]
+    have ne8 : ∀ x, 16 + 8 * x < 4096 → qAddr dest x ≠ wordAddress (workSlot 280) 8 :=
+      fun x hx => slot280_ne_dest dest x 8 hd hx (by norm_num)
+    have memP5 : ∀ x < E2, s5.getMem (pAddr x) = BitVec.ofNat 64 (Dw x) := by
+      intro x hx
+      rw [mem5, if_neg (pAddr_ne_slot280 x 8 (by omega) (by norm_num)), m2, memP x hx]
     set M : ℕ → BitVec 64 := fun x => state.getMem (qAddr dest x) with hMdef
     have hM : ∀ x < Q, (M x).toNat < B := by
       intro x hx; show (state.getMem (qAddr dest x)).toNat < B
       rw [memR x hx, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (lt_of_lt_of_le (hR x) (by decide))]; exact hR x
-    have ne8 : ∀ x, 16 + 8 * x < 4096 → qAddr dest x ≠ wordAddress (workSlot 280) 8 :=
-      fun x hx => slot280_ne_dest dest x 8 hd hx (by norm_num)
-    have k5 : ∀ reg, reg ≠ .x4 → reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x7 → reg ≠ .x8 → reg ≠ .x9 → reg ≠ .x10 →
-        reg ≠ .x11 → reg ≠ .x13 → reg ≠ .x15 → s5.getReg reg = state.getReg reg := by
-      intro reg h4 h5 h6 h7 h8 h9 h10 h11 h13 h15
-      rw [regs5 reg h4 h6 h7 h9 h10 h11 h13 h15, k4 reg h4 h5 h6 h8 h9 h13 h15]
-    have memP5 : ∀ x < E2, s5.getMem (pAddr x) = BitVec.ofNat 64 (Dw x) := by
-      intro x hx
-      have ne : pAddr x ≠ wordAddress (workSlot 280) 8 :=
-        wordAddress_ne 280 _ _ (by decide) (by omega) (by omega) (by omega)
-      rw [mem5, if_neg ne, memP4 x hx]
     obtain ⟨s6, steps6, cycles6, run6, cb6, pc6, x14_6, x1_6, x10_6, x3_6, out6, frame6, regs6⟩ :=
-      run_hcols Dw M E2 Q dest inv64 hd (by omega) (by omega) (by omega) hDw hDwE hinv64 hM
-        ((Q + 1) / 2) 0 s5 (by omega) (by omega) pc5 rfl (by rw [x10_5, x8_4]) (by rw [x9_5]; congr 1)
-        (by rw [x6_5]) (by rw [k5 .x14 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-          (by decide) (by decide) (by decide) (by decide), r14])
-        (by rw [k5 .x1 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-          (by decide) (by decide) (by decide) (by decide), r1])
+      run_hcols Dw M E2 Q dest inv64 hd (by omega) (by omega) (by omega) hDw hDwE hinv64' hM
+        ((Q + 1) / 2) 0 s5 (by omega) (by omega) pc5 rfl (by rw [x10_5, m2, pend]) (by rw [x9_5]; congr 1)
+        (by rw [x6_5]) (by rw [k5 .x14 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r14])
+        (by rw [k5 .x1 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r1])
         (by rw [x4_5]; simp [colRunW]) (by rw [x15_5]; simp [colRunW]) (by intro x hx; omega)
         memP5 (by intro x hx; omega)
         (by
           intro x _ hx
-          rw [mem5, if_neg (ne8 x (by omega)),
-            m4 _ (fun off _ h2 => slot280_ne_dest dest x off hd (by omega) (by omega))])
+          rw [mem5, if_neg (ne8 x (by omega)), m2])
     -- the quotient digits
     set Rf' : ℕ → ℕ := fun x => (M x).toNat % B with hRf'
     have hR' : ∀ x, Rf' x < B := fun x => Nat.mod_lt _ B_pos
@@ -170,33 +145,29 @@ theorem run_quot (Df Rf : ℕ → ℕ) (E Q dest : ℕ) (inv : BitVec 64) (d' q 
     have hRf' : arrVal Rf' Q = (q * d') % B ^ Q := by
       rw [arrVal_congr Rf' Rf Q hRfeq, hRf]
     have hpair : rwOf M = pairF Rf' := by funext c; rfl
-    obtain ⟨_, digits⟩ := h64_quotient Df Rf' hD hR' E inv64.toNat Q d' q hE1 hDE odd hinv64 hDf hRf' hq
+    obtain ⟨_, digits⟩ := h64_quotient Df Rf' hD hR' E inv64.toNat Q d' q hE1 hDE odd hinv64' hDf hRf' hq
     have x10_5' : s5.getMem (wordAddress (workSlot 280) 8) = state.getReg .x10 := by
-      rw [mem5, if_pos rfl, k4 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide)]
+      rw [mem5, if_pos rfl, k2 .x10 (by decide) (by decide)]
     have slot0 : s5.getMem (workSlot 280) = state.getMem (workSlot 280) := by
       have h : workSlot 280 ≠ wordAddress (workSlot 280) 8 := by
         have := wordAddress_ne 280 0 8 (by decide) (by decide) (by decide) (by decide)
         rwa [wordAddress_zero'] at this
-      rw [mem5, if_neg h, m4 _ (fun off h1 h2 => by
-        have := wordAddress_ne 280 0 off (by decide) (by decide) (by omega) (by omega)
-        rwa [wordAddress_zero'] at this)]
-    refine ⟨s6, _, _, ((((run0.thenDo run1).thenDo run2).thenDo run3).thenDo run4).thenDo (run5.thenDo run6),
+      rw [mem5, if_neg h, m2]
+    refine ⟨s6, _, _, (((run0.thenDo run1).thenDo run2).thenDo run5).thenDo run6,
       ?_, pc6, x14_6, ?_, ?_, ?_, ?_⟩
-    · unfold hCycles; rw [if_neg hQ4, ← hE2]; omega
+    · unfold hCycles; rw [if_neg hQ4, ← hE2]; exact le_max_of_le_right (by omega)
     · rw [x1_6, slot0]
     · intro x hx
       rw [out6 x (by omega), hpair, digits x hx]
     · intro address h1 h2
       rw [frame6 address (fun x _ h => h1 x (by omega)) (fun x _ h => by
           unfold qpAddr; exact h2 _ (by omega) (by omega)),
-        mem5, if_neg (h2 8 le_rfl (by norm_num)),
-        m4 address (fun off h3 h4 => h2 off (by omega) (by omega))]
+        mem5, if_neg (h2 8 le_rfl (by norm_num)), m2]
     · intro reg h1 h3 h4 h5 h6 h7 h8 h9 h11 h12 h13 h14 h15
       by_cases h10 : reg = .x10
       · subst h10; rw [x10_6, x10_5']
       · rw [regs6 reg h1 h3 h4 h5 h6 h8 h9 h10 h11 h12 h13 h14 h15,
-          k5 reg h4 h5 h6 h7 h8 h9 h10 h11 h13 h15]
+          k5 reg h4 h6 h7 h8 h9 h10 h13 h15]
 
 /-! ### Monotonicity of the cycle bound -/
 
@@ -230,17 +201,12 @@ theorem hCycles_monoE {E E' : Nat} (h : E ≤ E') (Q : Nat) : hCycles E Q ≤ hC
   split
   · have := colCycles_monoE h Q 0; omega
   · have := h64Cols_monoE (show (E + 1) / 2 ≤ (E' + 1) / 2 by omega) ((Q + 1) / 2) 0
-    have : (E + 1) / 2 ≤ (E' + 1) / 2 := by omega
-    omega
+    have := colCycles_monoE h 3 0
+    exact max_le_max (by omega) (by omega)
 
-theorem hCycles_small (E Q : Nat) (hQ : Q < 4) : hCycles E Q ≤ 6 + 84 + 12 * (min 1 (E - 1) + min 2 (E - 1)) := by
+theorem hCycles_small (E Q : Nat) (hQ : Q < 4) : hCycles E Q ≤ 6 + colCycles E 0 3 := by
   unfold hCycles; rw [if_pos hQ]
-  interval_cases Q <;> simp only [colCycles, colStep] <;> omega
-
-theorem hCycles_large (E Q : Nat) (hQ : 4 ≤ Q) : 104 + 12 * ((E + 1) / 2) + 19 * min 1 ((E + 1) / 2 - 1) ≤ hCycles E Q := by
-  unfold hCycles; rw [if_neg (by omega)]
-  have := h64Cols_monoN ((E + 1) / 2) (show 2 ≤ (Q + 1) / 2 by omega) 0
-  simp only [h64Cols] at this
+  have := colCycles_monoN E (show Q ≤ 3 by omega) 0
   omega
 
 theorem hCycles_monoN (E : Nat) {Q Q' : Nat} (h : Q ≤ Q') : hCycles E Q ≤ hCycles E Q' := by
@@ -249,10 +215,10 @@ theorem hCycles_monoN (E : Nat) {Q Q' : Nat} (h : Q ≤ Q') : hCycles E Q ≤ hC
     have := colCycles_monoN E h 0; omega
   · by_cases hQ : Q < 4
     · have a := hCycles_small E Q hQ
-      have b := hCycles_large E Q' (by omega)
-      omega
+      unfold hCycles; rw [if_neg hQ']
+      exact a.trans (le_max_left _ _)
     · unfold hCycles; rw [if_neg hQ, if_neg hQ']
       have := h64Cols_monoN ((E + 1) / 2) (show (Q + 1) / 2 ≤ (Q' + 1) / 2 by omega) 0
-      omega
+      exact max_le_max le_rfl (by omega)
 
 end HermiteSVP.RiscvCandidate.ExactDiv

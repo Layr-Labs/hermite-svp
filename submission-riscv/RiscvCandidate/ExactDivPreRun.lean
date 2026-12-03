@@ -46,7 +46,7 @@ theorem run_exactDivPre_main (state : State) (dest num den : Nat) (negative : Bo
   obtain ⟨hDN, hqQ, hqpos⟩ := quotient_lengths V Dv N D hVlt hDge hDpos dvd hV0
   have hQpos : 0 < Q := by omega
   have hQN : Q ≤ N := by omega
-  obtain ⟨a, haD, hlow, hwne, pdig, c1, c2, c3, c4⟩ := prepared
+  obtain ⟨a, haD, hlow, hwne, pdig, c1, c2, c3, c4, c5, c6, c7⟩ := prepared
   set w := dd.getD a 0 with hwdef
   have hwB : w < 2 ^ 32 := by rw [hwdef, ← limbValue_digit dd dvalid a]; exact Nat.mod_lt _ B_pos
   have hw0 : 0 < w := Nat.pos_of_ne_zero hwne
@@ -170,6 +170,16 @@ theorem run_exactDivPre_main (state : State) (dest num den : Nat) (negative : Bo
       rwa [wordAddress_zero] at this
     rw [mem11, if_neg n280, mem10]
     exact written7 x (Nat.zero_le _) hx
+  have p280 : ∀ k, k ≤ 128 → pAddr k ≠ workSlot 280 := fun k hk => by
+    have := pAddr_ne_slot280 k 0 hk (by decide); rwa [wordAddress_zero] at this
+  have inv280 : inv64Addr ≠ workSlot 280 := by
+    have := ws_ne 281 280 4056 0 (by decide) (by decide) (by decide) (by decide) (by decide)
+    rwa [wordAddress_zero] at this
+  have pend280 : pendAddr ≠ workSlot 280 := by
+    have := ws_ne 281 280 4048 0 (by decide) (by decide) (by decide) (by decide) (by decide)
+    rwa [wordAddress_zero] at this
+  have c6' : pairF Df 0 * (s7.getMem (wordAddress (workSlot 281) 4056)).toNat % 2 ^ 64 = 1 := by
+    rw [cacheMem 4056 (by norm_num)]; exact c6
   obtain ⟨s12, steps12, cycles12, run12, cost12, pc12, x14_12, x1_12, qd12, frame12, regs12⟩ :=
     run_quot Df Rf E Q dest inv d' q hd (by omega) hQpos hE1 (by omega) hDf hRf hDE hinv sodd
       (fun k => shifted_arrVal dd dvalid a t k ht)
@@ -177,6 +187,11 @@ theorem run_exactDivPre_main (state : State) (dest num den : Nat) (negative : Bo
       pc11 x3_11 rfl (by rw [x11_11, mem10, dAddr, cacheMem _ (by norm_num)]; exact pdig 0 (by omega))
       x12_11 x9_11 x14_11 x1_11
       (fun x hx => memR11 x (Nat.zero_le _) hx) memD9
+      (fun k hk => by
+        rw [mem11, if_neg (p280 k (by omega)), mem10]
+        exact (cacheMem (2064 + 8 * k) (by omega)).trans (c5 k (by omega)))
+      (by rw [mem11, if_neg inv280, mem10]; exact c6')
+      (by rw [mem11, if_neg pend280, mem10]; exact (cacheMem 4048 (by norm_num)).trans c7)
   set out1 : ℕ → ℕ := fun x => q / B ^ x % B with hout1
   have outDigits : ∀ x, out1 x < B := fun x => Nat.mod_lt _ B_pos
   have qdig12 : ∀ x, 0 ≤ x → x < Q →

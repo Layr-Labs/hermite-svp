@@ -4,9 +4,11 @@ import RiscvCandidate.ExactColCode
 Straight-line segments of the packed 64-bit column Hensel loop `h64` (image words 3202..3282).
 
 Word 1849 of `hs` jumps to 3202. For `Q < 4` the block returns to the 32-bit column loop at 1850. Otherwise it
-packs the divisor window two limbs per word into slot 280 (`pAddr`), lifts the 32-bit inverse to a 64-bit one
-with one Newton step, and runs the column loop over 64-bit words, keeping the quotient words in slot 280
-(`qpAddr`) and storing their two 32-bit halves into the destination slot.
+loads the 64-bit inverse and the end of the packed divisor from the divisor cache of slot 281 (`go`, 3225..3232)
+and runs the column loop over 64-bit words, reading the packed divisor words of slot 281 (`pAddr`), keeping the
+quotient words in slot 280 (`qpAddr`) and storing their two 32-bit halves into the destination slot.
+The packed divisor and the 64-bit inverse are written once per divisor by `cpk` (3207..3224, 3283..3290,
+see `H64Pack`), which the divisor cache of the full division (word 2362) enters.
 -/
 namespace HermiteSVP.RiscvCandidate.ExactDiv
 
@@ -14,7 +16,7 @@ open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout ProgramNormalize MainExecu
 set_option maxRecDepth 10000
 set_option maxHeartbeats 4000000
 
-def pAddr (k : Nat) : BitVec 64 := wordAddress (workSlot 280) (16 + 8 * k)
+def pAddr (k : Nat) : BitVec 64 := wordAddress (workSlot 281) (2064 + 8 * k)
 def qpAddr (k : Nat) : BitVec 64 := wordAddress (workSlot 280) (1040 + 8 * k)
 
 theorem extM8h : signExtend12 (BitVec.ofInt 12 (-8)) = -8#64 := by decide
@@ -105,38 +107,76 @@ theorem small_quot (Q : Nat) (hQ : 8 * Q < 2 ^ 64) :
   · simp [h]; omega
   · simp [h]; omega
 
-/-! ### Divisor setup (3207..3209) -/
+theorem lui538' : BitVec.signExtend 64 (BitVec.zeroExtend 32 (538 : BitVec 20) <<< 12) = 0x21A000#64 := by
+  decide
+theorem extN40 : signExtend12 (BitVec.ofInt 12 (-40)) = -40#64 := by decide
+theorem extN48 : signExtend12 (BitVec.ofInt 12 (-48)) = -48#64 := by decide
+theorem extN2024 : signExtend12 (BitVec.ofInt 12 (-2024)) = -2024#64 := by decide
+theorem extN2032 : signExtend12 (BitVec.ofInt 12 (-2032)) = -2032#64 := by decide
 
-def hgoInstructions : List Instr := [.ADDI .x9 .x9 (BitVec.ofInt 12 (-8)), .LUI .x6 536, .ADDI .x8 .x6 16]
+/-- The cached 64-bit inverse and the cached end of the packed divisor (slot 281, offsets 4056 and 4048). -/
+def inv64Addr : BitVec 64 := wordAddress (workSlot 281) 4056
+def pendAddr : BitVec 64 := wordAddress (workSlot 281) 4048
+
+/-! ### Column-loop setup from the cache (3225..3232) -/
+
+def hgoInstructions : List Instr :=
+  [.LUI .x8 538, .LD .x7 .x8 (BitVec.ofInt 12 (-40)), .LUI .x6 536, .SD .x6 .x10 8,
+   .LD .x10 .x8 (BitVec.ofInt 12 (-48)), .ADDI .x9 .x8 (BitVec.ofInt 12 (-2024)), .ADDI .x6 .x6 1040,
+   .ADDI .x15 .x0 0]
 def hgoEnd (state : State) : State := hgoInstructions.foldl execInstrBr state
 
-theorem hgoEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3207))
-    (r9 : state.getReg .x9 = dAddr 1) :
-    (hgoEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 3210) ∧
-    (hgoEnd state).getReg .x9 = dAddr 0 ∧
-    (hgoEnd state).getReg .x6 = workSlot 280 ∧
-    (hgoEnd state).getReg .x8 = pAddr 0 ∧
-    (∀ address, (hgoEnd state).getMem address = state.getMem address) ∧
-    (∀ reg, reg ≠ .x6 → reg ≠ .x8 → reg ≠ .x9 → (hgoEnd state).getReg reg = state.getReg reg) := by
+theorem hgoEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3225)) :
+    (hgoEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 3233) ∧
+    (hgoEnd state).getReg .x7 = state.getMem inv64Addr ∧
+    (hgoEnd state).getReg .x10 = state.getMem pendAddr ∧
+    (hgoEnd state).getReg .x9 = pAddr 1 ∧
+    (hgoEnd state).getReg .x6 = qpAddr 0 ∧
+    (hgoEnd state).getReg .x15 = BitVec.ofNat 64 0 ∧
+    (∀ address, (hgoEnd state).getMem address =
+      if address = wordAddress (workSlot 280) 8 then state.getReg .x10 else state.getMem address) ∧
+    (∀ reg, reg ≠ .x6 → reg ≠ .x7 → reg ≠ .x8 → reg ≠ .x9 → reg ≠ .x10 → reg ≠ .x15 →
+      (hgoEnd state).getReg reg = state.getReg reg) := by
+  have a1 : (0x21A000#64 : BitVec 64) + -40#64 = inv64Addr := by
+    simp only [inv64Addr, wordAddress, slot281]; decide
+  have a2 : (0x21A000#64 : BitVec 64) + -48#64 = pendAddr := by
+    simp only [pendAddr, wordAddress, slot281]; decide
+  have a3 : (0x218000#64 : BitVec 64) + 8#64 = wordAddress (workSlot 280) 8 := by
+    simp only [wordAddress, slot280]
+  have n1 : pendAddr ≠ wordAddress (workSlot 280) 8 := by
+    simp only [pendAddr, wordAddress, slot281, slot280]; decide
   simp only [hgoEnd, hgoInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
-    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, extM8h, ext16, lui536,
-    BitVec.add_zero, reg_zero, r9]
-  refine ⟨?_, ?_, ?_, ?_, fun _ => ?_, ?_⟩
+    reg_set, mem_pc, MachineState.getMem_setReg, reg_setMem, pc_setMem, mem_set, reduceCtorEq, ↓reduceIte,
+    pc, extN40, extN48, extN2024, ext8, ext1040h, ext0, lui536, lui538', BitVec.add_zero, reg_zero, a1, a2, a3,
+    if_neg n1]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun _ => ?_, ?_⟩
   all_goals try (first | rfl | trivial)
-  all_goals try (simp only [dAddr, pAddr, wordAddress, slot281, slot280]; bv_omega)
-  all_goals try (intro reg h6 h8 h9; cases reg <;> simp_all [reg_zero]; done)
+  all_goals try (simp only [pAddr, qpAddr, wordAddress, slot281, slot280]; bv_omega)
+  all_goals try (intro reg h6 h7 h8 h9 h10 h15; cases reg <;> simp_all [reg_zero]; done)
 
-theorem run_hgo (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3207)) :
-    Runs Program.image state (hgoEnd state) 3 3 := by
-  apply run_path hgoInstructions [3207,3208,3209] state rfl
+theorem run_hgo (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3225)) :
+    Runs Program.image state (hgoEnd state) 8 8 := by
+  apply run_path hgoInstructions [3225,3226,3227,3228,3229,3230,3231,3232] state rfl
   · intro i; fin_cases i <;> rfl
   · intro i; fin_cases i <;>
       simp [hgoInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
   · intro i; fin_cases i <;> decide
-  · intro i; fin_cases i <;> rfl
+  · intro i; fin_cases i
+    · rfl
+    · refine load_valid _ _ _ _ 281 4056 (by decide) (by decide) (by decide) ?_
+      simp [hgoInstructions, execInstrBr, reg_pc, reg_set, extN40, lui538', wordAddress, slot281]; decide
+    · rfl
+    · refine store_valid _ _ _ _ 280 8 (by decide) (by decide) (by decide) ?_
+      simp [hgoInstructions, execInstrBr, reg_pc, reg_set, ext8', lui536, wordAddress, slot280]
+    · refine load_valid _ _ _ _ 281 4048 (by decide) (by decide) (by decide) ?_
+      simp [hgoInstructions, execInstrBr, reg_pc, reg_set, reg_setMem, extN48, lui538', wordAddress, slot281]
+      decide
+    · rfl
+    · rfl
+    · rfl
   · intro i; fin_cases i <;> rfl
 
-/-! ### Packing one divisor word (3210..3220) -/
+/-! ### Packing one divisor word (3211..3221) -/
 
 def hpkInstructions : List Instr :=
   [.LD .x13 .x9 0, .LD .x15 .x9 8, .ADDI .x5 .x9 8, .SLTU .x5 .x5 .x12, .SUB .x5 .x0 .x5,
@@ -150,8 +190,8 @@ def pkWord (state : State) : BitVec 64 :=
       (0#64 - (if BitVec.ult (state.getReg .x9 + 8#64) (state.getReg .x12) then (1 : BitVec 64) else 0)))
       <<< (32 : BitVec 6).toNat
 
-theorem hpkEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3210)) :
-    (hpkEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 3221) ∧
+theorem hpkEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3211)) :
+    (hpkEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 3222) ∧
     (hpkEnd state).getReg .x8 = state.getReg .x8 + 8#64 ∧
     (hpkEnd state).getReg .x9 = state.getReg .x9 + 16#64 ∧
     (∀ address, (hpkEnd state).getMem address =
@@ -166,10 +206,10 @@ theorem hpkEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4
   all_goals try (intro reg h5 h8 h9 h13 h15; cases reg <;> simp_all [reg_zero]; done)
 
 theorem run_hpk (state : State) (k : Nat) (hk : 2 * k + 2 ≤ 508) (hk' : k < 128)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3210))
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3211))
     (r9 : state.getReg .x9 = dAddr (2 * k)) (r8 : state.getReg .x8 = pAddr k) :
     Runs Program.image state (hpkEnd state) 11 11 := by
-  apply run_path hpkInstructions [3210,3211,3212,3213,3214,3215,3216,3217,3218,3219,3220] state rfl
+  apply run_path hpkInstructions [3211,3212,3213,3214,3215,3216,3217,3218,3219,3220,3221] state rfl
   · intro i; fin_cases i <;> rfl
   · intro i; fin_cases i <;>
       simp [hpkInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
@@ -180,69 +220,14 @@ theorem run_hpk (state : State) (k : Nat) (hk : 2 * k + 2 ≤ 508) (hk' : k < 12
       simp [hpkInstructions, r9, ext0', dAddr]
     · refine load_valid _ _ _ _ 281 (16 + 8 * (2 * k) + 8) (by decide) (by omega) (by omega) ?_
       simp [hpkInstructions, execInstrBr, reg_pc, reg_set, r9, ext8', dAddr, wordAddress_add]
-    · refine store_valid _ _ _ _ 280 (16 + 8 * k) (by decide) (by omega) (by omega) ?_
+    · refine store_valid _ _ _ _ 281 (2064 + 8 * k) (by decide) (by omega) (by omega) ?_
       simp [hpkInstructions, execInstrBr, reg_pc, reg_set, r8, ext0', pAddr]
   · intro i; fin_cases i <;> rfl
-
-/-! ### Saving `x10` and the 64-bit inverse (3222..3232) -/
-
-def hpinvInstructions : List Instr :=
-  [.SD .x6 .x10 8, .ADDI .x10 .x8 0, .LD .x11 .x6 16, .MUL .x13 .x11 .x7, .SUB .x13 .x0 .x13,
-   .ADDI .x13 .x13 2, .MUL .x7 .x7 .x13, .ADDI .x9 .x6 24, .ADDI .x6 .x6 1040, .ADDI .x4 .x0 0,
-   .ADDI .x15 .x0 0]
-def hpinvEnd (state : State) : State := hpinvInstructions.foldl execInstrBr state
-
-theorem hpinvEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3222))
-    (r6 : state.getReg .x6 = workSlot 280) :
-    (hpinvEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 3233) ∧
-    (hpinvEnd state).getReg .x10 = state.getReg .x8 ∧
-    (hpinvEnd state).getReg .x11 = state.getMem (pAddr 0) ∧
-    (hpinvEnd state).getReg .x7 = state.getReg .x7 *
-      (0#64 - state.getMem (pAddr 0) * state.getReg .x7 + 2#64) ∧
-    (hpinvEnd state).getReg .x9 = pAddr 1 ∧
-    (hpinvEnd state).getReg .x6 = qpAddr 0 ∧
-    (hpinvEnd state).getReg .x4 = BitVec.ofNat 64 0 ∧
-    (hpinvEnd state).getReg .x15 = BitVec.ofNat 64 0 ∧
-    (∀ address, (hpinvEnd state).getMem address =
-      if address = wordAddress (workSlot 280) 8 then state.getReg .x10 else state.getMem address) ∧
-    (∀ reg, reg ≠ .x4 → reg ≠ .x6 → reg ≠ .x7 → reg ≠ .x9 → reg ≠ .x10 → reg ≠ .x11 → reg ≠ .x13 →
-      reg ≠ .x15 → (hpinvEnd state).getReg reg = state.getReg reg) := by
-  have ne : wordAddress (workSlot 280) 16 ≠ wordAddress (workSlot 280) 8 :=
-    wordAddress_ne 280 16 8 (by decide) (by decide) (by decide) (by decide)
-  simp only [hpinvEnd, hpinvInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
-    reg_set, mem_pc, MachineState.getMem_setReg, reg_setMem, pc_setMem, mem_set, reduceCtorEq,
-    ↓reduceIte, pc, ext0, ext8, ext16, ext24, ext2h, ext1040h, BitVec.add_zero, reg_zero, r6]
-  have e16 : workSlot 280 + 16#64 = wordAddress (workSlot 280) 16 := rfl
-  have e8 : workSlot 280 + 8#64 = wordAddress (workSlot 280) 8 := rfl
-  rw [e16, e8, if_neg ne]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ => ?_, ?_⟩
-  all_goals try (first | rfl | trivial)
-  all_goals try (simp only [pAddr, qpAddr, wordAddress, slot280]; bv_omega)
-  all_goals try (intro reg h4 h6 h7 h9 h10 h11 h13 h15; cases reg <;> simp_all [reg_zero]; done)
-
-theorem run_hpinv (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3222))
-    (r6 : state.getReg .x6 = workSlot 280) :
-    Runs Program.image state (hpinvEnd state) 11 17 := by
-  have h := run_pathPriced hpinvInstructions
-    [3222,3223,3224,3225,3226,3227,3228,3229,3230,3231,3232] state rfl
-    (by intro i; fin_cases i <;> rfl)
-    (by intro i; fin_cases i <;>
-      simp [hpinvInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega)
-    (by intro i; fin_cases i <;> decide)
-    (by
-      intro k; fin_cases k
-      · refine store_valid _ _ _ _ 280 8 (by decide) (by decide) (by decide) ?_
-        simp [hpinvInstructions, r6, ext8', wordAddress]
-      · rfl
-      · refine load_valid _ _ _ _ 280 16 (by decide) (by decide) (by decide) ?_
-        simp [hpinvInstructions, execInstrBr, reg_pc, reg_set, reg_setMem, r6, ext16', wordAddress]
-      all_goals rfl)
-  exact h
 
 /-! ### Column head (3233..3236) -/
 
 def hheadInstructions : List Instr :=
-  [.ADDI .x12 .x0 0, .ADDI .x5 .x6 (BitVec.ofInt 12 (-8)), .LUI .x8 536, .ADDI .x8 .x8 24]
+  [.ADDI .x12 .x0 0, .ADDI .x5 .x6 (BitVec.ofInt 12 (-8)), .LUI .x8 538, .ADDI .x8 .x8 (BitVec.ofInt 12 (-2024))]
 def hheadEnd (state : State) : State := hheadInstructions.foldl execInstrBr state
 
 theorem hheadEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3233)) :
@@ -253,11 +238,11 @@ theorem hheadEnd_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 +
     (∀ address, (hheadEnd state).getMem address = state.getMem address) ∧
     (∀ reg, reg ≠ .x5 → reg ≠ .x8 → reg ≠ .x12 → (hheadEnd state).getReg reg = state.getReg reg) := by
   simp only [hheadEnd, hheadInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
-    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, ext0, ext24, extM8h,
-    lui536, BitVec.add_zero, reg_zero]
+    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, ext0, extN2024, extM8h,
+    lui538', BitVec.add_zero, reg_zero]
   refine ⟨?_, ?_, ?_, ?_, fun _ => ?_, ?_⟩
   all_goals try (first | rfl | trivial)
-  all_goals try (simp only [pAddr, wordAddress, slot280]; bv_omega)
+  all_goals try (simp only [pAddr, wordAddress, slot281]; bv_omega)
   all_goals try (intro reg h5 h8 h12; cases reg <;> simp_all [reg_zero]; done)
 
 theorem run_hhead (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 3233)) :
@@ -316,7 +301,7 @@ theorem run_hin (state : State) (i j : Nat) (hi : i < 382) (hj : j < 128)
       intro k; fin_cases k
       · refine load_valid _ _ _ _ 280 (1040 + 8 * i) (by decide) (by omega) (by omega) ?_
         simp [hinInstructions, r5, ext0', qpAddr]
-      · refine load_valid _ _ _ _ 280 (16 + 8 * j) (by decide) (by omega) (by omega) ?_
+      · refine load_valid _ _ _ _ 281 (2064 + 8 * j) (by decide) (by omega) (by omega) ?_
         simp [hinInstructions, execInstrBr, reg_pc, reg_set, r8, ext0', pAddr]
       all_goals rfl)
   exact h
@@ -329,7 +314,7 @@ def ht1Instructions : List Instr :=
 def ht2Instructions : List Instr :=
   [.SLLI .x13 .x3 32, .SRLI .x13 .x13 32, .SD .x14 .x13 0, .SRLI .x13 .x3 32, .SD .x14 .x13 8]
 def ht3Instructions : List Instr :=
-  [.LUI .x13 536, .LD .x13 .x13 16, .MULHU .x3 .x3 .x13, .ADD .x3 .x3 .x11, .ADD .x4 .x15 .x3,
+  [.LUI .x13 538, .LD .x13 .x13 (BitVec.ofInt 12 (-2032)), .MULHU .x3 .x3 .x13, .ADD .x3 .x3 .x11, .ADD .x4 .x15 .x3,
    .SLTU .x3 .x4 .x3, .ADD .x15 .x12 .x3, .ADDI .x14 .x14 16, .ADDI .x6 .x6 8]
 def ht1End (state : State) : State := ht1Instructions.foldl execInstrBr state
 def ht2End (state : State) : State := ht2Instructions.foldl execInstrBr state
@@ -387,11 +372,11 @@ theorem ht3End_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4
     (∀ address, (ht3End state).getMem address = state.getMem address) ∧
     (∀ reg, reg ≠ .x3 → reg ≠ .x4 → reg ≠ .x6 → reg ≠ .x13 → reg ≠ .x14 → reg ≠ .x15 →
       (ht3End state).getReg reg = state.getReg reg) := by
-  have e16 : (0x218000#64 : BitVec 64) + 16#64 = pAddr 0 := by
-    simp only [pAddr, wordAddress, slot280]
+  have e16 : (0x21A000#64 : BitVec 64) + -2032#64 = pAddr 0 := by
+    simp only [pAddr, wordAddress, slot281]; decide
   simp only [ht3End, ht3Instructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
     reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq,
-    ↓reduceIte, pc, ext16, ext8, lui536, BitVec.add_zero, reg_zero, e16]
+    ↓reduceIte, pc, extN2032, ext8, lui538', BitVec.add_zero, reg_zero, e16]
   refine ⟨?_, ?_, ?_, ?_, ?_, fun _ => ?_, ?_⟩
   all_goals try (first | rfl | trivial | bv_omega)
   all_goals try (intro reg h3 h4 h6 h13 h14 h15; cases reg <;> simp_all [reg_zero]; done)
@@ -488,8 +473,8 @@ theorem run_htail (state : State) (dest c k : Nat) (hd : dest < 280) (hc : 16 + 
       (by
         intro i; fin_cases i
         · rfl
-        · refine load_valid _ _ _ _ 280 16 (by decide) (by decide) (by decide) ?_
-          simp [ht3Instructions, execInstrBr, reg_set, ext16', lui536, wordAddress, slot280]
+        · refine load_valid _ _ _ _ 281 2064 (by decide) (by decide) (by decide) ?_
+          simp [ht3Instructions, execInstrBr, reg_set, extN2032, lui538', wordAddress, slot281]; decide
         all_goals rfl)
     exact h
   exact (h1.thenDo h2).thenDo h3

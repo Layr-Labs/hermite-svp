@@ -2569,7 +2569,7 @@ def code : List (BitVec 32) := [
   0xfec6b823, -- sd 13 12 -16
   0xfe76b423, -- sd 13 7 -24
   0xfeb6b023, -- sd 13 11 -32
-  0xfdcff06f, -- jal 0 ('abs', 1841)
+  0x5350006f, -- jal 0 +3380 (cpk: pack the divisor, cache the 64-bit inverse)
   -- pre:
   0x0085b683, -- ld 13 11 8
   0xa6068863, -- beq 13 0 ('abs', 1496)
@@ -3433,16 +3433,17 @@ def code : List (BitVec 32) := [
   0x00730313, -- addi 6 6 7
   0x00653423, -- sd 10 6 8
   0x00008067, -- jalr 0 1 0
-  -- h64 (exact division: packed 64-bit column hensel loop):
+  -- h64 (exact division: packed 64-bit column hensel loop; cpk packs the divisor once):
   0x00000213, -- addi 4 0 0
   0x40e086b3, -- sub 13 1 14
   0x0206b693, -- sltiu 13 13 32
-  0x00068463, -- beq 13 0 go
+  0x04068863, -- beq 13 0 go
   0xad1fe06f, -- jal 0 ('abs', 1850)
-  -- go:
-  0xff848493, -- addi 9 9 -8
-  0x00218337, -- lui 6 536
-  0x01030413, -- addi 8 6 16
+  -- cpk:
+  0x002194b7, -- lui 9 537
+  0x01048493, -- addi 9 9 16
+  0x81068413, -- addi 8 13 -2032
+  0x00058613, -- addi 12 11 0
   -- pk:
   0x0004b683, -- ld 13 9 0
   0x0084b783, -- ld 15 9 8
@@ -3456,23 +3457,22 @@ def code : List (BitVec 32) := [
   0x00840413, -- addi 8 8 8
   0x01048493, -- addi 9 9 16
   0xfcc4eae3, -- bltu 9 12 pk
-  -- pinv:
+  0x0021a6b7, -- lui 13 538
+  0x0ec0006f, -- jal 0 pinv
+  -- go:
+  0x0021a437, -- lui 8 538
+  0xfd843383, -- ld 7 8 -40
+  0x00218337, -- lui 6 536
   0x00a33423, -- sd 6 10 8
-  0x00040513, -- addi 10 8 0
-  0x01033583, -- ld 11 6 16
-  0x027586b3, -- mul 13 11 7
-  0x40d006b3, -- sub 13 0 13
-  0x00268693, -- addi 13 13 2
-  0x02d383b3, -- mul 7 7 13
-  0x01830493, -- addi 9 6 24
+  0xfd043503, -- ld 10 8 -48
+  0x81840493, -- addi 9 8 -2024
   0x41030313, -- addi 6 6 1040
-  0x00000213, -- addi 4 0 0
   0x00000793, -- addi 15 0 0
   -- hcol:
   0x00000613, -- addi 12 0 0
   0xff830293, -- addi 5 6 -8
-  0x00218437, -- lui 8 536
-  0x01840413, -- addi 8 8 24
+  0x0021a437, -- lui 8 538
+  0x81840413, -- addi 8 8 -2024
   0x02940c63, -- beq 8 9 hz
   -- hin:
   0x0002b683, -- ld 13 5 0
@@ -3502,8 +3502,8 @@ def code : List (BitVec 32) := [
   0x00d73023, -- sd 14 13 0
   0x0201d693, -- srli 13 3 32
   0x00d73423, -- sd 14 13 8
-  0x002186b7, -- lui 13 536
-  0x0106b683, -- ld 13 13 16
+  0x0021a6b7, -- lui 13 538
+  0x8106b683, -- ld 13 13 -2032
   0x02d1b1b3, -- mulhu 3 3 13
   0x00b181b3, -- add 3 3 11
   0x00378233, -- add 4 15 3
@@ -3522,7 +3522,16 @@ def code : List (BitVec 32) := [
   0x0086b503, -- ld 10 13 8
   0xfff00193, -- addi 3 0 -1
   0x0201d193, -- srli 3 3 32
-  0xbf4fe06f -- jal 0 ('abs', 1487)
+  0xbf4fe06f, -- jal 0 ('abs', 1487)
+  -- pinv:
+  0x8106b283, -- ld 5 13 -2032
+  0x027287b3, -- mul 15 5 7
+  0x40f007b3, -- sub 15 0 15
+  0x00278793, -- addi 15 15 2
+  0x02f387b3, -- mul 15 7 15
+  0xfcf6bc23, -- sd 13 15 -40
+  0xfc86b823, -- sd 13 8 -48
+  0x95dfe06f -- jal 0 ('abs', 1841)
 ]
 
 def image : Image := ⟨code, []⟩

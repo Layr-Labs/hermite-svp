@@ -104,9 +104,8 @@ theorem run_hcols (Dw : ℕ → ℕ) (M : ℕ → BitVec 64) (E2 Q dest : ℕ) (
     have pne : ∀ x, x < 128 → pAddr x ≠ qpAddr c ∧ pAddr x ≠ qAddr dest (2 * c) ∧
         pAddr x ≠ qAddr dest (2 * c + 1) := by
       intro x hx
-      refine ⟨pAddr_ne_qp x c (by omega) (by omega), ?_, ?_⟩ <;> unfold pAddr
-      · exact (slot280_ne_dest dest _ _ hd (by omega) (by omega)).symm
-      · exact (slot280_ne_dest dest _ _ hd (by omega) (by omega)).symm
+      exact ⟨pAddr_ne_qp x c (by omega) (by omega), pAddr_ne_dest dest x _ hd (by omega) (by omega),
+        pAddr_ne_dest dest x _ hd (by omega) (by omega)⟩
     have ws0 : ∀ off, off < 1040 → wordAddress (workSlot 280) off ≠ qpAddr c ∧
         wordAddress (workSlot 280) off ≠ qAddr dest (2 * c) ∧
         wordAddress (workSlot 280) off ≠ qAddr dest (2 * c + 1) := by

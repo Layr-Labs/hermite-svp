@@ -52,13 +52,24 @@ theorem qAddr_add16 (dest x : Nat) : qAddr dest x + 16#64 = qAddr dest (x + 2) :
   unfold qAddr; rw [show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl, wordAddress_add]; congr 1
 
 theorem pAddr_ne (x y : Nat) (hx : x ≤ 128) (hy : y ≤ 128) (h : x ≠ y) : pAddr x ≠ pAddr y :=
-  wordAddress_ne 280 _ _ (by decide) (by omega) (by omega) (by omega)
+  wordAddress_ne 281 _ _ (by decide) (by omega) (by omega) (by omega)
+
+theorem pAddr_ne_d (x k : Nat) (hx : x ≤ 255) (hk : k ≤ 128) : dAddr x ≠ pAddr k :=
+  wordAddress_ne 281 _ _ (by decide) (by omega) (by omega) (by omega)
+
+theorem pAddr_ne_slot280 (k off : Nat) (hk : k ≤ 128) (hoff : off < 4096) :
+    pAddr k ≠ wordAddress (workSlot 280) off :=
+  slots_ne 281 280 _ _ (by decide) (by decide) (by omega) hoff (by decide)
+
+theorem pAddr_ne_dest (dest k x : Nat) (hd : dest < 280) (hk : k ≤ 128) (hx : 16 + 8 * x < 4096) :
+    pAddr k ≠ qAddr dest x :=
+  slots_ne 281 dest _ _ (by decide) (by omega) (by omega) hx (by omega)
 
 theorem qpAddr_ne (x y : Nat) (hx : x < 382) (hy : y < 382) (h : x ≠ y) : qpAddr x ≠ qpAddr y :=
   wordAddress_ne 280 _ _ (by decide) (by omega) (by omega) (by omega)
 
 theorem pAddr_ne_qp (x y : Nat) (hx : x < 128) (hy : y < 382) : pAddr x ≠ qpAddr y :=
-  wordAddress_ne 280 _ _ (by decide) (by omega) (by omega) (by omega)
+  pAddr_ne_slot280 x _ (by omega) (by omega)
 
 theorem slot280_ne_dest (dest x off : Nat) (hd : dest < 280) (hx : 16 + 8 * x < 4096) (hoff : off < 4096) :
     qAddr dest x ≠ wordAddress (workSlot 280) off :=

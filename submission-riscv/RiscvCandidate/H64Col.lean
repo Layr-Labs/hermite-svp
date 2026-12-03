@@ -123,9 +123,9 @@ theorem run_hcolumn (Dw Rw : ℕ → ℕ) (E2 Q dest c r0 : ℕ) (inv : BitVec 6
   have hdest : dest < 288 := by omega
   have n0 : s2.getReg .x6 ≠ pAddr 0 := by rw [x6_2]; exact (pAddr_ne_qp 0 c (by omega) (by omega)).symm
   have n1 : s2.getReg .x14 ≠ pAddr 0 := by
-    rw [x14_2]; unfold pAddr; exact slot280_ne_dest dest _ 16 hd (by omega) (by omega)
+    rw [x14_2]; exact (pAddr_ne_dest dest 0 _ hd (by omega) (by omega)).symm
   have n2 : s2.getReg .x14 + 8#64 ≠ pAddr 0 := by
-    rw [x14_2, qAddr_add8]; unfold pAddr; exact slot280_ne_dest dest _ 16 hd (by omega) (by omega)
+    rw [x14_2, qAddr_add8]; exact (pAddr_ne_dest dest 0 _ hd (by omega) (by omega)).symm
   obtain ⟨pc3, x4_3, x15_3, x14_3, x6_3, mem3, regs3⟩ := htailEnd_fields s2 pc2 n0 n1 n2
   have run3 := run_htail s2 dest c c hd (by omega) (by omega) pc2 x14_2 x6_2
   set s3 := htailEnd s2
