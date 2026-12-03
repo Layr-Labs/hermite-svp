@@ -61,6 +61,8 @@ theorem lovaszMulBudget_pair {a c b : Nat} (sum : a + c ≤ 2*b+1) :
     | omega
     | (rename_i hz; simp only [or_self] at hz; done)
     | (have := slow_pair sum (26 + 7 * (c / 64 + 1)) le_rfl; omega)
+    | (have : 8 ≤ (2 * b + 1) / 64 + 2 := by omega
+       unfold lovaszPairBudget; nlinarith)
     | (have : 5 ≤ (2 * b + 1) / 64 + 2 := by omega
        unfold lovaszPairBudget; nlinarith)
     | (have : 4 ≤ (2 * b + 1) / 64 + 2 := by omega
