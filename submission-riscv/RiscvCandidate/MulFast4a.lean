@@ -13,81 +13,13 @@ set_option exponentiation.threshold 400
 
 /-! ### Operands of one to four limbs and of five or six limbs -/
 
-theorem operand_words4 (st : State) (X : BitVec 64) (sg : Bool) (ld : List Nat) (h : Stores st X sg ld)
-    (h1 : 1 ≤ ld.length) (h4 : ld.length ≤ 4) :
-    ∃ a0 a1 a2 a3, a0 < 2 ^ 32 ∧ a1 < 2 ^ 32 ∧ a2 < 2 ^ 32 ∧ a3 < 2 ^ 32 ∧
-      st.getMem (X + 16#64) = BitVec.ofNat 64 a0 ∧
-      (2 ≤ ld.length → st.getMem (X + 24#64) = BitVec.ofNat 64 a1) ∧
-      (3 ≤ ld.length → st.getMem (X + 32#64) = BitVec.ofNat 64 a2) ∧
-      (4 ≤ ld.length → st.getMem (X + 40#64) = BitVec.ofNat 64 a3) ∧
-      limbValue ld = ((if 2 ≤ ld.length then a1 else 0) * 2 ^ 32 + a0) +
-        2 ^ 64 * ((if 4 ≤ ld.length then a3 else 0) * 2 ^ 32 + (if 3 ≤ ld.length then a2 else 0)) ∧
-      0 < limbValue ld := by
-  obtain ⟨_, _, _, valid, _, last, limbs⟩ := h
-  rcases ld with _ | ⟨d0, _ | ⟨d1, _ | ⟨d2, _ | ⟨d3, _ | ⟨d4, t⟩⟩⟩⟩⟩
-  · simp at h1
-  · have v0 : d0 < 2 ^ 32 := valid d0 (by simp)
-    have l0 : d0 ≠ 0 := by simpa using last (by simp)
-    refine ⟨d0, 0, 0, 0, v0, by norm_num, by norm_num, by norm_num,
-      by simpa [limbAddress] using limbs ⟨0, by simp⟩, by simp, by simp, by simp, ?_, ?_⟩
-    · simp [limbValue, limbBase]
-    · simp [limbValue, limbBase]; omega
-  · have v0 : d0 < 2 ^ 32 := valid d0 (by simp)
-    have v1 : d1 < 2 ^ 32 := valid d1 (by simp)
-    have l1 : d1 ≠ 0 := by simpa using last (by simp)
-    refine ⟨d0, d1, 0, 0, v0, v1, by norm_num, by norm_num,
-      by simpa [limbAddress] using limbs ⟨0, by simp⟩, fun _ => by simpa [limbAddress] using limbs ⟨1, by simp⟩,
-      by simp, by simp, ?_, ?_⟩
-    · simp [limbValue, limbBase]; ring
-    · simp [limbValue, limbBase]; omega
-  · have v0 : d0 < 2 ^ 32 := valid d0 (by simp)
-    have v1 : d1 < 2 ^ 32 := valid d1 (by simp)
-    have v2 : d2 < 2 ^ 32 := valid d2 (by simp)
-    have l2 : d2 ≠ 0 := by simpa using last (by simp)
-    refine ⟨d0, d1, d2, 0, v0, v1, v2, by norm_num,
-      by simpa [limbAddress] using limbs ⟨0, by simp⟩, fun _ => by simpa [limbAddress] using limbs ⟨1, by simp⟩,
-      fun _ => by simpa [limbAddress] using limbs ⟨2, by simp⟩, by simp, ?_, ?_⟩
-    · simp [limbValue, limbBase]; ring
-    · simp [limbValue, limbBase]; omega
-  · have v0 : d0 < 2 ^ 32 := valid d0 (by simp)
-    have v1 : d1 < 2 ^ 32 := valid d1 (by simp)
-    have v2 : d2 < 2 ^ 32 := valid d2 (by simp)
-    have v3 : d3 < 2 ^ 32 := valid d3 (by simp)
-    have l3 : d3 ≠ 0 := by simpa using last (by simp)
-    refine ⟨d0, d1, d2, d3, v0, v1, v2, v3,
-      by simpa [limbAddress] using limbs ⟨0, by simp⟩, fun _ => by simpa [limbAddress] using limbs ⟨1, by simp⟩,
-      fun _ => by simpa [limbAddress] using limbs ⟨2, by simp⟩, fun _ => by simpa [limbAddress] using limbs ⟨3, by simp⟩,
-      ?_, ?_⟩
-    · simp [limbValue, limbBase]; ring
-    · simp [limbValue, limbBase]; omega
-  · simp at h4; omega
 
 
 /-! ### Loads (2644..2678) -/
 
-theorem fmask3_eq (L : Nat) (hL : L < 2 ^ 64) :
-    (if BitVec.ult (BitVec.ofNat 64 L) (signExtend12 3) then (1 : BitVec 64) else 0) +
-      signExtend12 (BitVec.ofInt 12 (-1)) = if L < 3 then 0#64 else BitVec.allOnes 64 := by
-  rw [show signExtend12 (3 : BitVec 12) = BitVec.ofNat 64 3 by decide, fult_ofNat _ _ hL (by norm_num),
-    show signExtend12 (BitVec.ofInt 12 (-1)) = BitVec.allOnes 64 by decide]
-  by_cases h : L < 3
-  · simp only [h, decide_true, ↓reduceIte]; decide
-  · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]; decide
 
 
 
-theorem word_ofNat_value34 (l a2 a3 : Nat) (ha2 : a2 < 2 ^ 32) (ha3 : a3 < 2 ^ 32) (g2 g3 : BitVec 64)
-    (hg2 : 3 ≤ l → g2 = BitVec.ofNat 64 a2) (hg3 : 4 ≤ l → g3 = BitVec.ofNat 64 a3) :
-    (if l < 4 then 0#64 else g3) <<< (32 : BitVec 6).toNat + (if l < 3 then 0#64 else g2) =
-      BitVec.ofNat 64 ((if 4 ≤ l then a3 else 0) * 2 ^ 32 + (if 3 ≤ l then a2 else 0)) := by
-  by_cases h3 : l < 3
-  · rw [if_pos (show l < 3 from h3), if_pos (show l < 4 by omega), if_neg (show ¬ 4 ≤ l by omega),
-      if_neg (show ¬ 3 ≤ l by omega)]
-    exact fhi_lo 0 0 (by norm_num) (by norm_num)
-  · rw [if_neg (show ¬ l < 3 from h3), if_pos (show 3 ≤ l by omega), hg2 (by omega)]
-    by_cases h4 : l < 4
-    · rw [if_pos (show l < 4 from h4), if_neg (show ¬ 4 ≤ l by omega)]; exact fhi_lo 0 a2 (by norm_num) ha2
-    · rw [if_neg (show ¬ l < 4 from h4), if_pos (show 4 ≤ l by omega), hg3 (by omega)]; exact fhi_lo a3 a2 ha3 ha2
 
 def loadTInstructions : List Instr :=
   [.LD .x5 .x11 0, .LD .x6 .x12 0, .XOR .x15 .x5 .x6,
@@ -218,11 +150,6 @@ theorem cword_lt2 (c d : Prop) [Decidable c] [Decidable d] (x y : Nat) (hx : x <
   generalize (if d then y else 0) = v at *
   omega
 
-theorem short4_pow (L a0 a1 a2 a3 : Nat) (h1 : 1 ≤ L) (h4 : L ≤ 4) (ha0 : a0 < 2 ^ 32) (ha1 : a1 < 2 ^ 32)
-    (ha2 : a2 < 2 ^ 32) (ha3 : a3 < 2 ^ 32) :
-    ((if 2 ≤ L then a1 else 0) * 2 ^ 32 + a0) +
-      2 ^ 64 * ((if 4 ≤ L then a3 else 0) * 2 ^ 32 + (if 3 ≤ L then a2 else 0)) < 2 ^ (32 * L) := by
-  rcases (show L = 1 ∨ L = 2 ∨ L = 3 ∨ L = 4 by omega) with e | e | e | e <;> subst e <;> norm_num <;> omega
 
 
 theorem prod320 (A0 A1 B0 B1 B2 : Nat) (h0 : A0 < 2 ^ 64) (h1 : A1 < 2 ^ 64) (g0 : B0 < 2 ^ 64) (g1 : B1 < 2 ^ 64)

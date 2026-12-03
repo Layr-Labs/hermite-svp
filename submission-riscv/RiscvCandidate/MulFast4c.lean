@@ -38,12 +38,6 @@ def hexLen (Q : Nat) : Nat :=
   5 + (if 2 ^ 32 ≤ Q then 1 else 0) + (if 2 ^ 64 ≤ Q then 1 else 0) + (if 2 ^ 96 ≤ Q then 1 else 0) +
     (if 2 ^ 128 ≤ Q then 1 else 0) + (if 2 ^ 160 ≤ Q then 1 else 0)
 
-theorem ind_word (x : BitVec 64) (c : Prop) [Decidable c] (h : 0 < x.toNat ↔ c) :
-    (if (0#64).ult x = true then (1 : BitVec 64) else 0).toNat = if c then 1 else 0 := by
-  by_cases hc : c
-  · rw [if_pos hc, if_pos (by simp only [BitVec.ult, BitVec.toNat_ofNat, Nat.zero_mod, decide_eq_true_eq]; exact h.mpr hc)]; rfl
-  · rw [if_neg hc, if_neg (by simp only [BitVec.ult, BitVec.toNat_ofNat, Nat.zero_mod, decide_eq_true_eq]; exact fun h' => hc (h.mp h'))]; rfl
-
 /-- The five `sltu` tests of the tail add up to `hexLen`. -/
 theorem hlen_word (w2 w3 w4 : BitVec 64) (Q : Nat) (hQ : Q < 2 ^ 192)
     (h2 : w2.toNat = Q % 2 ^ 64) (h3 : w3.toNat = Q / 2 ^ 64 % 2 ^ 64) (h4 : w4.toNat = Q / 2 ^ 128) :

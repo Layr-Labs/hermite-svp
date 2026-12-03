@@ -26,25 +26,36 @@ writes the canonical product into the destination slot and returns through
 def multiplicationCallBudget (leftCount rightCount : Nat) : Nat :=
   MulWide.mul64Cycles leftCount rightCount + 1
 
+theorem mul64Cycles_far (l r : Nat) (h : 9 ≤ l ∨ 9 ≤ r) :
+    MulWide.mul64Cycles l r = MulWide.mul64SlowCycles l r + 18 := by
+  unfold MulWide.mul64Cycles MulWide.mwCycles MulWide.bigCycles MulWide.b8Cycles
+  have h1 : ¬(l ≤ 2 ∧ r ≤ 2) := by omega
+  have h2 : ¬(l ≤ 4 ∧ r ≤ 4 ∧ (l ≤ 2 ∨ r ≤ 2)) := by omega
+  have h3 : ¬(l ≤ 4 ∧ r ≤ 4) := by omega
+  have h4 : ¬(l ≤ 6 ∧ r ≤ 6) := by omega
+  simp only [h1, h2, h3, h4, h, ↓reduceIte]
+
 theorem mul64Cycles_step_l (l r : Nat) : MulWide.mul64Cycles l r ≤ MulWide.mul64Cycles (l + 1) r := by
-  by_cases h : l ≤ 6 ∧ r ≤ 7
+  by_cases h : l ≤ 8 ∧ r ≤ 8
   · obtain ⟨h1, h2⟩ := h
     interval_cases l <;> interval_cases r <;> decide
-  · unfold MulWide.mul64Cycles MulWide.mwCycles MulWide.bigCycles MulWide.mul64SlowCycles
+  · rw [mul64Cycles_far l r (by omega), mul64Cycles_far (l + 1) r (by omega)]
+    unfold MulWide.mul64SlowCycles
     have a : (l + 1) / 2 ≤ (l + 1 + 1) / 2 := Nat.div_le_div_right (by omega)
     have c := Nat.mul_le_mul a (le_refl ((r + 1) / 2))
     rw [Nat.mul_assoc 20, Nat.mul_assoc 20]
-    split_ifs <;> omega
+    omega
 
 theorem mul64Cycles_step_r (l r : Nat) : MulWide.mul64Cycles l r ≤ MulWide.mul64Cycles l (r + 1) := by
-  by_cases h : l ≤ 7 ∧ r ≤ 6
+  by_cases h : l ≤ 8 ∧ r ≤ 8
   · obtain ⟨h1, h2⟩ := h
     interval_cases l <;> interval_cases r <;> decide
-  · unfold MulWide.mul64Cycles MulWide.mwCycles MulWide.bigCycles MulWide.mul64SlowCycles
+  · rw [mul64Cycles_far l r (by omega), mul64Cycles_far l (r + 1) (by omega)]
+    unfold MulWide.mul64SlowCycles
     have b : (r + 1) / 2 ≤ (r + 1 + 1) / 2 := Nat.div_le_div_right (by omega)
     have c := Nat.mul_le_mul (le_refl ((l + 1) / 2)) b
     rw [Nat.mul_assoc 20, Nat.mul_assoc 20]
-    split_ifs <;> omega
+    omega
 
 theorem multiplicationCallBudget_mono {l r lmax rmax : Nat}
     (left : l ≤ lmax) (right : r ≤ rmax) :

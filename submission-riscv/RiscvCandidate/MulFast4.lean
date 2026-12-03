@@ -3,14 +3,15 @@ import RiscvCandidate.MulFast4a
 import RiscvCandidate.MulFast4b
 import RiscvCandidate.MulFast4c
 import RiscvCandidate.MulFast5
+import RiscvCandidate.MulFast6
 
 /-!
 Fourth fast path of `mul64` (image indices 2628..2755). For operands where one side has
 more than four limbs: a dispatch at 2628 sends one operand of one to four limbs (two words)
 times one of five or six limbs (three words), in either order, to six `MUL`/`MULHU` pairs
 and a column carry chain giving the 320-bit product; two operands of five or six limbs go to
-the three-by-three-word path at 2756 (`MulFast5.run_tt`); every other case goes to the general
-routine at 1628.
+the three-by-three-word path at 2756 (`MulFast5.run_tt`); a side of seven or more limbs goes to
+the second dispatch at 2885 (`MulFast6.run_b8`); a zero side goes to the general routine at 1628.
 -/
 namespace HermiteSVP.RiscvCandidate.MulWide
 
@@ -332,7 +333,7 @@ def bigCycles (l r : Nat) : Nat :=
   if l ≤ 6 ∧ r ≤ 6 then
     (if l = 0 ∨ r = 0 then mul64SlowCycles l r + 4
      else if 5 ≤ l ∧ 5 ≤ r then 193 else 164)
-  else mul64SlowCycles l r + 2
+  else b8Cycles l r (mul64SlowCycles l r) + 4
 
 set_option maxHeartbeats 8000000 in
 set_option maxRecDepth 200000 in
@@ -375,13 +376,24 @@ theorem run_big (state s : State) (D X Y : BitVec 64) (ls rs : Bool) (ld rd : Li
         rw [treg reg h'.1 h'.2.1, keep0 reg h]) left right
   by_cases small7 : ld.length < 7 ∧ rd.length < 7
   swap
-  · have run2 := run_beq_taken s1 2631 .x3 .x0 (BitVec.ofInt 13 (-4012)) f1.1 (by decide) rfl
+  · have run2 := run_beq_taken s1 2631 .x3 .x0 1016 f1.1 (by decide) rfl
       (by rw [(f1.2.1).2 small7, reg_zero])
-    obtain ⟨finish, steps, cycles, run3, cyc, res⟩ := slow (s1.setPC (s1.pc + signExtend13 (BitVec.ofInt 13 (-4012)))) (by show s1.pc + _ = _; rw [f1.1]; decide)
-      (fun reg a b => by rw [reg_pc, reg1 reg a b]) (fun a => by rw [mem_pc, mem1])
+    let t := s1.setPC (s1.pc + signExtend13 1016)
+    have treg : ∀ reg, reg ≠ .x3 → reg ≠ .x4 → t.getReg reg = s.getReg reg :=
+      fun reg a b => by rw [reg_pc, reg1 reg a b]
+    obtain ⟨finish, steps, cycles, run3, cyc, res⟩ :=
+      run_b8 state t D X Y ls rs ld rd sD sX sY fit left right
+        (by show s1.pc + _ = _; rw [f1.1]; decide)
+        (by rw [treg _ (by decide) (by decide), x10]) (by rw [treg _ (by decide) (by decide), x11])
+        (by rw [treg _ (by decide) (by decide), x12]) (by rw [treg _ (by decide) (by decide), x13])
+        (by rw [treg _ (by decide) (by decide), x14]) (fun a => by rw [mem_pc, mem1])
+        (fun reg h => by
+          have h' := h; simp only [MulScratch, not_or] at h'
+          rw [treg reg h'.1 h'.2.1, keep0 reg h]) small7 (mul64SlowCycles ld.length rd.length)
+        (fun u upc ureg umem => slow u upc (fun reg a b => by rw [ureg reg a b, treg reg a b]) umem)
     refine ⟨finish, _, _, (run1.thenDo run2).thenDo run3, ?_, res⟩
     unfold bigCycles; rw [if_neg (by omega)]; omega
-  have run2 := run_beq_fall s1 2631 .x3 .x0 (BitVec.ofInt 13 (-4012)) f1.1 (by decide) rfl
+  have run2 := run_beq_fall s1 2631 .x3 .x0 1016 f1.1 (by decide) rfl
     (by rw [reg_zero]; intro e; exact ((f1.2.1).1 e) small7)
   let s2 := s1.setPC (BitVec.ofNat 64 (4096 + 4 * (2631 + 1)))
   have reg2 : ∀ reg, reg ≠ .x3 → reg ≠ .x4 → s2.getReg reg = s.getReg reg :=

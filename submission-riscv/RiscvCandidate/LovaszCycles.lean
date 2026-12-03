@@ -31,7 +31,7 @@ def lovaszPairBudget (b : Nat) : Nat :=
   61 + 21 * ((2*b+1)/64+2) + 5 * (((2*b+1)/64+2) * ((2*b+1)/64+2))
 
 theorem slow_pair {a c b : Nat} (sum : a + c ≤ 2*b+1) (extra : Nat)
-    (room : extra ≤ 26 ∨ (extra ≤ 32 ∧ 5 ≤ a / 32 + 1 ∧ 5 ≤ c / 32 + 1)) :
+    (room : extra ≤ 26 + 7 * (c / 64 + 1)) :
     MulWide.mul64SlowCycles (a / 32 + 1) (c / 32 + 1) + extra ≤ lovaszPairBudget b := by
   unfold MulWide.mul64SlowCycles lovaszPairBudget
   have wl : (a/32+1+1)/2 = a/64+1 := by omega
@@ -48,23 +48,21 @@ theorem slow_pair {a c b : Nat} (sum : a + c ≤ 2*b+1) (extra : Nat)
   have square : 4 * (x*y) ≤ S*S := by
     have : 4*(x*y) ≤ (x+y)*(x+y) := by nlinarith [sq_nonneg ((x:Int)-y)]
     exact this.trans (Nat.mul_le_mul xy xy)
-  rcases room with r | ⟨r, h5, h6⟩
-  · nlinarith
-  · have : 3 ≤ y := by omega
-    nlinarith
+  nlinarith
 
 theorem lovaszMulBudget_pair {a c b : Nat} (sum : a + c ≤ 2*b+1) :
     lovaszMulBudget a c ≤ lovaszPairBudget b := by
   have S2 : 2 ≤ (2 * b + 1) / 64 + 2 := by omega
   have pos : 0 ≤ (2 * b + 1) / 64 := Nat.zero_le _
   unfold lovaszMulBudget ProgramMul.multiplicationCallBudget MulWide.mul64Cycles MulWide.mwCycles
-    MulWide.bigCycles
+    MulWide.bigCycles MulWide.b8Cycles
   split_ifs
   all_goals first
     | omega
     | (rename_i hz; simp only [or_self] at hz; done)
-    | (have := slow_pair sum 26 (Or.inl (le_refl _)); omega)
-    | (have := slow_pair sum 32 (Or.inr ⟨le_refl _, by omega, by omega⟩); omega)
+    | (have := slow_pair sum (26 + 7 * (c / 64 + 1)) le_rfl; omega)
+    | (have : 5 ≤ (2 * b + 1) / 64 + 2 := by omega
+       unfold lovaszPairBudget; nlinarith)
     | (have : 4 ≤ (2 * b + 1) / 64 + 2 := by omega
        unfold lovaszPairBudget; nlinarith)
     | (unfold lovaszPairBudget; nlinarith)
