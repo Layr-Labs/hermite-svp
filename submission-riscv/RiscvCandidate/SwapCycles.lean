@@ -56,9 +56,19 @@ def swapSmall (k denBits P N : Nat) : Prop :=
 instance (k denBits P N : Nat) : Decidable (swapSmall k denBits P N) := by
   unfold swapSmall; infer_instance
 
+/-- The determinant operands and both coefficients fit in four limbs and `B`, `d_k` in two: the mid
+fused path applies with both quotients below `2^128`. -/
+def swapMid (k denBits P N : Nat) : Prop :=
+  P < 128 ∧ N < 128 ∧ denBits < 64 ∧ swapCoefficientBits k denBits P N k < 128 ∧
+    swapCoefficientBits k denBits P N (k-1) < 128
+
+instance (k denBits P N : Nat) : Decidable (swapMid k denBits P N) := by
+  unfold swapMid; infer_instance
+
 def swapLaterIterationBudget (k denBits P N : Nat) : Nat :=
   if swapSmall k denBits P N then 246
-  else swapLaterPreviousBudget k denBits P N + swapLaterCurrentBudget k denBits P N + 27
+  else if swapMid k denBits P N then 575
+  else max (swapLaterPreviousBudget k denBits P N + swapLaterCurrentBudget k denBits P N + 39) 707
 
 theorem mul64Cycles_ge (l r : Nat) : 10 ≤ MulWide.mul64Cycles l r := by
   unfold MulWide.mul64Cycles MulWide.mwCycles; split_ifs <;> omega
@@ -107,15 +117,20 @@ theorem swapLaterIterationBudget_mono {k denBits P N P' N' : Nat} (hP : P ≤ P'
     unfold swapPreviousNumeratorBits swapNumeratorBits; omega
   have cn : swapCurrentNumeratorBits k denBits P N ≤ swapCurrentNumeratorBits k denBits P' N' := by
     unfold swapCurrentNumeratorBits swapNumeratorBits; omega
-  have slow' := swapLaterSlow_ge k denBits P' N'
   unfold swapLaterIterationBudget
   by_cases h' : swapSmall k denBits P' N'
   · have h : swapSmall k denBits P N := by
       unfold swapSmall at h' ⊢; omega
     simp only [h, h', if_true]; exact le_refl _
   by_cases h : swapSmall k denBits P N
-  · simp only [h, h', if_true, if_false]; omega
-  simp only [h, h', if_false]
+  · simp only [h, h', if_true, if_false]; split_ifs <;> omega
+  by_cases m' : swapMid k denBits P' N'
+  · have m : swapMid k denBits P N := by
+      unfold swapMid at m' ⊢; omega
+    simp only [h, h', m, m', if_true, if_false]; exact le_refl _
+  by_cases m : swapMid k denBits P N
+  · simp only [h, h', m, m', if_true, if_false]; omega
+  simp only [h, h', m, m', if_false]
   unfold swapLaterPreviousBudget swapLaterCurrentBudget
   have := swapProductBudget_mono hP c1
   have := swapProductBudget_mono (le_refl (denBits-1)) c0
@@ -125,7 +140,7 @@ theorem swapLaterIterationBudget_mono {k denBits P N P' N' : Nat} (hP : P ≤ P'
   have := exactDivPreBudget_mono_right (d := denBits) c1
   have := addSubCallBudget_mono' pn
   have := addSubCallBudget_mono' cn
-  omega
+  exact max_le_max (by omega) le_rfl
 
 /-- The `j`-th sample of the split of `2b+1` determinant bits between `d_(k-1)` and `d_(k+1)`:
 `d_(k-1)` has at most `16j+15` bits and `d_(k+1)` the rest. -/

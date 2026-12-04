@@ -1,5 +1,6 @@
 import RiscvCandidate.MainSwapLaterRow
 import RiscvCandidate.FzMainC
+import RiscvCandidate.Fz2MainC
 
 /-!
 Later-row update entry (word 447): the fused two-limb path when every operand has at most two
@@ -39,6 +40,12 @@ theorem stores_mem {s t : State} {P : BitVec 64} {n : Bool} {L : List Nat}
 theorem storesInt_mem {s t : State} {P : BitVec 64} {v : Int}
     (h : ∀ a, t.getMem a = s.getMem a) (st : StoresInt s P v) : StoresInt t P v :=
   st.frame (fun _ _ => h _)
+
+theorem len_mid {s : State} {P : BitVec 64} {n : Bool} {L : List Nat} (st : Stores s P n L) (bits : Nat)
+    (hb : bits < 128) (bound : (signedLimbValue n L).natAbs ≤ 2 ^ bits) : L.length < 5 := by
+  have := LimbCapacity.stored_length_le s P n L 127 st
+    (bound.trans (Nat.pow_le_pow_right (by norm_num) (by omega)))
+  omega
 
 theorem len_small {s : State} {P : BitVec 64} {n : Bool} {L : List Nat} (st : Stores s P n L) (bits : Nat)
     (hb : bits < 64) (bound : (signedLimbValue n L).natAbs ≤ 2 ^ bits) : L.length < 3 := by
@@ -120,7 +127,7 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int) (d
   · -- fused path
     have ne : s3.getReg .x11 ≠ s3.getReg .x0 := by
       rw [x11v, reg_zero]; exact (and6_ne_zero' _ _ _ _ _ _).mpr hall
-    have run4 := ExactDiv.run_beq_fall s3 3584 .x11 .x0 396 pc3' (by decide) rfl ne
+    have run4 := ExactDiv.run_beq_fall s3 3584 .x11 .x0 820 pc3' (by decide) rfl ne
     set s4 := s3.setPC (BitVec.ofNat 64 (4096 + 4 * (3584 + 1)))
     have mm4 : ∀ x, s4.getMem x = state.getMem x := fun x => by rw [mem_pc, mm3]
     have rr : ∀ reg, s4.getReg reg = s3.getReg reg := fun reg => reg_pc _ _ _
@@ -160,7 +167,7 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int) (d
     refine ⟨fin, _, _, (((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5, ?_, pc5,
       control.after main, ptr.after main, stb5, sta5, main, ?_⟩
     · unfold swapLaterIterationBudget
-      split_ifs with small
+      split_ifs with small mid
       · obtain ⟨_, _, _, c1, c0⟩ := small
         have q1 : ((previous*a+B*b)/den).natAbs < 2 ^ 64 :=
           lt_of_le_of_lt previousQuotientBound (Nat.pow_lt_pow_right (by norm_num) c0)
@@ -169,21 +176,46 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int) (d
         have := c5short ⟨q1, q2⟩
         omega
       · omega
+      · omega
     · intro idx hidx out off ho
       simp only [rowWritten, List.mem_cons, List.not_mem_nil, or_false] at out
       rw [mem5 _ (Fz.away_slot idx 280 hidx (by norm_num) (by omega) off ho)
         (Fz.away_slot idx _ hidx (by omega) (by omega) off ho) (Fz.away_slot idx _ hidx (by omega) (by omega) off ho),
         mm4]
-  · -- general path
+  · -- not every operand has two limbs: the mid dispatch at 3789
     have same : s3.getReg .x11 = s3.getReg .x0 := by
       rw [reg_zero, x11v]
       by_contra h; exact hall ((and6_ne_zero' _ _ _ _ _ _).mp h)
-    have run4 := ExactDiv.run_beq_taken s3 3584 .x11 .x0 396 pc3' (by decide) rfl same
-    set s4 := s3.setPC (s3.pc + signExtend13 396)
-    have pc4 : s4.pc = BitVec.ofNat 64 (4096 + 4 * 3683) := by
-      show s3.pc + signExtend13 396 = _; rw [pc3']; decide
-    have mm4 : ∀ x, s4.getMem x = state.getMem x := fun x => by rw [mem_pc, mm3]
-    have main4 : MainPreserved state s4 := fun reg h => by rw [reg_pc, rg3 reg h]
+    have run4 := ExactDiv.run_beq_taken s3 3584 .x11 .x0 820 pc3' (by decide) rfl same
+    set s4 := s3.setPC (s3.pc + signExtend13 820)
+    have pc4 : s4.pc = BitVec.ofNat 64 (4096 + 4 * 3789) := by
+      show s3.pc + signExtend13 820 = _; rw [pc3']; decide
+    have rr4 : ∀ reg, s4.getReg reg = s3.getReg reg := fun reg => reg_pc _ _ _
+    have runC := Fz.run_mdC s4 pc4
+    obtain ⟨pcC, x11C, memC, regsC⟩ := Fz.mdCEnd_fields s4
+    set s5 := Fz.mdCEnd s4
+    have mm5 : ∀ x, s5.getMem x = state.getMem x := fun x => by rw [memC, mem_pc, mm3]
+    have rr5 : ∀ reg, reg ≠ .x11 → reg ≠ .x12 → s5.getReg reg = s3.getReg reg := fun reg a b => by
+      rw [regsC reg a b, rr4]
+    have pc5 : s5.pc = BitVec.ofNat 64 (4096 + 4 * 3800) := by rw [pcC, pc4]; decide
+    have lenW4 : ∀ (P : BitVec 64) (n' : Bool) (L : List Nat), Stores state P n' L →
+        Fz.okBit4 (s2.getMem (P + 8#64)) = if L.length < 5 then 1#64 else 0#64 := by
+      intro P n' L st
+      rw [mm2, Fz.stores_len state P n' L st,
+        Fz.okBit4_val _ (by have := st.2.2.1; unfold Program.limbCapacity at this; omega)]
+    have x11m : s5.getReg .x11 = (if LP.length < 5 then 1#64 else 0#64) &&& (if LN.length < 5 then 1#64 else 0#64) &&&
+        (if LA.length < 5 then 1#64 else 0#64) &&& (if Lb.length < 5 then 1#64 else 0#64) &&&
+        (if LB.length < 3 then 1#64 else 0#64) &&& (if dd.length < 3 then 1#64 else 0#64) := by
+      simp only [x11C, rr4]
+      rw [x3_3, x4_3, x6_3, x7_3, x5_3, x8_3, p25, p26, p27, p28, x13_2, x14_2,
+        lenW4 _ _ _ stP, lenW4 _ _ _ stN, lenW4 _ _ _ stA, lenW4 _ _ _ stb, lenW _ _ _ stB, lenW _ _ _ stD]
+    have dpos : 0 < limbValue dd := by
+      have : ((limbValue dd : Nat) : Int) > 0 := by rw [vD]; exact positive
+      exact_mod_cast this
+    have dne : 1 ≤ dd.length := by
+      rcases dd with _ | ⟨x, xs⟩
+      · simp [limbValue] at dpos
+      · simp
     have notSmall : ¬ swapSmall k denBits pB nB := by
       rintro ⟨hP, hN, hD, c1, c0⟩
       apply hall
@@ -193,20 +225,98 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int) (d
       show (signedLimbValue false dd).natAbs ≤ _
       have e : signedLimbValue false dd = den := by unfold signedLimbValue; simp [vD]
       rw [e]; exact denBound
-    obtain ⟨fin, t5, c5, run5, c5le, pc5, control5, ptr5, prev5, curr5, effect5⟩ :=
-      run_rowSlow s4 n k i previous next B a b den denBits denBitsCap positiveIndex hk hi pc4
-        (control.after main4) (ptr.after main4)
-        (storesInt_mem mm4 ⟨_, _, stP, vP⟩) (storesInt_mem mm4 ⟨_, _, stN, vN⟩) (storesInt_mem mm4 ⟨_, _, stB, vB⟩)
-        (storesInt_mem mm4 ⟨_, _, stA, vA⟩) (storesInt_mem mm4 ⟨_, _, stb, vb⟩) (storesInt_mem mm4 denStored)
-        (ExactDiv.Prepared.frame ⟨dd, stD, vD, pdig⟩ (fun _ _ => mm4 _) (fun _ _ => mm4 _))
-        (storesInt_mem mm4 oneStored) pB nB pBcap nBcap pairCap previousBound nextBound BBound aBound bBound
-        denBound positive previousQuotientBound currentQuotientBound previousDivisible currentDivisible
-    have effect : WorkEffect state fin (rowWritten k i) := by
-      have := (WorkEffect.of_memory main4 mm4).trans effect5
-      simpa using this
-    refine ⟨fin, _, _, (((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5, ?_, pc5, control5, ptr5,
-      prev5, curr5, effect⟩
-    unfold swapLaterIterationBudget
-    rw [if_neg notSmall]; omega
+    by_cases hmid : LP.length < 5 ∧ LN.length < 5 ∧ LA.length < 5 ∧ Lb.length < 5 ∧ LB.length < 3 ∧ dd.length < 3
+    · -- mid fused path
+      have ne : s5.getReg .x11 ≠ s5.getReg .x0 := by
+        rw [x11m, reg_zero]; exact (and6_ne_zero' _ _ _ _ _ _).mpr hmid
+      have run6 := ExactDiv.run_beq_fall s5 3800 .x11 .x0 7724 pc5 (by decide) rfl ne
+      set s6 := s5.setPC (BitVec.ofNat 64 (4096 + 4 * (3800 + 1)))
+      have mm6 : ∀ x, s6.getMem x = state.getMem x := fun x => by rw [mem_pc, mm5]
+      have rr6 : ∀ reg, reg ≠ .x11 → reg ≠ .x12 → s6.getReg reg = s3.getReg reg := fun reg a b => by
+        rw [reg_pc, rr5 reg a b]
+      obtain ⟨fin, k7, c7, run7, c7le, c7short, pc7, main7, stb7, sta7, mem7⟩ := Fz.run_midCore s6
+        (192+(k-1)) (192+(k+1)) (64+8*i+k) (64+8*i+(k-1)) (by omega) (by omega) (by omega) (by omega) (by omega)
+        (by omega) (by omega) (by omega) (by omega) nP nN nB' nA nb LP LN LB LA Lb dd rfl
+        (by rw [rr6 _ (by decide) (by decide), regs3 .x25 (by decide) (by decide) (by decide) (by decide) (by decide)
+          (by decide) (by decide) (by decide), p25])
+        (by rw [rr6 _ (by decide) (by decide), regs3 .x26 (by decide) (by decide) (by decide) (by decide) (by decide)
+          (by decide) (by decide) (by decide), p26])
+        (by rw [rr6 _ (by decide) (by decide), regs3 .x13 (by decide) (by decide) (by decide) (by decide) (by decide)
+          (by decide) (by decide) (by decide), x13_2])
+        (by rw [rr6 _ (by decide) (by decide), regs3 .x27 (by decide) (by decide) (by decide) (by decide) (by decide)
+          (by decide) (by decide) (by decide), p27])
+        (by rw [rr6 _ (by decide) (by decide), regs3 .x28 (by decide) (by decide) (by decide) (by decide) (by decide)
+          (by decide) (by decide) (by decide), p28])
+        (by rw [rr6 _ (by decide) (by decide), regs3 .x14 (by decide) (by decide) (by decide) (by decide) (by decide)
+          (by decide) (by decide) (by decide), x14_2])
+        (by rw [rr6 _ (by decide) (by decide), x3_3, p25, mm2]; exact stP.2.1)
+        (by rw [rr6 _ (by decide) (by decide), x4_3, p26, mm2]; exact stN.2.1)
+        (by rw [rr6 _ (by decide) (by decide), x5_3, x13_2, mm2]; exact stB.2.1)
+        (by rw [rr6 _ (by decide) (by decide), x6_3, p27, mm2]; exact stA.2.1)
+        (by rw [rr6 _ (by decide) (by decide), x7_3, p28, mm2]; exact stb.2.1)
+        (by rw [rr6 _ (by decide) (by decide), x8_3, x14_2, mm2]; exact stD.2.1)
+        (stores_mem mm6 stP) (stores_mem mm6 stN) (stores_mem mm6 stB) (stores_mem mm6 stA) (stores_mem mm6 stb)
+        (stores_mem mm6 stD) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) dne dpos
+        (pdig.frame stD.2.2.1 (fun _ _ => mm6 _))
+        (by rw [vP, vA, vB, vb, vD]; exact previousDivisible)
+        (by rw [vN, vb, vB, vA, vD]; exact currentDivisible)
+      simp only [vP, vA, vB, vb, vD, vN] at c7short stb7 sta7
+      have main : MainPreserved state fin := fun reg h => by
+        obtain ⟨_, _, _, _, _, _, _, _, _, h11, h12, _⟩ := Fz.main_ne reg h
+        rw [main7 reg h, rr6 reg h11 h12, rg3 reg h]
+      refine ⟨fin, _, _, (((((run1.thenDo run2).thenDo run3).thenDo run4).thenDo runC).thenDo run6).thenDo run7, ?_,
+        pc7, control.after main, ptr.after main, stb7, sta7, main, ?_⟩
+      · unfold swapLaterIterationBudget
+        rw [if_neg notSmall]
+        split_ifs with mid
+        · obtain ⟨_, _, _, c1, c0⟩ := mid
+          have q1 : ((previous*a+B*b)/den).natAbs < 2 ^ 128 :=
+            lt_of_le_of_lt previousQuotientBound (Nat.pow_lt_pow_right (by norm_num) c0)
+          have q2 : ((next*b-B*a)/den).natAbs < 2 ^ 128 :=
+            lt_of_le_of_lt currentQuotientBound (Nat.pow_lt_pow_right (by norm_num) c1)
+          have := c7short ⟨q1, q2⟩
+          omega
+        · omega
+      · intro idx hidx out off ho
+        simp only [rowWritten, List.mem_cons, List.not_mem_nil, or_false] at out
+        rw [mem7 _ (Fz.away_slot idx 280 hidx (by norm_num) (by omega) off ho)
+          (Fz.away_slot idx _ hidx (by omega) (by omega) off ho) (Fz.away_slot idx _ hidx (by omega) (by omega) off ho),
+          mm6]
+    · -- general path
+      have same' : s5.getReg .x11 = s5.getReg .x0 := by
+        rw [reg_zero, x11m]
+        by_contra h; exact hmid ((and6_ne_zero' _ _ _ _ _ _).mp h)
+      have run6 := ExactDiv.run_beq_taken s5 3800 .x11 .x0 7724 pc5 (by decide) rfl same'
+      set s6 := s5.setPC (s5.pc + signExtend13 7724)
+      have pc6 : s6.pc = BitVec.ofNat 64 (4096 + 4 * 3683) := by
+        show s5.pc + signExtend13 7724 = _; rw [pc5]; decide
+      have mm6 : ∀ x, s6.getMem x = state.getMem x := fun x => by rw [mem_pc, mm5]
+      have main6 : MainPreserved state s6 := fun reg h => by
+        obtain ⟨_, _, _, _, _, _, _, _, _, h11, h12, _⟩ := Fz.main_ne reg h
+        rw [reg_pc, rr5 reg h11 h12, rg3 reg h]
+      have notMid : ¬ swapMid k denBits pB nB := by
+        rintro ⟨hP, hN, hD, c1, c0⟩
+        apply hmid
+        refine ⟨len_mid stP pB hP (by rw [vP]; exact previousBound), len_mid stN nB hN (by rw [vN]; exact nextBound),
+          len_mid stA _ c1 (by rw [vA]; exact aBound), len_mid stb _ c0 (by rw [vb]; exact bBound),
+          len_small stB (denBits-1) (by omega) (by rw [vB]; exact BBound), len_small stD denBits hD ?_⟩
+        show (signedLimbValue false dd).natAbs ≤ _
+        have e : signedLimbValue false dd = den := by unfold signedLimbValue; simp [vD]
+        rw [e]; exact denBound
+      obtain ⟨fin, t7, c7, run7, c7le, pc7, control7, ptr7, prev7, curr7, effect7⟩ :=
+        run_rowSlow s6 n k i previous next B a b den denBits denBitsCap positiveIndex hk hi pc6
+          (control.after main6) (ptr.after main6)
+          (storesInt_mem mm6 ⟨_, _, stP, vP⟩) (storesInt_mem mm6 ⟨_, _, stN, vN⟩) (storesInt_mem mm6 ⟨_, _, stB, vB⟩)
+          (storesInt_mem mm6 ⟨_, _, stA, vA⟩) (storesInt_mem mm6 ⟨_, _, stb, vb⟩) (storesInt_mem mm6 denStored)
+          (ExactDiv.Prepared.frame ⟨dd, stD, vD, pdig⟩ (fun _ _ => mm6 _) (fun _ _ => mm6 _))
+          (storesInt_mem mm6 oneStored) pB nB pBcap nBcap pairCap previousBound nextBound BBound aBound bBound
+          denBound positive previousQuotientBound currentQuotientBound previousDivisible currentDivisible
+      have effect : WorkEffect state fin (rowWritten k i) := by
+        have := (WorkEffect.of_memory main6 mm6).trans effect7
+        simpa using this
+      refine ⟨fin, _, _, (((((run1.thenDo run2).thenDo run3).thenDo run4).thenDo runC).thenDo run6).thenDo run7, ?_,
+        pc7, control7, ptr7, prev7, curr7, effect⟩
+      unfold swapLaterIterationBudget
+      rw [if_neg notSmall, if_neg notMid]; omega
 
 end HermiteSVP.RiscvCandidate.MainSwapLater
