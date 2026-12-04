@@ -18,8 +18,8 @@ namespace HermiteSVP.RiscvCandidate
 (the pair of rows k-1 and k). It is nonincreasing, at least 63 (δ ≥ 63/96)
 through index 6, and above 24 (δ > 1/4) everywhere. -/
 def lovaszNumerator (k : Nat) : Nat :=
-  if k ≤ 1 then 89 else if k = 2 then 84 else if k = 3 then 78 else if k = 4 then 73
-  else if k = 5 then 67 else if k = 6 then 63 else 50
+  if k ≤ 1 then 89 else if k = 2 then 84 else if k = 3 then 78 else if k = 4 then 74
+  else if k = 5 then 67 else if k = 6 then 63 else 48
 
 theorem lovaszNumerator_le (k : Nat) : lovaszNumerator k ≤ 89 := by
   unfold lovaszNumerator; split_ifs <;> omega

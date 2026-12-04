@@ -2317,8 +2317,8 @@ def code : List (BitVec 32) := [
   0x00008067, -- jalr 0 1 0
   -- lc (fused Lovász test: sign of 96*N - p_k*d_k^2 by one signed-carry pass, no products stored):
   0x00399293, -- slli 5 19 3
-  0x323f44b7, -- lui 9 205812
-  0x34948493, -- addi 9 9 841
+  0x303f44b7, -- lui 9 197620
+  0x34a48493, -- addi 9 9 842
   0x02049493, -- slli 9 9 32
   0x4e546337, -- lui 6 320838
   0x90030313, -- addi 6 6 -1792
