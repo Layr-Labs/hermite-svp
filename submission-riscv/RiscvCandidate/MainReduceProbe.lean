@@ -18,7 +18,7 @@ structure ProbeResult (start finish : State) (a : Int) (d : Nat) (index : Nat) :
   effect : WorkEffect start finish [256]
 
 theorem run_probe (state : State) (k j : Nat) (a : Int) (d : Nat)
-    (pc : state.pc = BitVec.ofNat 64 (4096+4*177))
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*2194))
     (rk : state.getReg .x19 = BitVec.ofNat 64 k)
     (rj : state.getReg .x20 = BitVec.ofNat 64 j)
     (rnext : state.getReg .x24 = BitVec.ofNat 64 (j+1))

@@ -8,38 +8,6 @@ open MainOutput (reg_set reg_pc pc_set mem_pc reg_zero)
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
-def coefficientHeadInstructions : List Instr := [.ADDI .x21 .x0 0,.BEQ .x20 .x0 76]
-def coefficientHead (state : State) : State := coefficientHeadInstructions.foldl execInstrBr state
-theorem run_coefficientHead (state : State) (pc : state.pc = BitVec.ofNat 64 (4096+4*240)) :
-    Runs Program.image state (coefficientHead state) 2 2 := by
-  apply run_path coefficientHeadInstructions [240,241] state rfl
-  · intro i; fin_cases i <;> rfl
-  · intro i; fin_cases i <;> simp [coefficientHeadInstructions,execInstrBr,MachineState.setPC,pc]
-  · intro i; fin_cases i <;> decide
-  · intro i; fin_cases i <;> rfl
-  · intro i; fin_cases i <;> rfl
-theorem coefficientHead_fields (state : State) (j : Nat)
-    (pc : state.pc = BitVec.ofNat 64 (4096+4*240))
-    (rj : state.getReg .x20 = BitVec.ofNat 64 j) (hj : j < 8) :
-    (coefficientHead state).pc = BitVec.ofNat 64 (4096+4*(if j = 0 then 260 else 242)) ∧
-    (coefficientHead state).getReg .x21 = 0#64 ∧
-    (∀ reg, reg ≠ .x21 → (coefficientHead state).getReg reg = state.getReg reg) ∧
-    (∀ address, (coefficientHead state).getMem address = state.getMem address) := by
-  have zero : (BitVec.ofNat 64 j = 0#64) ↔ j = 0 := by
-    constructor
-    · intro equality
-      have value := congrArg BitVec.toNat equality
-      change j % 2^64 = 0 at value
-      rwa [Nat.mod_eq_of_lt (by omega)] at value
-    · rintro rfl; rfl
-  by_cases empty : j = 0 <;>
-    simp only [coefficientHead,coefficientHeadInstructions,List.foldl_cons,List.foldl_nil,execInstrBr,
-      pc_set,reg_pc,reg_set,reg_zero,mem_pc,MachineState.getMem_setReg,reduceCtorEq,↓reduceIte,
-      rj,pc,signExtend12,signExtend13,beq_iff_eq,zero,empty,↓reduceIte,BitVec.add_zero]
-  all_goals
-    refine ⟨by decide,by decide,?_,?_⟩
-  all_goals first | (intro reg different; cases reg <;> simp_all [reg_zero]) | (intro address; trivial)
-
 def columnTailInstructions (zero : Bool) : List Instr :=
   [.BEQ .x20 .x0 12] ++ (if zero then [] else [.ADDI .x20 .x20 (-1),.JAL .x0 (-456)])
 def columnTail (state : State) (zero : Bool) : State :=
@@ -94,5 +62,5 @@ theorem columnTail_fields (state : State) (j : Nat)
     · intro reg different; cases reg <;> simp_all [reg_zero]
     · intro address; trivial
 
-attribute [irreducible] coefficientHead columnTail
+attribute [irreducible] columnTail
 end HermiteSVP.RiscvCandidate.MainExecution

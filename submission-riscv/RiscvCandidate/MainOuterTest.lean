@@ -90,17 +90,17 @@ theorem run_outerIterationTestMain {n : Nat} (state : State) (basis : Hex.Matrix
     stored.index stored.fuel nle kpos running (by omega) (by omega)
   let guardEnd := outerFuelEnd (outerTest state)
   have guardNative : NativeStored guardEnd position.state :=
-    stored.native.workFrame nle (fun index hi => guard.2.2.2.2.memory index (by omega) (by simp))
+    stored.native.workFrame nle (fun index hi => guard.2.2.2.memory index (by omega) (by simp))
   have guardConstants : ProgramConstants guardEnd := by
     intro index
     have constant := stored.constants index
     rw [temporarySlot_work] at constant ⊢
-    exact guard.2.2.2.2.frame _ (by have := index.isLt; omega) (by simp) constant
-  have guardDimension := (guard.2.2.2.2.main .x18 (by simp [MainRegister]) (by simp)).trans stored.dimension
-  have guardIndex := (guard.2.2.2.2.main .x19 (by simp [MainRegister]) (by simp)).trans stored.index
-  have guardStack := (guard.2.2.2.2.main .x2 (by simp [MainRegister]) (by simp)).trans stored.stack
+    exact guard.2.2.2.frame _ (by have := index.isLt; omega) (by simp) constant
+  have guardDimension := (guard.2.2.2.main .x18 (by simp [MainRegister]) (by simp)).trans stored.dimension
+  have guardIndex := (guard.2.2.2.main .x19 (by simp [MainRegister]) (by simp)).trans stored.index
+  have guardStack := (guard.2.2.2.main .x2 (by simp [MainRegister]) (by simp)).trans stored.stack
   have guardFuel : guardEnd.getReg .x23 = BitVec.ofNat 64 (28008-(processed+1)) := by
-    convert guard.2.2.2.1 using 1 <;> congr 1 <;> omega
+    convert guard.2.2.1 using 1 <;> congr 1 <;> omega
   classical
   let skip := decide (RowNoops position.state k)
   have already (enabled : skip = true) : RowNoops position.state k := of_decide_eq_true enabled
@@ -119,7 +119,7 @@ theorem run_outerIterationTestMain {n : Nat} (state : State) (basis : Hex.Matrix
       simp [pricedReductionSweep]
   obtain ⟨reducedEnd,reduceSteps,reduceCycles,reduceRun,reduceCost,reduceResult⟩ :=
     run_sizeReduce guardEnd basis hn nle fits independent processed k kpos rfl skip already guard.2.1
-      guardDimension guardIndex guard.2.2.1 guardNative (constants_one guardConstants) guardStack
+      guardDimension guardIndex guardNative (constants_one guardConstants) guardStack
   have reducedIndex := (reduceResult.registers .x19 (by simp [MainRegister])
     (by decide) (by decide) (by decide)).trans guardIndex
   have reducedDimension := (reduceResult.registers .x18 (by simp [MainRegister])

@@ -618,13 +618,13 @@ theorem phaseDbl (T La : ℕ) (hT : T < 256) (hLa : La ≤ 255) (a : ℕ → ℕ
 
 theorem run_pb (state : State) (k j : Nat) (sA sD : Bool) (dA dD : List Nat)
     (hT : 64 + 8 * k + j < 256) (hj : j < 8) (hLa : dA.length ≤ 254)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 177))
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2194))
     (r19 : state.getReg .x19 = BitVec.ofNat 64 k) (r20 : state.getReg .x20 = BitVec.ofNat 64 j)
     (r24 : state.getReg .x24 = BitVec.ofNat 64 (j + 1))
     (aSt : Stores state (workSlot (64 + 8 * k + j)) sA dA)
     (dSt : Stores state (workSlot (192 + (j + 1))) sD dD) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 27 + 9 * dA.length ∧
+      cycles ≤ 26 + 9 * dA.length ∧
       (∃ wl, Stores finish (workSlot 256) sA wl ∧ limbValue wl = 2 * limbValue dA ∧
         finish.getReg .x3 = BitVec.ofNat 64 wl.length) ∧
       finish.getReg .x4 = BitVec.ofNat 64 dD.length ∧
@@ -643,16 +643,15 @@ theorem run_pb (state : State) (k j : Nat) (sA sD : Bool) (dA dD : List Nat)
   have dLt : ∀ x, dd x < B := AddSubWide.dig_lt dD dSt.2.2.2.1
   have hLd : Ld ≤ 256 := dSt.2.2.1
   -- jump
-  have runJ := run_jal0 state 177 (8068 : BitVec 21) pc (by decide) rfl
-  set sJ := execInstrBr state (.JAL .x0 (8068 : BitVec 21))
-  have pJ : sJ.pc = BitVec.ofNat 64 (4096 + 4 * 2194) := by simp [sJ, execInstrBr, pc_set, pc, signExtend21]
-  have gJ : ∀ reg, sJ.getReg reg = state.getReg reg := jal0_regs state _
-  have mJ : ∀ x, sJ.getMem x = state.getMem x := jal0_mem state _
+  have runJ : Runs Program.image state state 0 0 := Runs.zero _ _
+  have pJ : state.pc = BitVec.ofNat 64 (4096 + 4 * 2194) := pc
+  have gJ : ∀ reg, state.getReg reg = state.getReg reg := fun _ => rfl
+  have mJ : ∀ x, state.getMem x = state.getMem x := fun _ => rfl
   -- setup
-  have f0 := setup_fields sJ k j La (by omega) hT pJ (by rw [gJ, r19]) (by rw [gJ, r20]) (by rw [gJ, r24])
+  have f0 := setup_fields state k j La (by omega) hT pJ (by rw [gJ, r19]) (by rw [gJ, r20]) (by rw [gJ, r24])
     (by rw [mJ]; exact aSt.2.1)
-  have run0 := run_setup sJ k j hT pJ (by rw [gJ, r19]) (by rw [gJ, r20])
-  set s0 := setup sJ
+  have run0 := run_setup state k j hT pJ (by rw [gJ, r19]) (by rw [gJ, r20])
+  set s0 := setup state
   obtain ⟨p0, x11, x12, x13, x6, x7, x14, x4, x3, m0, g0⟩ := f0
   have tNe : ∀ x, x ≤ 300 → tAddr T x ≠ workSlot 256 := by
     intro x hx

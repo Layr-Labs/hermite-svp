@@ -57,9 +57,10 @@ theorem coefPrefixCost_ge (j : Nat) (positive : j ≠ 0) : 55 ≤ coefPrefixCost
   obtain ⟨i, rfl⟩ := Nat.exists_eq_succ_of_ne_zero positive
   rw [coefPrefixCost]; omega
 
-/-- After the pivot fold: the basis row from 1988 (`16 + 11·n ≤ 104`), the 2-cycle coefficient
-head, the coefficient row, and the 1-cycle jump to the column exit. -/
-def reductionRowTailBudget (column : Nat) : Nat := 107 + coefRowCost column
+/-- After the pivot fold: the basis row from 1988 (`16 + 11·n ≤ 104`), then for column 0 the branch
+and the jump to the column exit, otherwise the branch, the jump and the 13-cycle `APP` append of
+the pending term (the lower coefficients of row `k` are caught up lazily). -/
+def reductionRowTailBudget (column : Nat) : Nat := 104 + (if column = 0 then 2 else 15)
 
 /-- The fused pivot update `ν[k][j] -= q·d_index` run after a nonzero nearest quotient
 (`PivotFoldRun.lean`): `29 + 16·L` cycles for a divisor of `L ≤ ⌊35·index/32⌋ + 1` limbs. -/
@@ -68,17 +69,38 @@ def pivotFoldBudget (index : Nat) : Nat := 29 + 16 * (35 * index / 32 + 1)
 def reductionRowBudget (column : Nat) : Nat :=
   reductionRowTailBudget column + pivotFoldBudget (column + 1)
 
-/-- The probe block (word 177 → 2194): store `2a` by a shift loop, then enter the
+/-- The probe block (from word 2194): store `2a` by a shift loop, then enter the
 nearest-quotient block at 1887. -/
 def reductionProbeBudget (rank index : Nat) : Nat :=
-  27 + 9 * (reductionCoefficientBits rank index / 32 + 1)
+  26 + 9 * (reductionCoefficientBits rank index / 32 + 1)
 
 /-- No separate preparation: the block reads `2a` and `d` directly. -/
 def reductionQuotientPrepBudget (_rank _index : Nat) : Nat := 0
 
+/-- Limbs of a source coefficient `ν[j][column]` (`|·| ≤ 2^(35·column+34)`). -/
+def lazySourceLimbs (column : Nat) : Nat := (35 * column + 34) / 32 + 1
+
+/-- Entering column `column` of the sweep: the first column (`column + 1 = rank`) through the
+5-cycle `S0` stub, every later one through the lazy catch-up (`LazyRun.run_catchup`) of
+`ν[rank][column]` against at most `rank - 1 - column` pending terms. -/
+def lazyEntryBudget (rank column : Nat) : Nat :=
+  if column + 1 = rank then 5
+  else 57 + 17 * ((35 * column + 94) / 32) + (rank - 1 - column) * (16 + 11 * lazySourceLimbs column)
+
+/-- The same entry when no term is pending (a no-op sweep). -/
+def lazyNoopEntry (rank column : Nat) : Nat := if column + 1 = rank then 5 else 6
+
+theorem lazyNoopEntry_le (rank column : Nat) : lazyNoopEntry rank column ≤ lazyEntryBudget rank column := by
+  unfold lazyNoopEntry lazyEntryBudget; split <;> omega
+
+def pricedLazyEntry (rank column : Nat) (skip : Bool) : Nat :=
+  if skip then lazyNoopEntry rank column else lazyEntryBudget rank column
+
+/-- One column: entry, the column from 2194 to the tail at 288 and the 3-cycle tail. -/
 def reductionColumnCycleBudget (rank column : Nat) : Nat :=
   reductionDivisionBudget rank (column + 1) + reductionRowBudget column +
-    reductionQuotientPrepBudget rank (column+1) + reductionProbeBudget rank (column+1) + 4
+    reductionQuotientPrepBudget rank (column+1) + reductionProbeBudget rank (column+1) + 3 +
+    lazyEntryBudget rank column
 
 def reductionSweepBudget (rank : Nat) : Nat → Nat
   | 0 => 0
@@ -87,7 +109,8 @@ def reductionSweepBudget (rank : Nat) : Nat → Nat
 def reductionNoopBudget (rank : Nat) : Nat → Nat
   | 0 => 0
   | count+1 => reductionNoopBudget rank count +
-      (reductionProbeBudget rank (count+1) + reductionDivisionBudget rank (count+1) + 4)
+      (reductionProbeBudget rank (count+1) + reductionDivisionBudget rank (count+1) + 3 +
+        lazyNoopEntry rank count)
 
 theorem reductionNoopBudget_le (rank count : Nat) :
     reductionNoopBudget rank count ≤ reductionSweepBudget rank count := by
@@ -96,10 +119,12 @@ theorem reductionNoopBudget_le (rank count : Nat) :
   | succ count earlier =>
     rw [reductionNoopBudget,reductionSweepBudget]
     unfold reductionColumnCycleBudget
+    have := lazyNoopEntry_le rank count
     omega
 
 def pricedReductionColumn (rank column : Nat) (skip : Bool) : Nat :=
-  if skip then reductionProbeBudget rank (column+1) + reductionDivisionBudget rank (column+1) + 4
+  if skip then reductionProbeBudget rank (column+1) + reductionDivisionBudget rank (column+1) + 3 +
+    lazyNoopEntry rank column
   else reductionColumnCycleBudget rank column
 
 def pricedReductionSweep (rank count : Nat) (skip : Bool) : Nat :=
