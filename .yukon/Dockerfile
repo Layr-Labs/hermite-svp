@@ -28,17 +28,17 @@ COPY theorem/ theorem/
 COPY incumbent/ incumbent/
 COPY tests/ tests/
 COPY .yukon/comparator-riscv.json .yukon/
-COPY .yukon/export.py .yukon/export-primitives.txt .yukon/artifact.py .yukon/generate_artifact.py .yukon/tracks.py /opt/
+COPY .yukon/export.py .yukon/export-primitives.txt .yukon/artifact.py .yukon/generate_artifact.py /opt/
 COPY .yukon/RiscvReference.lean.in /opt/
 
 # Fixed sources and trusted setup fixtures only. Editable submissions never enter this image.
 RUN test "$(cat lean-toolchain)" = "leanprover/lean4:v4.33.1" \
-    && python3 /opt/generate_artifact.py --track dim-2 --placeholder --output /workspace/.yukon/generated/dim-2/RiscvArtifact.lean \
-    && mkdir -p /workspace/.yukon/reference-generated/dim-2 \
-    && cp /opt/RiscvReference.lean.in /workspace/.yukon/reference-generated/dim-2/RiscvReference.lean \
+    && python3 /opt/generate_artifact.py --placeholder --output /workspace/.yukon/generated/RiscvArtifact.lean \
+    && mkdir -p /workspace/.yukon/reference-generated \
+    && cp /opt/RiscvReference.lean.in /workspace/.yukon/reference-generated/RiscvReference.lean \
     && lake exe cache get Mathlib \
     && lake build +Mathlib:olean +Challenge:olean +ContractTests:olean +RiscvMachineTests:olean +RiscvReference:olean \
-    && mkdir -p submissions/dim-2 \
+    && mkdir -p submission \
     && chmod -R a+rX /workspace/.lake /workspace/.yukon
 RUN for dependency in /workspace/.lake/packages/*; do \
       git config --system --add safe.directory "$dependency"; \

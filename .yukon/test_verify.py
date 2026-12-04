@@ -1,6 +1,7 @@
 """Offline harness regressions; mocked processes do not replace kernel verification."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -9,21 +10,24 @@ from unittest.mock import patch
 
 import verify as verifier
 from artifact import placeholder_artifact
-from tracks import DOCKER_TRACK, TRACKS, get_track
-
-TRACK = get_track("dim-1024")
 
 
-TEMPLATE = ("def cycleBound : Nat := 1 -- yukon:cycle-bound\n"
-            "theorem certificate : RiscvDimensionCertificate 2 image cycleBound := by -- yukon:dimension\n")
+TEMPLATE = ("def maxDimension : Nat := 2 -- yukon:max-dimension\n"
+            "def cycleBound : Nat := 1 -- yukon:cycle-bound\n"
+            "theorem certificate : RiscvPrefixCertificate maxDimension image cycleBound := by\n")
 IMAGE = "sha256:" + "a" * 64
-CYCLE_CLAIM = {"cycles": 1234567}
+CLAIM = {"maxDimension": 8, "cycles": 13835494}
+
+
+def evaluation(scores=True, validity=True):
+    return json.dumps({"policies": {"scoring": None, "validity": None},
+                       "fields": {"scores": scores, "validity": validity}})
 
 
 def populate(source):
     source.mkdir(parents=True)
     (source / "RiscvMain.lean").write_text("-- candidate proof\n")
-    (source / "claim.json").write_text(json.dumps(CYCLE_CLAIM))
+    (source / "claim.json").write_text(json.dumps(CLAIM))
     (source / "programs.json").write_bytes(placeholder_artifact().raw)
 
 
@@ -32,49 +36,46 @@ class ClaimTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "claim.json"
             path.write_text(content)
-            return verifier.read_claim(path, TRACK.name)
+            return verifier.read_claim(path)
 
-    def test_cycle_claim_is_exact_positive_bounded_integer(self):
-        for cycles in (1, 1234567, 2**48):
-            claim = self.read(json.dumps({"cycles": cycles}))
-            self.assertEqual(claim, {"cycles": cycles})
-            self.assertEqual(int(float(cycles)), cycles)
-        for cycles in (0, -1, True, 1.0, "1", 2**48 + 1, None):
-            with self.subTest(cycles=cycles), self.assertRaises(ValueError):
-                self.read(json.dumps({"cycles": cycles}))
+    def test_coordinates_are_exact_bounded_integers(self):
+        for dimension in (2, 8, 1024):
+            for cycles in (1, CLAIM["cycles"], 2**48):
+                claim = {"maxDimension": dimension, "cycles": cycles}
+                self.assertEqual(self.read(json.dumps(claim)), claim)
+                self.assertEqual(int(float(cycles)), cycles)
+        for name, invalid in (("maxDimension", (1, 1025, True, 2.0, "2", None)),
+                              ("cycles", (0, -1, 2**48 + 1, True, 1.0, "1", None))):
+            for value in invalid:
+                with self.subTest(name=name, value=value), self.assertRaises(ValueError):
+                    self.read(json.dumps({**CLAIM, name: value}))
 
     def test_rejects_ambiguous_or_invalid_claims(self):
-        for text in ('{"cycles":1,"cycles":2}', '{"cycles":NaN}', '{"cycles":Infinity}',
-                     '{"numerator":1,"denominator":1}', '{"cycles":1,"score":0}', '{"cycles":1,"dimension":2}',
-                     '[]', '{}', ' ' * 4097):
+        for text in ('{"maxDimension":2,"cycles":1,"cycles":2}', '{"maxDimension":2,"cycles":NaN}',
+                     '{"maxDimension":2,"cycles":Infinity}', '{"cycles":1}', '{"maxDimension":2}',
+                     '{"maxDimension":2,"cycles":1,"score":0}', '[]', '{}', ' ' * 4097):
             with self.subTest(content=text[:60]), self.assertRaises(ValueError):
                 self.read(text)
 
     def test_trusted_reference_binds_dimension_and_cycles(self):
         template = "def other : Nat := 1\n" + TEMPLATE
         for dimension in (2, 8, 9, 512, 1024):
-            track = f"dim-{dimension}"
-            expected = template.replace("Certificate 2 image", f"Certificate {dimension} image")
-            expected = expected.replace(":= 1 --", ":= 1234567 --")
-            self.assertEqual(verifier.specialize_reference(template, CYCLE_CLAIM, track), expected)
+            claim = {"maxDimension": dimension, "cycles": 1234567}
+            expected = template.replace(":= 2 --", f":= {dimension} --").replace(":= 1 --", ":= 1234567 --")
+            self.assertEqual(verifier.specialize_reference(template, claim), expected)
         for invalid in (TEMPLATE * 2, TEMPLATE.replace("cycle-bound", "missing"),
-                        TEMPLATE.replace("-- yukon:dimension", "-- missing")):
+                        TEMPLATE.replace("-- yukon:max-dimension", "-- missing")):
             with self.assertRaises(ValueError):
-                verifier.specialize_reference(invalid, CYCLE_CLAIM, TRACK.name)
+                verifier.specialize_reference(invalid, CLAIM)
 
     def test_reference_template_uses_the_protected_contract(self):
-        template = (verifier.ROOT / TRACK.template).read_text()
+        template = (verifier.ROOT / verifier.TEMPLATE).read_text()
         self.assertIn("import Challenge", template)
         self.assertIn("import RiscvArtifact", template)
-        reference = verifier.specialize_reference(template, {"cycles": 987}, TRACK.name)
-        self.assertIn("RiscvDimensionCertificate 1024 image cycleBound", reference)
+        reference = verifier.specialize_reference(template, {"maxDimension": 1024, "cycles": 987})
+        self.assertIn("RiscvPrefixCertificate maxDimension image cycleBound", reference)
+        self.assertIn("def maxDimension : Nat := 1024 -- yukon:max-dimension", reference)
         self.assertIn("def cycleBound : Nat := 987 -- yukon:cycle-bound", reference)
-
-    def test_selector_only_accepts_canonical_in_range_dimensions(self):
-        self.assertEqual(list(TRACKS), [f"dim-{n}" for n in range(2, 1025)])
-        for selector in ("riscv", "dim-1", "dim-1025", "dim-02", "dim-₂", "dim-+2", "../dim-2"):
-            with self.subTest(selector=selector), self.assertRaises(ValueError):
-                get_track(selector)
 
 
 class SurfaceTests(unittest.TestCase):
@@ -85,16 +86,16 @@ class SurfaceTests(unittest.TestCase):
             (source / "Helper.lean").write_text("-- helper\n")
             (source / ".Unused.lean").write_text("-- included in digest even when unused\n")
             (source / "README.md").write_text("notes\n")
-            self.assertEqual(len(verifier.source_files(source, require_main=True, track=TRACK.name)), 6)
+            self.assertEqual(len(verifier.source_files(source, require_main=True)), 6)
             for name in ("untrusted.olean", "Artifact.json", ".hidden"):
                 path = source / name
                 path.touch()
                 with self.assertRaises(ValueError):
-                    verifier.source_files(source, require_main=True, track=TRACK.name)
+                    verifier.source_files(source, require_main=True)
                 path.unlink()
             (source / "Alias.lean").symlink_to(source / "RiscvMain.lean")
             with self.assertRaises(ValueError):
-                verifier.source_files(source, require_main=True, track=TRACK.name)
+                verifier.source_files(source, require_main=True)
 
     def test_all_three_deliverables_are_required(self):
         for missing in ("RiscvMain.lean", "claim.json", "programs.json"):
@@ -103,38 +104,38 @@ class SurfaceTests(unittest.TestCase):
                 populate(source)
                 (source / missing).unlink()
                 with self.assertRaises(ValueError):
-                    verifier.source_files(source, require_main=True, track=TRACK.name)
+                    verifier.source_files(source, require_main=True)
 
     def test_submission_size_is_bounded(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "submission"
             populate(source)
             with patch.object(verifier, "MAX_SUBMISSION_BYTES", 1), self.assertRaises(ValueError):
-                verifier.source_files(source, require_main=True, track=TRACK.name)
+                verifier.source_files(source, require_main=True)
 
 
 class ContractAndContainerTests(unittest.TestCase):
     def test_only_the_submitted_image_is_a_definition_hole(self):
-        config = json.loads((verifier.ROOT / TRACK.comparator).read_text())
+        config = json.loads((verifier.ROOT / verifier.COMPARATOR).read_text())
         self.assertEqual(config["definition_names"], ["HermiteSVP.RiscvChallenge.image"])
         self.assertEqual(set(config["theorem_names"]), {
             "HermiteSVP.RiscvChallenge.certificate", "HermiteSVP.RiscvChallenge.image_matches_artifact",
         })
         self.assertEqual(set(config["permitted_axioms"]), {"propext", "Quot.sound", "Classical.choice"})
-        self.assertEqual(config["challenge_module"], TRACK.reference)
-        self.assertEqual(config["solution_module"], TRACK.main)
+        self.assertEqual(config["challenge_module"], "RiscvReference")
+        self.assertEqual(config["solution_module"], "RiscvMain")
 
     def test_reference_isolated_from_candidate_and_artifact_read_only(self):
         with patch.object(verifier.subprocess, "run") as run:
             run.return_value = subprocess.CompletedProcess([], 0)
             verifier.container(IMAGE, ["lake", "build", "+RiscvReference:olean"],
                                reference="/reference", artifact="/delivered",
-                               build="/reference-build", writable_build=True, track=TRACK.name)
+                               build="/reference-build", writable_build=True)
         command = run.call_args_list[0].args[0]
         self.assertIn(
-            f"type=bind,src=/reference,dst=/workspace/{DOCKER_TRACK.reference_generated},readonly", command,
+            "type=bind,src=/reference,dst=/workspace/.yukon/reference-generated,readonly", command,
         )
-        self.assertIn(f"type=bind,src=/delivered,dst=/workspace/{DOCKER_TRACK.generated},readonly", command)
+        self.assertIn("type=bind,src=/delivered,dst=/workspace/.yukon/generated,readonly", command)
         self.assertFalse(any("dst=/workspace/submission" in value for value in command))
         self.assertFalse(any("dst=/workspace/theorem" in value for value in command))
         self.assertIn("--network=none", command)
@@ -148,7 +149,7 @@ class ContractAndContainerTests(unittest.TestCase):
                 subprocess.CompletedProcess(["docker", "rm"], 0),
             ]
             with self.assertRaises(subprocess.TimeoutExpired):
-                verifier.container(IMAGE, ["lake", "build", "+RiscvMain:olean"], track=TRACK.name)
+                verifier.container(IMAGE, ["lake", "build", "+RiscvMain:olean"])
         command = run.call_args_list[0].args[0]
         cleanup = run.call_args_list[1].args[0]
         self.assertEqual(cleanup[:3], ["docker", "rm", "--force"])
@@ -157,84 +158,77 @@ class ContractAndContainerTests(unittest.TestCase):
     def test_unavailable_runner_removes_stale_score(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / TRACK.state).mkdir(parents=True)
-            populate(root / TRACK.source)
-            for path in (root / TRACK.state / "accepted.json", root / TRACK.score):
-                path.write_text('{"score":0}\n')
-            other_score = root / get_track("dim-2").score
-            other_score.parent.mkdir(parents=True)
-            other_score.write_text('{"score":100}\n')
+            state = root / ".yukon"
+            state.mkdir()
+            for path in (state / "accepted.json", state / "score.json"):
+                path.write_text('{"scores":[2,1]}\n')
             with patch.object(verifier, "ROOT", root), patch.object(
                 verifier, "prerequisites", side_effect=RuntimeError("unsupported runner")
             ), self.assertRaises(RuntimeError):
-                verifier.verify(TRACK.name)
-            self.assertFalse((root / TRACK.score).exists())
-            self.assertFalse((root / TRACK.state / "accepted.json").exists())
-            self.assertTrue(other_score.exists())
+                verifier.benchmark()
+            self.assertFalse((state / "score.json").exists())
+            self.assertFalse((state / "accepted.json").exists())
 
-    def test_setup_can_prepare_an_empty_track_without_a_submission(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with patch.object(verifier, "ROOT", root), patch.object(
-                verifier, "prerequisites", side_effect=RuntimeError("unsupported runner")
-            ) as prereqs, self.assertRaisesRegex(RuntimeError, "unsupported runner"):
-                verifier.setup(TRACK.name)
-            prereqs.assert_called_once()
-            self.assertTrue((root / TRACK.source).is_dir())
-            self.assertFalse((root / TRACK.score).exists())
+    def test_no_candidate_files_enter_setup_context(self):
+        files = verifier.fixed_files()
+        self.assertFalse(any(path.is_relative_to(verifier.ROOT / "submission") for path in files))
+        self.assertIn(verifier.ROOT / verifier.TEMPLATE, files)
+        self.assertIn(verifier.ROOT / "theorem/Challenge.lean", files)
+        self.assertTrue(all(path.is_file() for path in files))
 
 
 class AcceptanceTests(unittest.TestCase):
     STAGES = ["template", "reference-build", "reference-export", "build", "export", "comparator"]
 
-    def run_fixture(self, failure=None, fingerprint="fixed", scored=False,
-                    missing=False, receipt_track=TRACK.name):
+    def run_fixture(self, failure=None, fingerprint="fixed", scores=True, validity=True,
+                    missing=False, comparator_error="", invalid_input=False):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            state = root / TRACK.state
-            state.mkdir(parents=True)
+            state = root / ".yukon"
+            state.mkdir()
             if not missing:
-                populate(root / TRACK.source)
-            (state / "image.json").write_text(json.dumps({
-                "track": receipt_track, "image": IMAGE, "fingerprint": "fixed",
-            }))
+                populate(root / "submission")
+                if invalid_input:
+                    (root / "submission/claim.json").write_text('{"cycles": 1}')
+            (state / "image.json").write_text(json.dumps({"image": IMAGE, "fingerprint": "fixed"}))
             accepted = state / "accepted.json"
-            score = root / TRACK.score
+            score = state / "score.json"
             accepted.write_text('{"accepted":true}\n')
-            score.write_text('{"score":0}\n')
-            expected = verifier.specialize_reference(TEMPLATE, CYCLE_CLAIM, TRACK.name)
+            score.write_text('{"valid":true,"scores":[1024,1]}\n')
+            expected = verifier.specialize_reference(TEMPLATE, CLAIM)
             stages = []
             reference_build = shared_artifact = None
 
             def container(_image, command, **kwargs):
                 nonlocal reference_build, shared_artifact
-                self.assertEqual(kwargs["track"], TRACK.name)
+                self.assertEqual(_image, IMAGE)
                 if command[0] == "cat":
                     stage = "template"
                 elif command[0] == "lake":
-                    stage = "reference-build" if f"+{TRACK.reference}:olean" in command else "build"
+                    stage = "reference-build" if "+RiscvReference:olean" in command else "build"
                 else:
-                    stage = "reference-export" if command[-1] == TRACK.reference else "export"
+                    stage = "reference-export" if command[-1] == "RiscvReference" else "export"
+                    self.assertEqual(command, ["python3", "/opt/export.py", command[-1]])
                 stages.append(stage)
                 if stage == failure:
                     raise subprocess.CalledProcessError(1, command)
                 if stage == "template":
-                    self.assertEqual(command, ["cat", f"/opt/{TRACK.reference}.lean.in"])
+                    self.assertEqual(command, ["cat", "/opt/RiscvReference.lean.in"])
                     return subprocess.CompletedProcess(command, 0, stdout=TEMPLATE.encode())
-                artifact_file = kwargs["artifact"] / f"{TRACK.artifact}.lean"
-                self.assertEqual(artifact_file.read_text(), placeholder_artifact().lean_source(TRACK.name))
+                artifact_file = kwargs["artifact"] / "RiscvArtifact.lean"
+                self.assertEqual(artifact_file.read_text(), placeholder_artifact().lean_source())
                 self.assertEqual(artifact_file.stat().st_mode & 0o222, 0)
                 if shared_artifact is None:
                     shared_artifact = artifact_file
                 self.assertEqual(shared_artifact, artifact_file)
                 if stage.startswith("reference-"):
                     self.assertNotIn("source", kwargs)
-                    self.assertEqual((kwargs["reference"] / f"{TRACK.reference}.lean").read_text(), expected)
+                    self.assertEqual((kwargs["reference"] / "RiscvReference.lean").read_text(), expected)
                     reference_build = kwargs["build"]
                 else:
                     self.assertNotIn("reference", kwargs)
                     self.assertNotEqual(kwargs["build"], reference_build)
-                    self.assertEqual(verifier.read_claim(kwargs["source"] / "claim.json", TRACK.name), CYCLE_CLAIM)
+                    self.assertEqual(verifier.read_claim(kwargs["source"] / "claim.json"), CLAIM)
                 if "stdout" in kwargs:
                     kwargs["stdout"].write(b"fixture export")
 
@@ -242,61 +236,87 @@ class AcceptanceTests(unittest.TestCase):
                 self.assertIn("--challenge-from-export", command)
                 self.assertIn("--solution-from-export", command)
                 self.assertNotIn("--inadvisably-no-sandbox", command)
-                self.assertEqual(command[command.index("--config") + 1], str(root / TRACK.comparator))
+                self.assertNotIn("YUKON_EVALUATION", kwargs["env"])
+                self.assertEqual(command[command.index("--config") + 1], str(root / verifier.COMPARATOR))
                 stages.append("comparator")
-                if failure == "comparator":
-                    raise subprocess.CalledProcessError(1, command)
+                if failure == "comparator" or comparator_error:
+                    raise subprocess.CalledProcessError(1, command, stderr=comparator_error)
 
             with patch.object(verifier, "ROOT", root), patch.object(verifier, "prerequisites"), \
                  patch.object(verifier, "fingerprint", return_value=fingerprint), \
                  patch.object(verifier, "container", side_effect=container), \
-                 patch.object(verifier.subprocess, "run", side_effect=comparator):
-                run = verifier.benchmark if scored else verifier.verify
-                if failure or fingerprint != "fixed" or missing or receipt_track != TRACK.name:
-                    with self.assertRaises((RuntimeError, ValueError, subprocess.CalledProcessError)):
-                        run(TRACK.name)
+                 patch.object(verifier.subprocess, "run", side_effect=comparator), \
+                 patch.dict(os.environ, {"YUKON_EVALUATION": evaluation(scores, validity)}):
+                if failure or fingerprint != "fixed":
+                    with self.assertRaises((RuntimeError, subprocess.CalledProcessError)):
+                        verifier.benchmark()
                     self.assertFalse(accepted.exists())
                     self.assertFalse(score.exists())
+                elif missing or invalid_input or comparator_error:
+                    if validity:
+                        result = verifier.benchmark()
+                        self.assertIs(result["valid"], False)
+                        self.assertTrue(result["reason"])
+                        self.assertEqual("scores" in result, scores)
+                        if scores:
+                            self.assertIsNone(result["scores"])
+                        self.assertEqual(json.loads(score.read_text()), result)
+                    else:
+                        with self.assertRaises(verifier.InvalidSubmission):
+                            verifier.benchmark()
+                        self.assertFalse(score.exists())
+                    self.assertFalse(accepted.exists())
                 else:
-                    result = run(TRACK.name)
+                    result = verifier.benchmark()
                     receipt = json.loads(accepted.read_text())
-                    self.assertTrue(receipt["accepted"])
-                    self.assertEqual(receipt["bound"], CYCLE_CLAIM)
-                    self.assertEqual(receipt["track"], TRACK.name)
-                    self.assertEqual(receipt["dimension"], TRACK.dimension)
+                    self.assertIs(receipt["accepted"], True)
+                    self.assertEqual(receipt["claim"], CLAIM)
                     self.assertEqual(receipt["program_sha256"], placeholder_artifact().digest)
                     self.assertEqual(receipt["program_bytes"], 4)
                     self.assertEqual(len(receipt["artifact_source_sha256"]), 64)
-                    if scored:
-                        self.assertEqual(result["score"], CYCLE_CLAIM["cycles"])
-                        self.assertEqual(result["metrics"]["certifiedCycles"], CYCLE_CLAIM["cycles"])
-                        self.assertEqual(result["metrics"]["programBytes"], receipt["program_bytes"])
-                        self.assertEqual(result["metrics"]["program_sha256"], receipt["program_sha256"])
-                        self.assertEqual(json.loads(score.read_text()), result)
-                    else:
-                        self.assertEqual(receipt, result)
-                        self.assertFalse(score.exists())
+                    self.assertEqual("scores" in result, scores)
+                    self.assertEqual("valid" in result, validity)
+                    if scores:
+                        self.assertEqual(result["scores"], [CLAIM["maxDimension"], CLAIM["cycles"]])
+                    if validity:
+                        self.assertIs(result["valid"], True)
+                    self.assertEqual(result["metrics"]["maxDimension"], CLAIM["maxDimension"])
+                    self.assertEqual(result["metrics"]["certifiedCycles"], CLAIM["cycles"])
+                    self.assertEqual(result["metrics"]["programBytes"], receipt["program_bytes"])
+                    self.assertEqual(result["metrics"]["program_sha256"], receipt["program_sha256"])
+                    self.assertEqual(json.loads(score.read_text()), result)
             return stages
 
-    def test_acceptance_requires_both_independent_builds_and_comparator(self):
-        self.assertEqual(self.run_fixture(), self.STAGES)
+    def test_every_evaluation_mode_rechecks_and_reports_requested_fields(self):
+        for scores, validity in ((True, True), (True, False), (False, True)):
+            with self.subTest(scores=scores, validity=validity):
+                self.assertEqual(self.run_fixture(scores=scores, validity=validity), self.STAGES)
 
     def test_every_failed_stage_removes_stale_acceptance_and_score(self):
         for stage in self.STAGES:
             with self.subTest(stage=stage):
-                self.run_fixture(failure=stage, scored=True)
+                self.run_fixture(failure=stage)
 
-    def test_changed_trusted_inputs_reject_before_build(self):
+    def test_changed_trusted_inputs_fail_before_build(self):
         self.assertEqual(self.run_fixture(fingerprint="changed"), [])
 
-    def test_scoring_requires_a_fresh_acceptance(self):
-        self.assertEqual(self.run_fixture(scored=True), self.STAGES)
+    def test_candidate_errors_produce_invalidity_and_cannot_earn_score(self):
+        for scores, validity in ((True, True), (True, False), (False, True)):
+            for problem, stages in (({"missing": True}, []), ({"invalid_input": True}, []),
+                                    ({"comparator_error": "error: Illegal axiom detected: test"}, self.STAGES)):
+                with self.subTest(problem=problem, scores=scores, validity=validity):
+                    self.assertEqual(self.run_fixture(scores=scores, validity=validity, **problem), stages)
 
-    def test_missing_submission_fails_without_score(self):
-        self.assertEqual(self.run_fixture(missing=True, scored=True), [])
-
-    def test_other_track_setup_receipt_cannot_be_reused(self):
-        self.assertEqual(self.run_fixture(receipt_track="dim-2", scored=True), [])
+    def test_unknown_policies_admission_and_invalid_fields_fail(self):
+        normal = json.loads(evaluation())
+        cases = ({"policies": {"scoring": "x", "validity": None}}, {"admission": {}},
+                 {"retained_result": None}, {"fields": {}}, {"fields": {"scores": True}},
+                 {"fields": {"scores": 1, "validity": True}}, {"fields": {"scores": False, "validity": False}})
+        for overrides in cases:
+            with self.subTest(overrides=overrides), patch.dict(os.environ, {
+                "YUKON_EVALUATION": json.dumps({**normal, **overrides}),
+            }), self.assertRaises(ValueError):
+                verifier.evaluation_fields()
 
 
 if __name__ == "__main__":

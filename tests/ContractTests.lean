@@ -121,7 +121,7 @@ example : ¬ RiscvSolvesWithin rvHaltImage 3 := by
   fin_cases i
   decide
 
-/-! Fixed-dimension challenge tracks. -/
+/-! Per-dimension contract and machine layout. -/
 
 private theorem identity_input (n : Nat) : RiscvDimensionInput (1 : Basis n) := by
   refine ⟨by simp, ?_⟩
@@ -177,11 +177,25 @@ example (n : Nat) (hn : SupportedDimension n) :
     rvHaltImage.Valid (riscvDimensionBuffers n) :=
   riscvDimensionBuffers_valid hn.2 (by decide)
 
-example : ¬ RiscvDimensionCertificate 2 rvHaltImage 3 := by
+private theorem haltImage_fails_dimension_two : ¬ RiscvDimensionCertificate 2 rvHaltImage 3 := by
   intro h
   have hnonzero := (h.2.2.2.2.2 1 (identity_input 2)).2.1.1
   apply hnonzero
   funext i
   fin_cases i <;> decide
+
+/-! Both endpoints must be covered, and an empty dimension range is ineligible. -/
+
+example {image : Riscv.Image} {cycles : Nat} (h : RiscvPrefixCertificate 1024 image cycles) :
+    RiscvDimensionCertificate 2 image cycles ∧ RiscvDimensionCertificate 1024 image cycles :=
+  ⟨h.2 2 (by decide) (by decide), h.2 1024 (by decide) (by decide)⟩
+
+example (image : Riscv.Image) (cycles : Nat) :
+    ¬ RiscvPrefixCertificate 1 image cycles ∧ ¬ RiscvPrefixCertificate 1025 image cycles := by
+  constructor <;> intro h <;> have := h.1 <;> unfold SupportedDimension at this <;> omega
+
+example (maxDimension : Nat) : ¬ RiscvPrefixCertificate maxDimension rvHaltImage 3 := by
+  intro h
+  exact haltImage_fails_dimension_two (h.2 2 (by decide) h.1.1)
 
 end HermiteSVP.Tests

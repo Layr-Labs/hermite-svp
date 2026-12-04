@@ -5,6 +5,9 @@
 .yukon/tools/
 .yukon/dim-*/
 .yukon/riscv/
+.yukon/image.json
+.yukon/score.json
+.yukon/accepted.json
 .yukon/artifact/
 __pycache__/
 *.pyc

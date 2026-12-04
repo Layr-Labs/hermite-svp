@@ -1,89 +1,56 @@
-name: Hermite-SVP RISC-V benchmark
+name: Hermite-SVP Pareto benchmark
 
 on:
   workflow_dispatch:
     inputs:
-      track:
-        description: Dimension for a manual run (Yukon selects it from the ref)
+      yukon_evaluation:
+        description: Evaluation fields and policies supplied by Yukon
         required: false
         type: string
+  workflow_call:
+    inputs:
+      require_receipt:
+        description: Fail the check unless the submitted proof was accepted
+        required: true
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
-  select:
-    runs-on: blacksmith-16vcpu-ubuntu-2404
-    timeout-minutes: 5
-    outputs:
-      track: ${{ steps.scope.outputs.track }}
-      empty: ${{ steps.baseline.outputs.empty }}
-    steps:
-      - name: Checkout dispatched commit and parent
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 2
-          persist-credentials: false
-
-      - name: Bind the run to its dimension
-        id: scope
-        env:
-          INPUT_TRACK: ${{ inputs.track }}
-        run: python3 .yukon/workflow_tracks.py dispatch
-
-      - name: Initialize an empty leaderboard on a pinned Yukon baseline
-        id: baseline
-        if: steps.scope.outputs.baseline == 'true'
-        env:
-          INPUT_TRACK: ${{ inputs.track }}
-        run: python3 .yukon/empty_baseline.py
-
-      - name: Upload unsolved baseline marker
-        if: steps.baseline.outputs.empty == 'true'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: hermite-svp-riscv-score
-          path: .yukon/${{ steps.scope.outputs.track }}/${{ steps.scope.outputs.track }}-score.json
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 14
-
   benchmark:
-    needs: select
-    if: needs.select.outputs.empty != 'true'
     runs-on: blacksmith-16vcpu-ubuntu-2404
     timeout-minutes: 60
-    env:
-      TRACK: ${{ needs.select.outputs.track }}
     steps:
-      - name: Checkout selected commit
+      - name: Checkout exact candidate commit
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
-      - name: Test program binding, workflow routing and scoring
+      - name: Test program binding and Pareto scoring
         run: python3 -m unittest discover -s .yukon -p 'test_*.py'
-
-      - name: Benchmark submission preflight
-        run: python3 .yukon/verify.py check-submission --track "$TRACK"
 
       - name: Install runner dependencies and check Bubblewrap
         run: bash .yukon/install-runner.sh
 
-      - name: Setup pinned Lean and Comparator
-        run: bash .yukon/setup.sh --track "$TRACK"
+      - name: Set up pinned Lean and Comparator
+        run: bash .yukon/setup.sh
 
-      - name: Benchmark certified bound
-        run: bash .yukon/run.sh --track "$TRACK"
+      - name: Verify the program and its dimension and cycle bounds
+        env:
+          YUKON_EVALUATION: ${{ inputs.yukon_evaluation }}
+        run: bash .yukon/run.sh
 
-      - name: Prepare score artifact
+      - name: Prepare Pareto judgment and any acceptance receipt
         run: |
-          mkdir -p ".yukon/artifact/.yukon/$TRACK"
-          cp ".yukon/$TRACK/$TRACK-score.json" ".yukon/$TRACK/accepted.json" ".yukon/artifact/.yukon/$TRACK/"
+          mkdir -p .yukon/artifact/.yukon
+          cp .yukon/score.json .yukon/artifact/.yukon/
+          if [ -f .yukon/accepted.json ]; then
+            cp .yukon/accepted.json .yukon/artifact/.yukon/
+          fi
 
-      - name: Upload certified score and receipt
+      - name: Upload verifier result
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: hermite-svp-riscv-score
@@ -91,3 +58,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
+
+      - name: Require an accepted proof for Test PR
+        if: inputs.require_receipt
+        run: test -s .yukon/accepted.json
