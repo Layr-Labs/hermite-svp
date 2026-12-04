@@ -3,7 +3,7 @@ import RiscvCandidate.PivotChargeDefs
 /-! Total swap charge at index 5 over its largest contraction count. -/
 namespace HermiteSVP.RiscvCandidate
 
-theorem chargeSum_total_5 : chargeSum 5 (swapCountBound 5) ≤ 3104130 := by
+theorem chargeSum_total_5 : chargeSum 5 (swapCountBound 5) ≤ 3085790 := by
   decide +kernel
 
 end HermiteSVP.RiscvCandidate

@@ -13,7 +13,7 @@ inductive Block
   deriving DecidableEq
 
 def callIndex : Block → Nat
-  | .mulPrevious => 447 | .mulCoefficient => 451 | .sum => 455 | .mulNext => 460
+  | .mulPrevious => 3683 | .mulCoefficient => 451 | .sum => 455 | .mulNext => 460
   | .mulCoefficientCurrent => 464 | .dividePrevious => 468 | .difference => 472
   | .divideCurrent => 477
 def callTarget : Block → Nat
@@ -21,7 +21,7 @@ def callTarget : Block → Nat
   | .sum | .difference => 1712 | .dividePrevious | .divideCurrent => 3291
 /-- Call setups: the slot pointers of the active row live in `x25`..`x28` (`Pointers`). -/
 def instructions : Block → List Instr
-  | .mulPrevious => [.LUI .x10 512,.ADDI .x11 .x25 0,.ADDI .x12 .x27 0,.JAL .x1 7944]
+  | .mulPrevious => [.LUI .x10 512,.ADDI .x11 .x25 0,.ADDI .x12 .x27 0,.JAL .x1 (BitVec.ofInt 21 (-5000))]
   | .mulCoefficient => [.LUI .x10 513,.LUI .x11 530,.ADDI .x12 .x28 0,.JAL .x1 7928]
   | .sum => [.LUI .x10 514,.LUI .x11 512,.LUI .x12 513,.ADDI .x13 .x0 0,.JAL .x1 5012]
   | .mulNext => [.LUI .x10 512,.ADDI .x11 .x26 0,.ADDI .x12 .x28 0,.JAL .x1 7892]
@@ -64,6 +64,18 @@ def rightIndex (block : Block) (k i : Nat) : Nat :=
   | .mulPrevious | .mulCoefficientCurrent => 64+8*i+k | .mulCoefficient | .mulNext => 64+8*i+(k-1)
   | .sum | .difference => 257 | .dividePrevious | .divideCurrent => 273
 
+theorem jal1_reg (s : State) (off : BitVec 21) (r : Reg) (h : r ≠ .x1) :
+    (execInstrBr s (.JAL .x1 off)).getReg r = s.getReg r := by
+  cases r <;> simp_all [execInstrBr, MachineState.setPC, MachineState.setReg, MachineState.getReg]
+theorem jal1_x1 (s : State) (off : BitVec 21) :
+    (execInstrBr s (.JAL .x1 off)).getReg .x1 = s.pc + 4 := by
+  simp [execInstrBr, MachineState.setPC, MachineState.setReg, MachineState.getReg]
+theorem jal1_pc (s : State) (off : BitVec 21) :
+    (execInstrBr s (.JAL .x1 off)).pc = s.pc + signExtend21 off := by
+  simp [execInstrBr, MachineState.setPC, MachineState.setReg]
+theorem jal1_mem (s : State) (off : BitVec 21) (a : BitVec 64) :
+    (execInstrBr s (.JAL .x1 off)).getMem a = s.getMem a := rfl
+
 theorem run_setup (block : Block) (state : State)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*callIndex block)) :
     Runs Program.image state (callEnd block state) (instructions block).length (instructions block).length := by
@@ -79,16 +91,34 @@ theorem callEnd_control (block : Block) (state : State)
     (pc : state.pc=BitVec.ofNat 64 (4096+4*callIndex block)) :
     (callEnd block state).pc=BitVec.ofNat 64 (4096+4*callTarget block) ∧
     (callEnd block state).getReg .x1=BitVec.ofNat 64 (4096+4*returnIndex block) := by
-  cases block <;> simp [callEnd,instructions,callIndex,callTarget,returnIndex,
+  cases block
+  case mulPrevious =>
+    simp only [callEnd,instructions,List.foldl_cons,List.foldl_nil]
+    rw [jal1_pc, jal1_x1]
+    simp only [execInstrBr,pc_set,callIndex,callTarget,returnIndex,instructions] at pc ⊢
+    rw [pc]; constructor <;> decide
+  all_goals simp [callEnd,instructions,callIndex,callTarget,returnIndex,
     execInstrBr,reg_pc,reg_set,pc_set,signExtend21,pc]
 
 theorem callEnd_effect (block : Block) (state : State) : WorkEffect state (callEnd block state) [] := by
   apply WorkEffect.of_memory
   · intro reg saved
-    cases block <;>
+    cases block
+    case mulPrevious =>
+      simp only [callEnd,instructions,List.foldl_cons,List.foldl_nil]
+      rw [jal1_reg _ _ _ (by
+        rcases saved with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide)]
+      simp only [execInstrBr,reg_pc,reg_set]
+      rcases saved with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> rfl
+    all_goals
       simp only [callEnd,instructions,List.foldl_cons,List.foldl_nil,execInstrBr,reg_pc,reg_set]
     all_goals rcases saved with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> rfl
-  · intro address; cases block <;> rfl
+  · intro address
+    cases block
+    case mulPrevious =>
+      simp only [callEnd,instructions,List.foldl_cons,List.foldl_nil]
+      rw [jal1_mem]; rfl
+    all_goals rfl
 
 def IsMul (block : Block) : Prop :=
   block=.mulPrevious ∨ block=.mulCoefficient ∨ block=.mulNext ∨ block=.mulCoefficientCurrent

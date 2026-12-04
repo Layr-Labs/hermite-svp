@@ -1,4 +1,5 @@
 import RiscvCandidate.MainSwapLaterControl
+import RiscvCandidate.MainSwapLaterRowFz
 
 namespace HermiteSVP.RiscvCandidate.MainSwapLater
 
@@ -71,7 +72,7 @@ theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : I
     intro slot inside outside
     exact (effect.memory slot inside outside).trans (fun _ _ => fields.2.2.1 _)
   refine ⟨tailEnd middle,steps+4,cycles+4,run.thenDo (run_tail middle middlePc),
-    by unfold swapLaterIterationBudget; omega,fields.1,Control.after_later middleControl main fields.2.1,
+    by omega,fields.1,Control.after_later middleControl main fields.2.1,
     tail_pointers middle n k i middlePc middleControl.column middleControl.dimension hi hn middlePtr,
     (LaterExcept.of_main effect.main).trans main,
     stable.after_row hk hi memory,?_,?_,memory⟩

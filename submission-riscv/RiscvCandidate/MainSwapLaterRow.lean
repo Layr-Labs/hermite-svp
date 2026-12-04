@@ -12,9 +12,9 @@ def rowWritten (k i : Nat) : List Nat :=
 
 /-- One complete later-row formula update, using the saved old pivot and
 coefficient. Both divisions are the checked signed integer division routine. -/
-theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
+theorem run_rowSlow (state : State) (n k i : Nat) (previous next B a b den : Int) (denBits : Nat) (denBitsCap : denBits ≤ gramDetBits k)
     (positiveIndex : 0<k) (hk : k<8) (hi : i<8)
-    (pc : state.pc=BitVec.ofNat 64 (4096+4*447))
+    (pc : state.pc=BitVec.ofNat 64 (4096+4*3683))
     (control : MainSwapRows.Control state n k i) (ptr : Pointers state k i)
     (previousStored : StoresInt state (workSlot (192+(k-1))) previous)
     (nextStored : StoresInt state (workSlot (192+(k+1))) next)
@@ -31,7 +31,7 @@ theorem run_row (state : State) (n k i : Nat) (previous next B a b den : Int) (d
     (previousQuotientBound : ((previous*a+B*b)/den).natAbs ≤ 2^swapCoefficientBits k denBits pB nB (k-1))
     (currentQuotientBound : ((next*b-B*a)/den).natAbs ≤ 2^swapCoefficientBits k denBits pB nB k)
     (previousDivisible : den ∣ previous*a+B*b) (currentDivisible : den ∣ next*b-B*a) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapLaterPreviousBudget k denBits pB nB + swapLaterCurrentBudget k denBits pB nB ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapLaterPreviousBudget k denBits pB nB + swapLaterCurrentBudget k denBits pB nB + 1 ∧
       finish.pc=BitVec.ofNat 64 (4096+4*481) ∧ MainSwapRows.Control finish n k i ∧ Pointers finish k i ∧
       StoresInt finish (workSlot (64+8*i+(k-1))) ((previous*a+B*b)/den) ∧
       StoresInt finish (workSlot (64+8*i+k)) ((next*b-B*a)/den) ∧

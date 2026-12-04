@@ -48,8 +48,30 @@ def swapPivotCopyBudget (denBits : Nat) : Nat :=
   MainExecution.copyCallBudget denBits +
     MainExecution.copyCallBudget (denBits-1) + 31
 
+/-- All operands and both quotients of a later-row update fit in two limbs: the fused path applies. -/
+def swapSmall (k denBits P N : Nat) : Prop :=
+  P < 64 ∧ N < 64 ∧ denBits < 64 ∧ swapCoefficientBits k denBits P N k < 64 ∧
+    swapCoefficientBits k denBits P N (k-1) < 64
+
+instance (k denBits P N : Nat) : Decidable (swapSmall k denBits P N) := by
+  unfold swapSmall; infer_instance
+
 def swapLaterIterationBudget (k denBits P N : Nat) : Nat :=
-  swapLaterPreviousBudget k denBits P N + swapLaterCurrentBudget k denBits P N + 5
+  if swapSmall k denBits P N then 246
+  else swapLaterPreviousBudget k denBits P N + swapLaterCurrentBudget k denBits P N + 27
+
+theorem mul64Cycles_ge (l r : Nat) : 10 ≤ MulWide.mul64Cycles l r := by
+  unfold MulWide.mul64Cycles MulWide.mwCycles; split_ifs <;> omega
+
+theorem swapLaterSlow_ge (k b P N : Nat) :
+    303 ≤ swapLaterPreviousBudget k b P N + swapLaterCurrentBudget k b P N := by
+  unfold swapLaterPreviousBudget swapLaterCurrentBudget swapProductBudget ProgramMul.multiplicationCallBudget
+    ExactDiv.exactDivPreBudget ExactDiv.exactDivPreCycles MainExecution.addSubCallBudget
+  have := mul64Cycles_ge (P / 32 + 1) (swapCoefficientBits k b P N k / 32 + 1)
+  have := mul64Cycles_ge ((b - 1) / 32 + 1) (swapCoefficientBits k b P N (k - 1) / 32 + 1)
+  have := mul64Cycles_ge (N / 32 + 1) (swapCoefficientBits k b P N (k - 1) / 32 + 1)
+  have := mul64Cycles_ge ((b - 1) / 32 + 1) (swapCoefficientBits k b P N k / 32 + 1)
+  split_ifs <;> omega
 
 theorem swapCoefficientBits_mono {k denBits P N P' N' c : Nat} (hP : P ≤ P') (hN : N ≤ N') :
     swapCoefficientBits k denBits P N c ≤ swapCoefficientBits k denBits P' N' c := by
@@ -85,7 +107,16 @@ theorem swapLaterIterationBudget_mono {k denBits P N P' N' : Nat} (hP : P ≤ P'
     unfold swapPreviousNumeratorBits swapNumeratorBits; omega
   have cn : swapCurrentNumeratorBits k denBits P N ≤ swapCurrentNumeratorBits k denBits P' N' := by
     unfold swapCurrentNumeratorBits swapNumeratorBits; omega
-  unfold swapLaterIterationBudget swapLaterPreviousBudget swapLaterCurrentBudget
+  have slow' := swapLaterSlow_ge k denBits P' N'
+  unfold swapLaterIterationBudget
+  by_cases h' : swapSmall k denBits P' N'
+  · have h : swapSmall k denBits P N := by
+      unfold swapSmall at h' ⊢; omega
+    simp only [h, h', if_true]; exact le_refl _
+  by_cases h : swapSmall k denBits P N
+  · simp only [h, h', if_true, if_false]; omega
+  simp only [h, h', if_false]
+  unfold swapLaterPreviousBudget swapLaterCurrentBudget
   have := swapProductBudget_mono hP c1
   have := swapProductBudget_mono (le_refl (denBits-1)) c0
   have := swapProductBudget_mono hN c0
