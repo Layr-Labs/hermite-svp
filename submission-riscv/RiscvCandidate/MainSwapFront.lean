@@ -16,6 +16,8 @@ structure FrontResult (start finish : State) (n k : Nat) (values : Values) : Pro
   control : MainSwapRows.Control finish n k (k-1)
   main : MainSwapRows.MainExceptColumn start finish
   pivot : StoresInt finish (workSlot (192+k)) (numerator values k/values.determinant k)
+  square : StoresInt finish (workSlot (210+k))
+    (numerator values k/values.determinant k*(numerator values k/values.determinant k))
   basis : ∀ c,c<n →
     finish.getMem (workSlot (8*k+c)) = BitVec.ofInt 64 (values.basis (k-1) c) ∧
     finish.getMem (workSlot (8*(k-1)+c)) = BitVec.ofInt 64 (values.basis k c)
@@ -48,10 +50,10 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
       (values.basis k c).natAbs ≤ 2^19 ∧ (values.basis (k-1) c).natAbs ≤ 2^19)
     (prefixSmall : ∀ c, c<k-1 →
       (values.coefficient k c).natAbs ≤ 2^(35*c+34) ∧ (values.coefficient (k-1) c).natAbs ≤ 2^(35*c+34)) :
-    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + swapRowsBudget n k ∧
+    ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotSquareBudget denBits + swapPivotCopyBudget denBits + swapRowsBudget n k ∧
       FrontResult state finish n k values := by
   have bound : k<8 := by omega
-  obtain ⟨s1,t1,c1,run1,budget1,pc1,control1,pivot1,den1,B1,effect1,prepared1⟩ :=
+  obtain ⟨s1,t1,c1,run1,budget1,pc1,control1,pivot1,square1,den1,B1,effect1,prepared1⟩ :=
     MainLovasz.run_pivotUpdate state k (numerator values k) (values.determinant k)
       (values.coefficient k (k-1)) denBits denBitsCap bound control pc numStored (input.determinant _ (by omega))
       (input.coefficient k hk (k-1) (by omega)) oneStored numeratorBound
@@ -107,6 +109,7 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
   refine ⟨s3,t1+t3,c1+c3,run1.thenDo run3,?_,
     ⟨pc3,control3,(MainSwapRows.MainPreserved.exceptColumn effect1.main).trans main3,
       pivot1.frame (rowsFrame _ (by omega) (by omega) (by omega)),
+      square1.frame (rowsFrame _ (by omega) (by omega) (by omega)),
       basis3,prefix3,stable,later3,?_⟩⟩
   · unfold swapRowsBudget
     omega

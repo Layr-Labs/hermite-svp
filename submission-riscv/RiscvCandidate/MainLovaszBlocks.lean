@@ -33,8 +33,8 @@ def callInstructions : CallBlock → List Instr
      .SLLI .x12 .x12 12, .LUI .x15 320, .ADD .x12 .x12 .x15, .JAL .x1 1580]
   | .sum => [.LUI .x10 534, .LUI .x11 512, .LUI .x12 513, .JAL .x1 1080]
   | .pivotSquare =>
-    [.LUI .x10 512, .SLLI .x11 .x19 12, .LUI .x15 448, .ADD .x11 .x11 .x15,
-     .SLLI .x12 .x19 12, .LUI .x15 448, .ADD .x12 .x12 .x15, .JAL .x1 1516]
+    [.SLLI .x10 .x19 12, .LUI .x15 466, .ADD .x10 .x10 .x15, .SLLI .x11 .x19 12,
+     .LUI .x15 448, .ADD .x11 .x11 .x15, .ADDI .x12 .x11 0, .JAL .x1 1516]
   | .compare => [.LUI .x11 514, .LUI .x12 515, .JAL .x1 924]
   | .savePivot =>
     [.LUI .x10 529, .SLLI .x11 .x19 12, .LUI .x15 448, .ADD .x11 .x11 .x15,
@@ -96,6 +96,15 @@ theorem determinant_calc (k : Nat) :
   congr 1
   ring
 
+theorem cache_calc (k : Nat) :
+    (BitVec.ofNat 64 k <<< 12) + 1908736#64 = workSlot (210+k) := by
+  rw [BitVec.shiftLeft_eq_mul_twoPow]
+  change BitVec.ofNat 64 k * BitVec.ofNat 64 4096 + BitVec.ofNat 64 1908736 = _
+  rw [← BitVec.ofNat_mul, ← BitVec.ofNat_add]
+  unfold workSlot indexedSlot Program.basisBase
+  congr 1
+  ring
+
 theorem coefficient_calc (k j : Nat) :
     (((BitVec.ofNat 64 k <<< 3) + BitVec.ofNat 64 j) <<< 12) + 1310720#64 =
       workSlot (64 + 8*k+j) := by
@@ -114,7 +123,7 @@ theorem coefficient_calc_flat (k j : Nat) :
 
 def destination (block : CallBlock) (k : Nat) : Nat :=
   match block with
-  | .adjacent | .pivotSquare => 256 | .pivotDivide => 192+k
+  | .adjacent => 256 | .pivotSquare => 210+k | .pivotDivide => 192+k
   | .coefficientSquare => 257 | .sum => 278
   | .savePivot => 273 | .saveCoefficient => 274 | .compare => 0
 def leftIndex (block : CallBlock) (k : Nat) : Nat :=
@@ -138,7 +147,8 @@ theorem callEnd_arguments (block : CallBlock) (state : State) (k : Nat)
       (callEnd block state).getReg .x12 = workSlot (rightIndex block k)) := by
   cases block <;>
     simp [callEnd, callInstructions, destination, leftIndex, rightIndex, execInstrBr,
-      reg_pc, reg_set, index, previous, next, determinant_calc, coefficient_calc]
-  all_goals simp [coefficient_calc_flat, workSlot, indexedSlot, Program.basisBase]
+      reg_pc, reg_set, index, previous, next, determinant_calc, coefficient_calc, cache_calc]
+  all_goals (try simp [coefficient_calc_flat, workSlot, indexedSlot, Program.basisBase])
+  all_goals decide
 
 end HermiteSVP.RiscvCandidate.MainLovasz

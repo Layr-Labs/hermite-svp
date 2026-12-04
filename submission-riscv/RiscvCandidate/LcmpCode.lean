@@ -2,9 +2,10 @@ import RiscvCandidate.AxpyRunBase
 import RiscvCandidate.ProgramFast
 
 /-!
-Fused Lovász test at image indices 2132..2193 (entered by the jump at 329): the sign of
+Fused Lovász test at image indices 2132..2193 (entered by the jump at 320): the sign of
 `96·N - p_k·d_k²` is the final signed carry of one digit pass over the stored operands
-`N` (slot 278) and `d_k²` (slot 256); no product is materialized.
+`N` (slot 278) and the cached `d_k²` (slot 210+k, addressed by `x12` on entry); no product
+is materialized.
 -/
 namespace HermiteSVP.RiscvCandidate.Lcmp
 
@@ -124,7 +125,7 @@ theorem min_word2 (a b : Nat) (ha : a < 2 ^ 20) (hb : b < 2 ^ 20) :
 def setupInstructions : List Instr :=
   [.SLLI .x5 .x19 3, .LUI .x9 205812, .ADDI .x9 .x9 841, .SLLI .x9 .x9 32, .LUI .x6 320838,
    .ADDI .x6 .x6 (BitVec.ofInt 12 (-1792)), .ADD .x9 .x9 .x6, .SRL .x9 .x9 .x5, .ANDI .x9 .x9 255,
-   .LUI .x10 534, .LUI .x12 512, .LD .x13 .x10 8, .LD .x14 .x12 8,
+   .LUI .x10 534, .ADDI .x0 .x0 0, .LD .x13 .x10 8, .LD .x14 .x12 8,
    .SUB .x7 .x13 .x14, .SLTU .x15 .x13 .x14, .SUB .x15 .x0 .x15, .AND .x7 .x7 .x15, .ADD .x7 .x7 .x14,
    .SLLI .x13 .x13 3, .ADD .x13 .x13 .x10, .ADDI .x13 .x13 16,
    .SLLI .x14 .x14 3, .ADD .x14 .x14 .x12, .ADDI .x14 .x14 16,
@@ -140,25 +141,25 @@ theorem packed_word : (BitVec.signExtend 64 (BitVec.zeroExtend 32 (205812 : BitV
 theorem ext255 : signExtend12 (255 : BitVec 12) = 255#64 := by decide
 
 set_option maxRecDepth 100000 in
-theorem setup_fields (state : State) (k LX LY : Nat) (h1 : 0 < k) (h2 : k < 8)
+theorem setup_fields (state : State) (k LX LY Y : Nat) (h1 : 0 < k) (h2 : k < 8)
     (hX : LX ≤ 256) (hY : LY ≤ 256)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2132))
-    (r19 : state.getReg .x19 = BitVec.ofNat 64 k)
+    (r19 : state.getReg .x19 = BitVec.ofNat 64 k) (r12 : state.getReg .x12 = workSlot Y)
     (lx : state.getMem (workSlot 278 + 8#64) = BitVec.ofNat 64 LX)
-    (ly : state.getMem (workSlot 256 + 8#64) = BitVec.ofNat 64 LY) :
+    (ly : state.getMem (workSlot Y + 8#64) = BitVec.ofNat 64 LY) :
     (setup state).pc = BitVec.ofNat 64 (4096 + 4 * 2162) ∧
     (setup state).getReg .x9 = BitVec.ofNat 64 (lovaszNumerator k) ∧
     (setup state).getReg .x10 = tAddr 278 0 ∧
-    (setup state).getReg .x12 = tAddr 256 0 ∧
+    (setup state).getReg .x12 = tAddr Y 0 ∧
     (setup state).getReg .x13 = tAddr 278 LX ∧
-    (setup state).getReg .x14 = tAddr 256 LY ∧
+    (setup state).getReg .x14 = tAddr Y LY ∧
     (setup state).getReg .x7 = tAddr 278 (min LX LY) ∧
     (setup state).getReg .x4 = 0#64 ∧
     (∀ address, (setup state).getMem address = state.getMem address) ∧
     (∀ reg, MainRegister reg → (setup state).getReg reg = state.getReg reg) := by
   simp only [setup, setupInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
     reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, r19, ext16, ext8, reg_zero,
-    lui534, lui512, packed_word, ext255, lx, ly, ext0]
+    lui534, r12, packed_word, ext255, lx, ly, ext0]
   refine ⟨?_, packed_numerator k h1 h2, ?_, ?_, ?_, ?_, ?_, by simp, fun _ => trivial, ?_⟩
   · bv_omega
   · unfold tAddr wordAddress; rfl
@@ -169,7 +170,8 @@ theorem setup_fields (state : State) (k LX LY : Nat) (h1 : 0 < k) (h2 : k < 8)
   · intro reg main
     rcases main with h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h|h <;> subst h <;> simp
 
-theorem run_setup (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2132)) :
+theorem run_setup (state : State) (Y : Nat) (hY : Y < 288) (r12 : state.getReg .x12 = workSlot Y)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2132)) :
     Runs Program.image state (setup state) 30 30 := by
   have h := run_pathPriced setupInstructions [2132,2133,2134,2135,2136,2137,2138,2139,2140,2141,2142,
     2143,2144,2145,2146,2147,2148,2149,2150,2151,2152,2153,2154,2155,2156,2157,2158,2159,2160,2161] state rfl
@@ -183,8 +185,8 @@ theorem run_setup (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2
         | rfl
         | (refine load_valid _ _ _ _ 278 8 (by norm_num) (by omega) (by omega) ?_
            simp [setupInstructions, execInstrBr, reg_pc, reg_set, ext8', lui534, wordAddress] <;> decide)
-        | (refine load_valid _ _ _ _ 256 8 (by norm_num) (by omega) (by omega) ?_
-           simp [setupInstructions, execInstrBr, reg_pc, reg_set, ext8', lui512, wordAddress] <;> decide))
+        | (refine load_valid _ _ _ _ Y 8 hY (by omega) (by omega) ?_
+           simp [setupInstructions, execInstrBr, reg_pc, reg_set, ext8', r12, wordAddress]))
   exact h
 
 /-! ### Common loop -/
@@ -214,9 +216,9 @@ theorem cBody_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 
   all_goals try (first | rfl | trivial | bv_omega)
   intro reg h4 h5 h6 h8 h10 h12; cases reg <;> simp_all [reg_zero]
 
-theorem run_cBody (state : State) (j : Nat) (hj : j < 256)
+theorem run_cBody (state : State) (j Y : Nat) (hj : j < 256) (hY : Y < 288)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2163))
-    (r10 : state.getReg .x10 = tAddr 278 j) (r12 : state.getReg .x12 = tAddr 256 j) :
+    (r10 : state.getReg .x10 = tAddr 278 j) (r12 : state.getReg .x12 = tAddr Y j) :
     Runs Program.image state (cBody state) 11 14 := by
   have h := run_pathPriced cInstructions [2163,2164,2165,2166,2167,2168,2169,2170,2171,2172,2173] state rfl
     (by intro i; fin_cases i <;> rfl)
@@ -229,7 +231,7 @@ theorem run_cBody (state : State) (j : Nat) (hj : j < 256)
         | rfl
         | (refine load_valid _ _ _ _ 278 (16 + 8 * j) (by norm_num) (by omega) (by omega) ?_
            simp [cInstructions, execInstrBr, reg_pc, reg_set, r10, ext0', tAddr]; done)
-        | (refine load_valid _ _ _ _ 256 (16 + 8 * j) (by norm_num) (by omega) (by omega) ?_
+        | (refine load_valid _ _ _ _ Y (16 + 8 * j) hY (by omega) (by omega) ?_
            simp [cInstructions, execInstrBr, reg_pc, reg_set, r12, ext0', tAddr]; done))
   exact h
 
@@ -245,6 +247,8 @@ structure Ctx where
   hLX : LX ≤ 256
   hLY : LY ≤ 256
   hp : p ≤ 255
+  Y : ℕ
+  hY : Y < 288
 
 def Ctx.fx (c : Ctx) : ℕ → ℕ := fz c.xd c.LX
 def Ctx.fy (c : Ctx) : ℕ → ℕ := fz c.yd c.LY
@@ -257,7 +261,7 @@ theorem Ctx.carry_bounds (c : Ctx) (j : ℕ) : -512 ≤ c.carry j ∧ c.carry j 
 
 def Ctx.Mem (c : Ctx) (state : State) : Prop :=
   (∀ i < c.LX, state.getMem (tAddr 278 i) = BitVec.ofNat 64 (c.xd i)) ∧
-  (∀ i < c.LY, state.getMem (tAddr 256 i) = BitVec.ofNat 64 (c.yd i))
+  (∀ i < c.LY, state.getMem (tAddr c.Y i) = BitVec.ofNat 64 (c.yd i))
 
 theorem Ctx.step_bounds (c : Ctx) (j : ℕ) :
     -2^63 ≤ 96 * (c.fx j : ℤ) - (c.p : ℤ) * (c.fy j : ℤ) + c.carry j ∧
@@ -287,12 +291,12 @@ theorem run_cLoop (c : Ctx) (m : ℕ) (hm1 : m ≤ c.LX) (hm2 : m ≤ c.LY) :
     ∀ (count j : ℕ) (state : State), j + count = m → 0 < count →
       state.pc = BitVec.ofNat 64 (4096 + 4 * 2163) → state.getReg .x9 = BitVec.ofNat 64 c.p →
       state.getReg .x7 = tAddr 278 m →
-      state.getReg .x10 = tAddr 278 j → state.getReg .x12 = tAddr 256 j →
+      state.getReg .x10 = tAddr 278 j → state.getReg .x12 = tAddr c.Y j →
       state.getReg .x4 = BitVec.ofInt 64 (c.carry j) → c.Mem state →
       ∃ finish steps, Runs Program.image state finish steps (15 * count) ∧
         finish.pc = BitVec.ofNat 64 (4096 + 4 * 2175) ∧
         finish.getReg .x4 = BitVec.ofInt 64 (c.carry m) ∧
-        finish.getReg .x10 = tAddr 278 m ∧ finish.getReg .x12 = tAddr 256 m ∧
+        finish.getReg .x10 = tAddr 278 m ∧ finish.getReg .x12 = tAddr c.Y m ∧
         (∀ address, finish.getMem address = state.getMem address) ∧
         (∀ reg, reg ≠ .x4 → reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x8 → reg ≠ .x10 → reg ≠ .x12 →
           finish.getReg reg = state.getReg reg) := by
@@ -302,7 +306,7 @@ theorem run_cLoop (c : Ctx) (m : ℕ) (hm1 : m ≤ c.LX) (hm2 : m ≤ c.LY) :
   | succ count ih =>
     intro j state total _ pc r9 rEnd r10 r12 r4 mem
     have f1 := cBody_fields state pc
-    have run1 := run_cBody state j (by have := c.hLX; omega) pc r10 r12
+    have run1 := run_cBody state j c.Y (by have := c.hLX; omega) c.hY pc r10 r12
     let s1 := cBody state
     have acc : cAcc state = BitVec.ofInt 64 (96 * (c.fx j : ℤ) - (c.p : ℤ) * (c.fy j : ℤ) + c.carry j) := by
       have e1 : c.fx j = c.xd j := by unfold Ctx.fx fz; rw [if_pos (by omega)]
@@ -313,7 +317,7 @@ theorem run_cLoop (c : Ctx) (m : ℕ) (hm1 : m ≤ c.LX) (hm2 : m ≤ c.LY) :
       rw [f1.2.1, acc, c.carry_succ]
     have keep := f1.2.2.2.2.2
     have x10 : s1.getReg .x10 = tAddr 278 (j + 1) := by rw [f1.2.2.1, r10, tAddr_succ]
-    have x12 : s1.getReg .x12 = tAddr 256 (j + 1) := by rw [f1.2.2.2.1, r12, tAddr_succ]
+    have x12 : s1.getReg .x12 = tAddr c.Y (j + 1) := by rw [f1.2.2.2.1, r12, tAddr_succ]
     have xEnd : s1.getReg .x7 = tAddr 278 m := by
       rw [keep .x7 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), rEnd]
     by_cases last : count = 0
@@ -390,9 +394,7 @@ theorem run_xBody (state : State) (j : Nat) (hj : j < 256)
       all_goals first
         | rfl
         | (refine load_valid _ _ _ _ 278 (16 + 8 * j) (by norm_num) (by omega) (by omega) ?_
-           simp [xInstructions, execInstrBr, reg_pc, reg_set, r10, ext0', tAddr]; done)
-        | (refine load_valid _ _ _ _ 256 (16 + 8 * j) (by norm_num) (by omega) (by omega) ?_
-           simp [xInstructions, execInstrBr, reg_pc, reg_set, r12, ext0', tAddr]; done))
+           simp [xInstructions, execInstrBr, reg_pc, reg_set, r10, ext0', tAddr]; done))
   exact h
 
 theorem run_xLoop (c : Ctx) (m : ℕ) (hm1 : m = c.LX) :
@@ -484,9 +486,9 @@ theorem yBody_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 
   all_goals try (first | rfl | trivial | bv_omega)
   intro reg h4 h5 h6 h12; cases reg <;> simp_all [reg_zero]
 
-theorem run_yBody (state : State) (j : Nat) (hj : j < 256)
+theorem run_yBody (state : State) (j Y : Nat) (hj : j < 256) (hY : Y < 288)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2185))
-    (r12 : state.getReg .x12 = tAddr 256 j) :
+    (r12 : state.getReg .x12 = tAddr Y j) :
     Runs Program.image state (yBody state) 5 8 := by
   have h := run_pathPriced yInstructions [2185,2186,2187,2188,2189] state rfl
     (by intro i; fin_cases i <;> rfl)
@@ -497,22 +499,20 @@ theorem run_yBody (state : State) (j : Nat) (hj : j < 256)
       intro k; fin_cases k
       all_goals first
         | rfl
-        | (refine load_valid _ _ _ _ 256 (16 + 8 * j) (by norm_num) (by omega) (by omega) ?_
-           simp [yInstructions, execInstrBr, reg_pc, reg_set, r12, ext0', tAddr]; done)
-        | (refine load_valid _ _ _ _ 278 (16 + 8 * j) (by norm_num) (by omega) (by omega) ?_
+        | (refine load_valid _ _ _ _ Y (16 + 8 * j) hY (by omega) (by omega) ?_
            simp [yInstructions, execInstrBr, reg_pc, reg_set, r12, ext0', tAddr]; done))
   exact h
 
 theorem run_yLoop (c : Ctx) (m : ℕ) (hm1 : m = c.LY) :
     ∀ (count j : ℕ) (state : State), j + count = m → 0 < count → c.LX ≤ j →
       state.pc = BitVec.ofNat 64 (4096 + 4 * 2185) → state.getReg .x9 = BitVec.ofNat 64 c.p →
-      state.getReg .x14 = tAddr 256 m →
-      state.getReg .x12 = tAddr 256 j →
+      state.getReg .x14 = tAddr c.Y m →
+      state.getReg .x12 = tAddr c.Y j →
       state.getReg .x4 = BitVec.ofInt 64 (c.carry j) → c.Mem state →
       ∃ finish steps, Runs Program.image state finish steps (9 * count) ∧
         finish.pc = BitVec.ofNat 64 (4096 + 4 * 2191) ∧
         finish.getReg .x4 = BitVec.ofInt 64 (c.carry m) ∧
-        finish.getReg .x12 = tAddr 256 m ∧
+        finish.getReg .x12 = tAddr c.Y m ∧
         (∀ address, finish.getMem address = state.getMem address) ∧
         (∀ reg, reg ≠ .x4 → reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x12 →
           finish.getReg reg = state.getReg reg) := by
@@ -522,7 +522,7 @@ theorem run_yLoop (c : Ctx) (m : ℕ) (hm1 : m = c.LY) :
   | succ count ih =>
     intro j state total _ hj0 pc r9 rEnd r12 r4 mem
     have f1 := yBody_fields state pc
-    have run1 := run_yBody state j (by have := c.hLY; omega) pc r12
+    have run1 := run_yBody state j c.Y (by have := c.hLY; omega) c.hY pc r12
     let s1 := yBody state
     have acc : yAcc state = BitVec.ofInt 64 (96 * (c.fx j : ℤ) - (c.p : ℤ) * (c.fy j : ℤ) + c.carry j) := by
       have e1 : c.fx j = 0 := by unfold Ctx.fx fz; rw [if_neg (by omega)]
@@ -532,8 +532,8 @@ theorem run_yLoop (c : Ctx) (m : ℕ) (hm1 : m = c.LY) :
     have newCarry : s1.getReg .x4 = BitVec.ofInt 64 (c.carry (j + 1)) := by
       rw [f1.2.1, acc, c.carry_succ]
     have keep := f1.2.2.2.2
-    have x12 : s1.getReg .x12 = tAddr 256 (j + 1) := by rw [f1.2.2.1, r12, tAddr_succ]
-    have yEnd : s1.getReg .x14 = tAddr 256 m := by
+    have x12 : s1.getReg .x12 = tAddr c.Y (j + 1) := by rw [f1.2.2.1, r12, tAddr_succ]
+    have yEnd : s1.getReg .x14 = tAddr c.Y m := by
       rw [keep .x14 (by decide) (by decide) (by decide) (by decide), rEnd]
     by_cases last : count = 0
     · subst last
@@ -549,7 +549,7 @@ theorem run_yLoop (c : Ctx) (m : ℕ) (hm1 : m = c.LY) :
     · have different : s1.getReg .x12 ≠ s1.getReg .x14 := by
         have := c.hLY
         subst hm1
-        rw [x12, yEnd]; exact tAddr_ne 256 _ _ (by norm_num) (by omega) (by omega) (by omega)
+        rw [x12, yEnd]; exact tAddr_ne c.Y _ _ c.hY (by omega) (by omega) (by omega)
       have run2 := run_bne_taken s1 2190 .x12 .x14 _ f1.1 (by decide) rfl different
       let s2 := s1.setPC (s1.pc + signExtend13 (BitVec.ofInt 13 (-20)))
       have pc2 : s2.pc = BitVec.ofNat 64 (4096 + 4 * 2185) := by
@@ -580,11 +580,11 @@ def Frame6 (a b : State) : Prop :=
 theorem phaseC (c : Ctx) (state : State) (m : ℕ) (hm : m = min c.LX c.LY)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2162)) (r9 : state.getReg .x9 = BitVec.ofNat 64 c.p)
     (r7 : state.getReg .x7 = tAddr 278 m) (r10 : state.getReg .x10 = tAddr 278 0)
-    (r12 : state.getReg .x12 = tAddr 256 0) (r4 : state.getReg .x4 = 0#64) (mem : c.Mem state) :
+    (r12 : state.getReg .x12 = tAddr c.Y 0) (r4 : state.getReg .x4 = 0#64) (mem : c.Mem state) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1 + 15 * m ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 2175) ∧
       finish.getReg .x4 = BitVec.ofInt 64 (c.carry m) ∧
-      finish.getReg .x10 = tAddr 278 m ∧ finish.getReg .x12 = tAddr 256 m ∧
+      finish.getReg .x10 = tAddr 278 m ∧ finish.getReg .x12 = tAddr c.Y m ∧
       (∀ address, finish.getMem address = state.getMem address) ∧ Frame6 state finish := by
   have hLX := c.hLX
   by_cases m0 : m = 0
@@ -637,7 +637,7 @@ theorem phaseX (c : Ctx) (state : State) (m : ℕ) (hm : m = min c.LX c.LY)
 
 theorem phaseY (c : Ctx) (state : State) (m : ℕ) (hm : m = min c.LX c.LY)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2184)) (r9 : state.getReg .x9 = BitVec.ofNat 64 c.p)
-    (r14 : state.getReg .x14 = tAddr 256 c.LY) (r12 : state.getReg .x12 = tAddr 256 m)
+    (r14 : state.getReg .x14 = tAddr c.Y c.LY) (r12 : state.getReg .x12 = tAddr c.Y m)
     (r4 : state.getReg .x4 = BitVec.ofInt 64 (c.carry c.LX)) (mem : c.Mem state) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 1 + 9 * (c.LY - m) ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 2191) ∧
@@ -651,7 +651,7 @@ theorem phaseY (c : Ctx) (state : State) (m : ℕ) (hm : m = min c.LX c.LY)
     · rw [pc_set, pc]; decide
     · rw [reg_pc, r4, max_eq_left (by omega)]
   · have different : state.getReg .x12 ≠ state.getReg .x14 := by
-      rw [r12, r14]; exact tAddr_ne 256 _ _ (by norm_num) (by omega) (by omega) m0
+      rw [r12, r14]; exact tAddr_ne c.Y _ _ c.hY (by omega) (by omega) m0
     have mX : m = c.LX := by omega
     have run1 := run_beq_fall state 2184 .x12 .x14 _ pc (by decide) rfl different
     obtain ⟨finish, steps, run2, p2, c2, f12, mem2, regs2⟩ :=
@@ -701,35 +701,79 @@ theorem phaseEnd (state : State) (c : ℤ) (h1 : -2^63 ≤ c) (h2 : c < 2^63)
 
 /-! ### Whole block -/
 
+theorem lui466 : BitVec.signExtend 64 (BitVec.zeroExtend 32 (466 : BitVec 20) <<< 12) = 1908736#64 := by decide
+
+theorem cache_calc (k : Nat) :
+    (BitVec.ofNat 64 k <<< (12 : BitVec 6).toNat) + 1908736#64 = workSlot (210+k) := by
+  rw [BitVec.shiftLeft_eq_mul_twoPow]
+  change BitVec.ofNat 64 k * BitVec.ofNat 64 4096 + BitVec.ofNat 64 1908736 = _
+  rw [← BitVec.ofNat_mul, ← BitVec.ofNat_add]
+  unfold workSlot indexedSlot Program.basisBase
+  congr 1
+  ring
+
+/-- Words 317..319 point `x12` at the cached square `d_k²` (slot 210+k). -/
+def preInstructions : List Instr := [.SLLI .x12 .x19 12, .LUI .x15 466, .ADD .x12 .x12 .x15]
+def pre (state : State) : State := preInstructions.foldl execInstrBr state
+
+theorem pre_fields (state : State) (k : Nat) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 317))
+    (r19 : state.getReg .x19 = BitVec.ofNat 64 k) :
+    (pre state).pc = BitVec.ofNat 64 (4096 + 4 * 320) ∧
+    (pre state).getReg .x12 = workSlot (210+k) ∧
+    (∀ address, (pre state).getMem address = state.getMem address) ∧
+    (∀ reg, reg ≠ .x12 → reg ≠ .x15 → (pre state).getReg reg = state.getReg reg) := by
+  have cslot : (BitVec.ofNat 64 k <<< (12 : BitVec 6).toNat) + 1908736#64 = workSlot (210 + k) := cache_calc k
+  simp only [pre, preInstructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
+    reg_set, mem_pc, MachineState.getMem_setReg, reduceCtorEq, ↓reduceIte, pc, r19, lui466, cslot]
+  refine ⟨?_, ?_, fun _ => ?_, ?_⟩
+  all_goals try (first | rfl | trivial)
+  intro reg h12 h15; cases reg <;> simp_all [reg_zero]
+
+theorem run_pre (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 317)) :
+    Runs Program.image state (pre state) 3 3 := by
+  apply ProgramNormalize.run_path preInstructions [317, 318, 319] state rfl
+  · intro i; fin_cases i <;> rfl
+  · intro i; fin_cases i <;>
+      simp [preInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;> bv_omega
+  · intro i; fin_cases i <;> decide
+  · intro i; fin_cases i <;> rfl
+  · intro i; fin_cases i <;> rfl
+
 theorem run_lcmp (state : State) (k : Nat) (sX sY : Bool) (dX dY : List Nat) (h1 : 0 < k) (h2 : k < 8)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 329))
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 317))
     (r19 : state.getReg .x19 = BitVec.ofNat 64 k)
-    (xs : Stores state (workSlot 278) sX dX) (ys : Stores state (workSlot 256) sY dY) :
+    (xs : Stores state (workSlot 278) sX dX) (ys : Stores state (workSlot (210+k)) sY dY) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 36 + 15 * max dX.length dY.length ∧
+      cycles ≤ 39 + 15 * max dX.length dY.length ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 *
         if 96 * (limbValue dX : ℤ) < (lovaszNumerator k : ℤ) * (limbValue dY : ℤ) then 339 else 337) ∧
       (∀ address, finish.getMem address = state.getMem address) ∧
       (∀ reg, MainRegister reg → finish.getReg reg = state.getReg reg) := by
+  have runP := run_pre state pc
+  obtain ⟨pP, x12P, mP, gP⟩ := pre_fields state k pc r19
+  set sP := pre state
   -- jump into the block
-  have runJ := run_jalZ state 329 (7212 : BitVec 21) pc (by decide) rfl
-  set sJ := execInstrBr state (.JAL .x0 (7212 : BitVec 21))
+  have runJ := run_jalZ sP 320 (7248 : BitVec 21) pP (by decide) rfl
+  set sJ := execInstrBr sP (.JAL .x0 (7248 : BitVec 21))
   have pJ : sJ.pc = BitVec.ofNat 64 (4096 + 4 * 2132) := by
-    simp [sJ, execInstrBr, pc_set, pc, signExtend21]
-  have gJ : ∀ reg, sJ.getReg reg = state.getReg reg := jalZ_regs state _
-  have mJ : ∀ a, sJ.getMem a = state.getMem a := jalZ_mem state _
+    simp [sJ, execInstrBr, pc_set, pP, signExtend21]
+  have gJ : ∀ reg, reg ≠ .x12 → reg ≠ .x15 → sJ.getReg reg = state.getReg reg := by
+    intro reg a b; rw [jalZ_regs, gP reg a b]
+  have x12J : sJ.getReg .x12 = workSlot (210+k) := by rw [jalZ_regs, x12P]
+  have mJ : ∀ a, sJ.getMem a = state.getMem a := by intro a; rw [jalZ_mem, mP]
   -- context
   have capX : dX.length ≤ 256 := xs.2.2.1
   have capY : dY.length ≤ 256 := ys.2.2.1
   let c : Ctx := ⟨fun i => dX.getD i 0, fun i => dY.getD i 0, dX.length, dY.length, lovaszNumerator k,
     getD_lt dX xs.2.2.2.1, getD_lt dY ys.2.2.2.1, capX, capY,
-    by have := lovaszNumerator_le k; omega⟩
+    by have := lovaszNumerator_le k; omega, 210+k, by omega⟩
   have memS : c.Mem state :=
     ⟨fun i hi => storesZ_digits xs i hi, fun i hi => storesZ_digits ys i hi⟩
   -- setup
-  have f0 := setup_fields sJ k dX.length dY.length h1 h2 capX capY pJ (by rw [gJ, r19])
+  have f0 := setup_fields sJ k dX.length dY.length (210+k) h1 h2 capX capY pJ
+    (by rw [gJ .x19 (by decide) (by decide), r19]) x12J
     (by rw [mJ]; exact xs.2.1) (by rw [mJ]; exact ys.2.1)
-  have run0 := run_setup sJ pJ
+  have run0 := run_setup sJ (210+k) (by omega) x12J pJ
   set s0 := setup sJ
   obtain ⟨p0, x9, x10, x12, x13, x14, x7, x4, m0, g0⟩ := f0
   have mem0 : c.Mem s0 := ⟨fun i hi => by rw [m0, mJ, memS.1 i hi], fun i hi => by rw [m0, mJ, memS.2 i hi]⟩
@@ -764,8 +808,9 @@ theorem run_lcmp (state : State) (k : Nat) (sX sY : Bool) (dX dY : List Nat) (h1
     have ey : arrVal c.fy (max c.LX c.LY) = limbValue dY :=
       arrVal_stored dY ys.2.2.2.1 _ (le_max_right _ _)
     rw [ex, ey]
-  refine ⟨sE, _, _, (((((runJ.thenDo run0).thenDo runC).thenDo runX).thenDo runY).thenDo runE), ?_, ?_, ?_, ?_⟩
+  refine ⟨sE, _, _, ((((((runP.thenDo runJ).thenDo run0).thenDo runC).thenDo runX).thenDo runY).thenDo runE), ?_, ?_, ?_, ?_⟩
   · have : m ≤ max dX.length dY.length := by omega
+    change _ ≤ 39 + 15 * max dX.length dY.length
     have e1 : dX.length - m + (dY.length - m) = max dX.length dY.length - m := by omega
     have : 15 * m + 8 * (dX.length - m) + 9 * (dY.length - m) ≤ 15 * max dX.length dY.length := by
       have : 8 * (dX.length - m) + 9 * (dY.length - m) ≤ 15 * (max dX.length dY.length - m) := by omega
@@ -787,6 +832,7 @@ theorem run_lcmp (state : State) (k : Nat) (sX sY : Bool) (dX dY : List Nat) (h1
     have n8 : reg ≠ .x8 := by rintro rfl; simp [MainRegister] at main
     have n10 : reg ≠ .x10 := by rintro rfl; simp [MainRegister] at main
     have n12 : reg ≠ .x12 := by rintro rfl; simp [MainRegister] at main
+    have n15 : reg ≠ .x15 := by rintro rfl; simp [MainRegister] at main
     rw [gE, fY reg n4 n5 n6 n8 n10 n12, fX reg n4 n5 n6 n8 n10 n12, fC reg n4 n5 n6 n8 n10 n12,
-      g0 reg main, gJ]
+      g0 reg main, gJ reg n12 n15]
 end HermiteSVP.RiscvCandidate.Lcmp

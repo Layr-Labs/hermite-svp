@@ -368,19 +368,19 @@ def code : List (BitVec 32) := [
   0x002005b7, -- lui x11,512
   0x00201637, -- lui x12,513
   0x438000ef, -- jal x1,add
-  0x0100006f, -- jal x0,lovasz_square
-  0x002165b7, -- lui x11,534
-  0x0021d637, -- lui x12,541
-  0x60c000ef, -- jal x1,mul
-  0x00200537, -- lui x10,512
-  0x00c99593, -- slli x11,x19,12
-  0x001c07b7, -- lui x15,448
-  0x00f585b3, -- add x11,x11,x15
-  0x00c99613, -- slli x12,x19,12
-  0x001c07b7, -- lui x15,448
-  0x00f60633, -- add x12,x12,x15
-  0x5ec000ef, -- jal x1,mul
-  0x42d0106f, -- jal x0,lc_2132
+  0x00c99613, -- slli 12 19 12
+  0x001d27b7, -- lui 15 466
+  0x00f60633, -- add 12 12 15
+  0x4510106f, -- jal 0 2132
+  0x00c99513, -- slli 10 19 12
+  0x001d27b7, -- lui 15 466
+  0x00f50533, -- add 10 10 15
+  0x00c99593, -- slli 11 19 12
+  0x001c07b7, -- lui 15 448
+  0x00f585b3, -- add 11 11 15
+  0x00058613, -- addi 12 11 0
+  0x5ec000ef, -- jal 1 707
+  0x07c0006f, -- jal 0 360
   0x002005b7, -- lui x11,512
   0x0021c637, -- lui x12,540
   0x5dc000ef, -- jal x1,mul
@@ -409,7 +409,7 @@ def code : List (BitVec 32) := [
   0x002165b7, -- lui 11 534
   0x00211637, -- lui 12 529
   0x7f5000ef, -- jal 1 1377
-  0x00c0006f, -- jal 0 360
+  0xf71ff06f, -- jal 0 321
   0x00000013, -- nop
   0x00000013, -- nop
   0x5e50106f, -- jal x0,swp_2273
@@ -2326,7 +2326,7 @@ def code : List (BitVec 32) := [
   0x0054d4b3, -- srl 9 9 5
   0x0ff4f493, -- andi 9 9 255
   0x00216537, -- lui 10 534
-  0x00200637, -- lui 12 512
+  0x00000013, -- nop
   0x00853683, -- ld 13 10 8
   0x00863703, -- ld 14 12 8
   0x40e683b3, -- sub 7 13 14
@@ -2623,7 +2623,7 @@ def code : List (BitVec 32) := [
   0x008282b3, -- add 5 5 8
   0xfc3292e3, -- bne 5 3 in_row
   0xd68b8b93, -- addi 23 23 -664
-  0xd01fd06f, -- jal 0 ('abs', 172)
+  0x4180206f, -- jal 0 4722
   -- shadow_out:
   0x001002b7, -- lui 5 256
   0x00c91193, -- slli 3 18 12
@@ -4962,7 +4962,19 @@ def code : List (BitVec 32) := [
   0x00c53823, -- sd 10 12 16
   0x999fb06f, -- jal 0 213
   0x00000613, -- addi 12 0 0
-  0x991fb06f -- jal 0 213
+  0x991fb06f, -- jal 0 213
+  0x00000c13, -- addi 24 0 0
+  0x00cc1513, -- slli 10 24 12
+  0x001d27b7, -- lui 15 466
+  0x00f50533, -- add 10 10 15
+  0x00cc1593, -- slli 11 24 12
+  0x001c07b7, -- lui 15 448
+  0x00f585b3, -- add 11 11 15
+  0x00058613, -- addi 12 11 0
+  0x924fc0ef, -- jal 1 707
+  0x001c0c13, -- addi 24 24 1
+  0xfd2c1ee3, -- bne 24 18 l
+  0x8bdfb06f -- jal 0 172
 ]
 
 def image : Image := ⟨code, []⟩

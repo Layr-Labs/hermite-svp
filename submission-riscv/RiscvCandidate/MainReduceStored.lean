@@ -29,6 +29,12 @@ theorem columnOutside_determinant (k j index : Nat)
   · intro c hc; simp only [reduceRowWork,Bool.false_eq_true,ite_false,Nat.zero_add]; omega
   · intro c hc; simp only [reduceRowWork,ite_true]; omega
 
+theorem columnOutside_square (k j index : Nat)
+    (hk : k < 8) (hj : j < 8) (hi : index < 8) : ColumnOutside k j (210+index) := by
+  refine ⟨Or.inl (by omega),?_,?_⟩
+  · intro c hc; simp only [reduceRowWork,Bool.false_eq_true,ite_false,Nat.zero_add]; omega
+  · intro c hc; simp only [reduceRowWork,ite_true]; omega
+
 theorem NativeStored.workFrame {n : Nat} {start finish : State} {s : LLLState n n}
     (before : NativeStored start s) (nle : n ≤ 8)
     (frame : ∀ index, index < 256 → SlotMemoryEq start finish (workSlot index)) :
@@ -46,5 +52,7 @@ theorem NativeStored.workFrame {n : Nat} {start finish : State} {s : LLLState n 
     have stored := before.determinants i
     rw [determinantSlot_work] at stored ⊢
     exact stored.frame (frame _ (by have := i.isLt; omega))
+  · intro i
+    exact (before.squares i).frame (frame _ (by have := i.isLt; omega))
 
 end HermiteSVP.RiscvCandidate.MainExecution

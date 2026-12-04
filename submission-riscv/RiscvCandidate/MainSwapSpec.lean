@@ -31,7 +31,7 @@ def currentValue (values : Values) (k r : Nat) : Int :=
     values.coefficient k (k-1)*values.coefficient r k)/values.determinant k
 
 def Affected (n k slot : Nat) : Prop :=
-  slot=192+k ∨
+  (slot=192+k ∨ slot=210+k) ∨
   (∃ c,c<n ∧ (slot=8*k+c ∨ slot=8*(k-1)+c)) ∨
   (∃ c,c<k-1 ∧ (slot=64+8*k+c ∨ slot=64+8*(k-1)+c)) ∨
   (∃ r,k<r ∧ r<n ∧ (slot=64+8*r+(k-1) ∨ slot=64+8*r+k))
@@ -40,6 +40,8 @@ def Affected (n k slot : Nat) : Prop :=
 changed valid cell explicitly and frames all other valid workspace cells. -/
 structure OutputStored (start finish : State) (n k : Nat) (values : Values) : Prop where
   pivot : StoresInt finish (workSlot (192+k)) (numerator values k/values.determinant k)
+  square : StoresInt finish (workSlot (210+k))
+    (numerator values k/values.determinant k*(numerator values k/values.determinant k))
   basis : ∀ c,c<n →
     finish.getMem (workSlot (8*k+c)) = BitVec.ofInt 64 (values.basis (k-1) c) ∧
     finish.getMem (workSlot (8*(k-1)+c)) = BitVec.ofInt 64 (values.basis k c)
@@ -58,6 +60,7 @@ theorem OutputStored.frame {start middle finish : State} {n k : Nat} {values : V
     OutputStored start finish n k values := by
   constructor
   · exact output.pivot.frame (fun _ _ => memory _)
+  · exact output.square.frame (fun _ _ => memory _)
   · intro c hc
     exact ⟨(memory _).trans (output.basis c hc).1, (memory _).trans (output.basis c hc).2⟩
   · intro c hc

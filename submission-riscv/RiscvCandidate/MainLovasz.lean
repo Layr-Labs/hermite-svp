@@ -29,6 +29,8 @@ theorem nativeStored_frame {n : Nat} {start finish : State} {written : List Nat}
     have entry := stored.determinants i
     rw [determinantSlot_work] at entry ⊢
     exact entry.frame (frame _ (by have hi:=i.isLt; omega))
+  · intro i
+    exact (stored.squares i).frame (frame _ (by have hi:=i.isLt; omega))
 
 def previousRow {n : Nat} (k : Fin n) : Fin n :=
   ⟨k.val-1,Nat.lt_of_le_of_lt (Nat.sub_le k.val 1) k.isLt⟩
@@ -59,7 +61,7 @@ theorem values_lovasz {n : Nat} (native : LLLState n n) (k : Fin n) :
 /-- The exact machine computes and tests the native state's Lovász condition.
 It reaches instruction 339 on failure and 337 on success; no native-state
 entry has yet changed. The numerator is retained for the swap update. -/
-theorem run_lovaszBits {n : Nat} (state : State) (native : LLLState n n) (k : Fin n) (nB pB cB dB sB xB : Nat)
+theorem run_lovaszBits {n : Nat} (state : State) (native : LLLState n n) (k : Fin n) (nB pB cB sB xB : Nat)
     (positive : 0 < k.val) (nle : n ≤ 8)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 291))
     (index : state.getReg .x19 = BitVec.ofNat 64 k.val)
@@ -68,15 +70,15 @@ theorem run_lovaszBits {n : Nat} (state : State) (native : LLLState n n) (k : Fi
     (deltaNumerator : StoresInt state (workSlot 284) 77)
     (deltaDenominator : StoresInt state (workSlot 285) 96)
     (nextBound : nextDeterminant native k ≤ 2^nB) (previousBound : previousDeterminant native k ≤ 2^pB)
-    (coefficientBound : (pivotCoefficient native k).natAbs ≤ 2^cB) (pivotBound : pivotDeterminant native k ≤ 2^dB)
+    (coefficientBound : (pivotCoefficient native k).natAbs ≤ 2^cB)
     (productBound : nextDeterminant native k * previousDeterminant native k ≤ 2^sB)
     (squareBound : (pivotCoefficient native k * pivotCoefficient native k).natAbs ≤ 2^sB)
     (numeratorBound : (numerator native k).natAbs ≤ 2^xB)
     (pivotSquareBound : pivotDeterminant native k * pivotDeterminant native k ≤ 2^xB)
-    (nCap : nB ≤ 300) (pCap : pB ≤ 300) (cCap : cB ≤ 300) (dCap : dB ≤ 300) (sCap : sB ≤ 7000) :
+    (nCap : nB ≤ 300) (pCap : pB ≤ 300) (cCap : cB ≤ 300) (sCap : sB ≤ 7000) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
       cycles + 4 ≤ 6 + (lovaszMulBudget nB pB + lovaszMulBudget cB cB +
-        (addSubCallBudget sB + 4) + 1 + lovaszMulBudget dB dB) + (36 + 15 * (xB/32+1)) ∧
+        (addSubCallBudget sB + 4)) + (39 + 15 * (xB/32+1)) ∧
       finish.pc = BitVec.ofNat 64
         (4096 + 4 * if leftValue native k < rightValue native k then 339 else 337) ∧
       Control finish k.val ∧ NativeStored finish native ∧
@@ -101,18 +103,19 @@ theorem run_lovaszBits {n : Nat} (state : State) (native : LLLState n n) (k : Fi
     apply transfer
     simpa [pivotCoefficient,previousRow,coefficientSlot_work] using
       stored.coefficients k (previousRow k) (Nat.sub_le _ _)
-  have pivotStored : StoresInt (initialEnd state) (workSlot (192+k.val))
-      (pivotDeterminant native k) := by
-    apply transfer
-    simpa [pivotDeterminant,determinantSlot_work] using stored.determinants
-      ⟨k.val,Nat.lt_succ_of_lt k.isLt⟩
+  have cachedSquare : StoresInt (initialEnd state) (workSlot (210+k.val))
+      ((pivotDeterminant native k : Int) * pivotDeterminant native k) :=
+    transfer (stored.squares k)
   obtain ⟨computed,t1,c1,arithmeticRun,arithmeticBudget,arithmeticPC,arithmeticControl,
-      numeratorStored,squareStored,arithmeticEffect⟩ :=
+      numeratorStored,arithmeticEffect⟩ :=
     run_arithmeticBits (initialEnd state) k.val (nextDeterminant native k) (previousDeterminant native k)
-      (pivotCoefficient native k) (pivotDeterminant native k) nB pB cB dB sB positive (by have h:=k.isLt; omega)
-      initial.2.1 initial.1 nextStored previousStored coefficientStored pivotStored
-      (by simpa using nextBound) (by simpa using previousBound) coefficientBound (by simpa using pivotBound)
-      (by rw [Int.natAbs_mul]; simpa using productBound) squareBound nCap pCap cCap dCap sCap
+      (pivotCoefficient native k) nB pB cB sB positive (by have h:=k.isLt; omega)
+      initial.2.1 initial.1 nextStored previousStored coefficientStored
+      (by simpa using nextBound) (by simpa using previousBound) coefficientBound
+      (by rw [Int.natAbs_mul]; simpa using productBound) squareBound nCap pCap cCap sCap
+  have squareStored : StoresInt computed (workSlot (210+k.val))
+      ((pivotDeterminant native k : Int) * pivotDeterminant native k) :=
+    arithmeticEffect.frame _ (by omega) (by simp <;> omega) cachedSquare
   obtain ⟨sX,dX,storedX,valueX⟩ := numeratorStored
   obtain ⟨sY,dY,storedY,valueY⟩ := squareStored
   obtain ⟨finish,t2,c2,testRun,testBudget,testPC,testMemory,testMain⟩ :=
@@ -129,7 +132,7 @@ theorem run_lovaszBits {n : Nat} (state : State) (native : LLLState n n) (k : Fi
   have initialStored : NativeStored (initialEnd state) native := by
     exact ⟨fun i j => (initial.2.2.1 _).trans (stored.basis i j),
       fun i j lower => transfer (stored.coefficients i j lower),
-      fun i => transfer (stored.determinants i)⟩
+      fun i => transfer (stored.determinants i), fun i => transfer (stored.squares i)⟩
   have numeratorNonneg : 0 ≤ numerator native k := by
     unfold numerator
     exact add_nonneg (mul_nonneg (Int.natCast_nonneg _) (Int.natCast_nonneg _)) (mul_self_nonneg _)
@@ -209,10 +212,10 @@ theorem run_lovasz {n : Nat} (state : State) (native : LLLState n n) (k : Fin n)
     rw [← pow_add] at this
     exact this.trans (Nat.pow_le_pow_right (by decide) (by unfold lovaszProductBits; omega))
   obtain ⟨finish,steps,cycles,run,cost,rest⟩ :=
-    run_lovaszBits state native k (35*(k.val+1)) (35*(k.val-1)) (35*k.val-1) (35*k.val)
+    run_lovaszBits state native k (35*(k.val+1)) (35*(k.val-1)) (35*k.val-1)
       (lovaszProductBits k.val) (lovaszProductBits k.val + 1) positive nle pc index stack stored
-      deltaNumerator deltaDenominator nextB previousB coefficientBound pivotB productB squareB numeratorB pivotSquareB
-      (by omega) (by omega) (by omega) (by omega) (by unfold lovaszProductBits; omega)
+      deltaNumerator deltaDenominator nextB previousB coefficientBound productB squareB numeratorB pivotSquareB
+      (by omega) (by omega) (by omega) (by unfold lovaszProductBits; omega)
   refine ⟨finish,steps,cycles,run,?_,rest⟩
   unfold outerLovaszBudget lovaszArithmeticBudget lovaszCompareBudget
   omega
@@ -347,12 +350,12 @@ theorem run_lovaszSwap {n : Nat} (state : State) (native : LLLState n n) (k : Fi
       exact this.trans (Nat.pow_le_pow_right (by decide) (by unfold lovaszProductBits; omega))
     obtain ⟨finish,steps,cycles,run,cost,rest⟩ :=
       run_lovaszBits state native k (min (35*(k.val+1)) (Nat.size N)) (min (35*(k.val-1)) (Nat.size P))
-        (min (35*k.val-1) (b-1)) (min (35*k.val) b)
+        (min (35*k.val-1) (b-1))
         (min (lovaszProductBits k.val) (2*b)) (min (lovaszProductBits k.val + 1) (2*b))
         positive nle pc index stack stored deltaNumerator deltaDenominator (by rw [hN]; exact nSize)
-        (by rw [hP]; exact pSize) (by rw [hC]; exact cSize) (by rw [hD]; exact dSize)
+        (by rw [hP]; exact pSize) (by rw [hC]; exact cSize)
         (by rw [hN, hP]; exact sProd) (by rw [hC]; exact sSq) xNum (by rw [hD]; exact xPiv)
-        (by omega) (by omega) (by omega) (by omega) (by unfold lovaszProductBits; omega)
+        (by omega) (by omega) (by omega) (by unfold lovaszProductBits; omega)
     have m1 := lovaszMulBudget_mono (min_le_left (35*(k.val+1)) (Nat.size N)) (min_le_left (35*(k.val-1)) (Nat.size P))
     have m2 := lovaszMulBudget_mono (min_le_left (35*k.val-1) (b-1)) (min_le_left (35*k.val-1) (b-1))
     have m3 := lovaszMulBudget_mono (min_le_left (35*k.val) b) (min_le_left (35*k.val) b)

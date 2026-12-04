@@ -7,7 +7,7 @@ open Riscv RiscvZkvm.Rv64 ProgramMemory ProgramLayout MainExecution
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
-def PivotClean (k slot : Nat) : Prop := slot∉[273,274,256,280,281,192+k]
+def PivotClean (k slot : Nat) : Prop := slot∉[273,274,256,280,281,192+k,210+k]
 
 theorem pivotClean_low (k slot : Nat) (small : slot<128) : PivotClean k slot := by
   simp [PivotClean]; omega
@@ -67,7 +67,8 @@ theorem laterClean_large (n k slot : Nat) (hn : n≤8) (hk : k<8)
 theorem clean_of_unaffected (n k slot : Nat) (small : slot<256) (outside : ¬Affected n k slot) :
     PivotClean k slot ∧ MainSwapRows.Untouched .basis k n slot ∧
       MainSwapRows.Untouched .coefficients k (k-1) slot ∧ MainSwapLater.Untouched k n slot := by
-  have pivot : slot≠192+k := fun equal => outside (Or.inl equal)
+  have pivot : slot≠192+k := fun equal => outside (Or.inl (Or.inl equal))
+  have square : slot≠210+k := fun equal => outside (Or.inl (Or.inr equal))
   refine ⟨?_,⟨by omega,?_⟩,⟨by omega,?_⟩,⟨?_,?_⟩⟩
   · simp [PivotClean]; omega
   · intro c hc

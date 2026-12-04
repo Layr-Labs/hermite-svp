@@ -11,11 +11,10 @@ def lovaszMulBudget (a b : Nat) : Nat :=
 def lovaszArithmeticBudget (k : Nat) : Nat :=
   lovaszMulBudget (35 * (k + 1)) (35 * (k - 1)) +
   lovaszMulBudget (35 * k - 1) (35 * k - 1) +
-  (MainExecution.addSubCallBudget (lovaszProductBits k) + 4) + 1 +
-  lovaszMulBudget (35 * k) (35 * k)
+  (MainExecution.addSubCallBudget (lovaszProductBits k) + 4)
 
 /-- The fused test block: one signed-carry digit pass over both operands. -/
-def lovaszCompareBudget (k : Nat) : Nat := 36 + 15 * ((lovaszProductBits k + 1) / 32 + 1)
+def lovaszCompareBudget (k : Nat) : Nat := 39 + 15 * ((lovaszProductBits k + 1) / 32 + 1)
 
 def outerLovaszBudget (k : Nat) : Nat := 6 + lovaszArithmeticBudget k + lovaszCompareBudget k
 
@@ -72,8 +71,8 @@ theorem lovaszMulBudget_pair {a c b : Nat} (sum : a + c ≤ 2*b+1) :
 /-- The Lovász test of a swapping iteration: the test failed, so `N < d_k² ≤ 2^(2b)`. -/
 def lovaszSwapRaw (b : Nat) : Nat :=
   6 + (lovaszPairBudget b + lovaszMulBudget (b-1) (b-1) +
-    (MainExecution.addSubCallBudget (2*b) + 4) + 1 + lovaszMulBudget b b) +
-  (36 + 15 * ((2*b)/32+1))
+    (MainExecution.addSubCallBudget (2*b) + 4)) +
+  (39 + 15 * ((2*b)/32+1))
 
 def lovaszSwapBudget (k b : Nat) : Nat := min (outerLovaszBudget k) (lovaszSwapRaw b)
 

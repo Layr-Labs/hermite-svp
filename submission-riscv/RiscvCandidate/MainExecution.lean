@@ -113,11 +113,18 @@ theorem shadow_of_frame {a b : State} {address : BitVec 64} (frame : SlotMemoryE
     b.getMem address = a.getMem address := by
   simpa [wordAddress] using frame 0 (by decide)
 
-/-- Loop-time native state: shadow basis words, canonical coefficients and determinants. -/
+/-- The square of every leading determinant `d_i` (`i < n`) is cached in work slot `210+i`. -/
+def SquaresStored {n : Nat} (state : State) (native : LLLState n n) : Prop :=
+  ∀ i : Fin n, StoresInt state (indexedSlot Program.basisBase (210+i.val))
+    ((native.d.get ⟨i.val,Nat.lt_succ_of_lt i.isLt⟩ : Int) * (native.d.get ⟨i.val,Nat.lt_succ_of_lt i.isLt⟩ : Int))
+
+/-- Loop-time native state: shadow basis words, canonical coefficients, determinants and
+the cached squares of the determinants. -/
 structure NativeStored {n : Nat} (state : State) (native : LLLState n n) : Prop where
   basis : ShadowStored state native.b
   coefficients : CoefficientsStored state native
   determinants : DeterminantsStored state native
+  squares : SquaresStored state native
 
 /-- Initialization-time native state with the canonical basis representation. -/
 structure NativeStoredC {n : Nat} (state : State) (native : LLLState n n) : Prop where

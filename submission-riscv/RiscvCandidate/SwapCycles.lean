@@ -44,6 +44,10 @@ def swapLaterCurrentBudget (k denBits P N : Nat) : Nat :=
     ExactDiv.exactDivPreBudget denBits (swapCoefficientBits k denBits P N k) +
     MainExecution.addSubCallBudget (swapCurrentNumeratorBits k denBits P N) + 13
 
+/-- Squaring the new pivot into its cache slot (call block at 321) plus the jumps at 357 and 329. -/
+def swapPivotSquareBudget (denBits : Nat) : Nat :=
+  ProgramMul.multiplicationCallBudget (denBits / 32 + 1) (denBits / 32 + 1) + 13
+
 def swapPivotCopyBudget (denBits : Nat) : Nat :=
   MainExecution.copyCallBudget denBits +
     MainExecution.copyCallBudget (denBits-1) + 31
@@ -181,6 +185,6 @@ coefficient prefixes before column `k-1` (210-bit entries), both loop entries in
 def swapRowsBudget (n k : Nat) : Nat := 19 + 7 * n + 21 * (k - 1) + 2 * (k - 1) * (k - 2)
 
 def swapContinuationBudget (n k denBits : Nat) : Nat :=
-  swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + swapRowsBudget n k + 6 + (if k + 1 < n then 13 else 0) + swapLaterSplitBudget k denBits * (n - (k + 1))
+  swapPivotDivisionBudget k denBits + swapPivotSquareBudget denBits + swapPivotCopyBudget denBits + swapRowsBudget n k + 6 + (if k + 1 < n then 13 else 0) + swapLaterSplitBudget k denBits * (n - (k + 1))
 
 end HermiteSVP.RiscvCandidate

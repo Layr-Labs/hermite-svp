@@ -94,6 +94,7 @@ structure LazyStored {n : Nat} (state : State) (s : LLLState n n) (ν0 b0 : ℕ 
     (rowValue s.ν (jr r) col).natAbs ≤ 2 ^ (35 * col + 34)
   hR : R + emin ≤ k.val
   hν0 : ∀ col, col < lo → (ν0 col).natAbs ≤ 2 ^ (35 * col + 62)
+  squares : SquaresStored state s
 
 theorem LazyStored.memEq {n : Nat} {a b : State} {s : LLLState n n} {ν0 b0 : ℕ → ℤ} {k : Fin n}
     {lo emin R : ℕ} {q : ℕ → ℤ} {jr : ℕ → Fin n}
@@ -111,7 +112,8 @@ theorem LazyStored.memEq {n : Nat} {a b : State} {s : LLLState n n} {ν0 b0 : �
     count := (mem _).trans h.count
     mq := fun r hr => (mem _).trans (h.mq r hr)
     mj := fun r hr => (mem _).trans (h.mj r hr)
-    hq := h.hq, hj := h.hj, hsrc := h.hsrc, hR := h.hR, hν0 := h.hν0 }
+    hq := h.hq, hj := h.hj, hsrc := h.hsrc, hR := h.hR, hν0 := h.hν0
+    squares := fun i => (h.squares i).frame (fr _) }
 
 theorem rowValue_reduceOther {n : Nat} (s : LLLState n n) (j k : Fin n) (hjk : j.val < k.val)
     (i : Fin n) (hi : i ≠ k) (col : ℕ) :
@@ -177,6 +179,11 @@ theorem lazy_column {n : Nat} (start finish : State) (s : LLLState n n) (ν0 b0 
     rw [determinantSlot_work] at st ⊢
     exact result.memory.frame (by have := i.isLt; omega)
       (columnOutside_determinant k.val j.val i.val kb (by omega) (by have := i.isLt; omega)) st
+  have sqs : SquaresStored finish (s.sizeReduceColumn j k hjk) := by
+    intro i
+    rw [show (s.sizeReduceColumn j k hjk).d = s.d from column_determinants s j k hjk]
+    exact result.memory.frame (by have := i.isLt; omega)
+      (columnOutside_square k.val j.val i.val kb (by omega) (by have := i.isLt; omega)) (before.squares i)
   have exact : ∀ i jj : Fin n, jj.val ≤ i.val → (i ≠ k ∨ j.val ≤ jj.val) →
       StoresInt finish (coefficientSlot i.val jj.val)
         (((s.sizeReduceColumn j k hjk).ν.getRow i).get jj) := by
@@ -229,7 +236,7 @@ theorem lazy_column {n : Nat} (start finish : State) (s : LLLState n n) (ν0 b0 
       rw [result.list off ho, if_pos reduce]
     refine ⟨R+1, Function.update q R (columnQuotient s j k), Function.update jr R j,
       ⟨basisOther, basisLazy, ?_, dets, exact, lazyStored, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by omega,
-        fun col hc => before.hν0 col (by omega)⟩, fun h => absurd reduce h, le_rfl⟩
+        fun col hc => before.hν0 col (by omega), sqs⟩, fun h => absurd reduce h, le_rfl⟩
     · intro c hc
       have hs : ∑ r ∈ Finset.range R, Function.update q R (columnQuotient s j k) r *
             rowValue (s.sizeReduceColumn j k hjk).b (Function.update jr R j r) c =
@@ -315,14 +322,14 @@ theorem lazy_column {n : Nat} (start finish : State) (s : LLLState n n) (ν0 b0 
       intro off ho
       rw [result.list off ho, if_neg reduce]
     refine ⟨R, q, jr, ?_, fun _ => rfl, by omega⟩
-    rw [e] at basisOther dets exact ⊢
+    rw [e] at basisOther dets sqs exact ⊢
     exact ⟨basisOther, basisLazy, before.basisValue, dets, exact, lazyStored,
       fun col hc => before.lazyValue col (by omega),
       by rw [← Lazy.listAddr_zero, lst 0 (by decide), Lazy.listAddr_zero]; exact before.count,
       fun r hr => (lst _ (by have := before.hR; omega)).trans (before.mq r hr),
       fun r hr => (lst _ (by have := before.hR; omega)).trans (before.mj r hr),
       before.hq, fun r hr => by have := before.hj r hr; omega, before.hsrc, by omega,
-      fun col hc => before.hν0 col (by omega)⟩
+      fun col hc => before.hν0 col (by omega), sqs⟩
 
 theorem ofInt_sum (f : ℕ → ℤ) (R : ℕ) :
     BitVec.ofInt 64 (∑ r ∈ Finset.range R, f r) = ∑ r ∈ Finset.range R, BitVec.ofInt 64 (f r) := by
@@ -348,7 +355,7 @@ theorem lazy_flush {n : Nat} (st fin : State) (s : LLLState n n) (ν0 b0 : ℕ �
     have := ExactDiv.slots_ne index (8 * k.val + c) off 0 hi (by omega) ho (by decide) (ne c hc)
     rw [ExactDiv.wordAddress_zero] at this
     exact this e
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro i jj
     by_cases hi : i = k
     · subst hi
@@ -381,6 +388,8 @@ theorem lazy_flush {n : Nat} (st fin : State) (s : LLLState n n) (ν0 b0 : ℕ �
     have st' := h.determinants i
     rw [determinantSlot_work] at st' ⊢
     exact st'.frame (slot _ (by have := i.isLt; omega) (fun c hc => by omega))
+  · intro i
+    exact (h.squares i).frame (slot _ (by have := i.isLt; omega) (fun c hc => by omega))
 
 /-- The catch-up of column `c` from word 176 to the probe at 2194. -/
 theorem run_lazyCatchup {n : Nat} (st : State) (s : LLLState n n) (ν0 b0 : ℕ → ℤ) (k : Fin n)
@@ -436,7 +445,8 @@ theorem run_lazyCatchup {n : Nat} (st : State) (s : LLLState n n) (ν0 b0 : ℕ 
     basis := ?_, basisLazy := ?_, basisValue := lazy.basisValue, determinants := ?_, exact := ?_,
     lazyStored := ?_
     lazyValue := fun col hc => lazy.lazyValue col (by omega), count := ?_, mq := ?_, mj := ?_
-    hq := lazy.hq, hj := lazy.hj, hsrc := lazy.hsrc, hR := lazy.hR, hν0 := fun col hc => lazy.hν0 col (by omega) }
+    hq := lazy.hq, hj := lazy.hj, hsrc := lazy.hsrc, hR := lazy.hR, hν0 := fun col hc => lazy.hν0 col (by omega)
+    squares := fun i => (lazy.squares i).frame (frame _ (by have := i.isLt; omega) (by have := i.isLt; omega)) }
   · intro i j hi
     rw [basisSlot_work]
     have := lazy.basis i j hi
@@ -701,7 +711,8 @@ theorem lazy_start {n : Nat} (st fin : State) (s : LLLState n n) (k : Fin n) (kp
     count := by rw [mem, if_pos rfl]
     mq := fun r hr => absurd hr (by omega), mj := fun r hr => absurd hr (by omega)
     hq := fun r hr => absurd hr (by omega), hj := fun r hr => absurd hr (by omega)
-    hsrc := fun r hr => absurd hr (by omega), hR := by omega, hν0 := target }
+    hsrc := fun r hr => absurd hr (by omega), hR := by omega, hν0 := target
+    squares := fun i => (stored.squares i).frame (frame _ (by have := i.isLt; omega) (by have := i.isLt; omega)) }
   · intro i j _
     rw [basisSlot_work]
     have := stored.basis i j

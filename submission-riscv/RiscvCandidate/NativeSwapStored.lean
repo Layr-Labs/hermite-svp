@@ -94,6 +94,15 @@ private theorem unaffected_determinant (n k i : Nat) (nle : n≤8) (hk : k<n)
   · rcases location with location|location <;> omega
   · rcases location with location|location <;> omega
 
+private theorem unaffected_square (n k i : Nat) (nle : n≤8) (hk : k<n)
+    (hi : i<n) (ne : i≠k) : ¬MainSwap.Affected n k (210+i) := by
+  intro affected
+  rcases affected with pivot | ⟨c,cn,location⟩ | ⟨c,cp,location⟩ | ⟨r,kr,rn,location⟩
+  · omega
+  · rcases location with location|location <;> omega
+  · rcases location with location|location <;> omega
+  · rcases location with location|location <;> omega
+
 private theorem unaffected_coefficient (n k row col : Nat) (nle : n≤8) (hk : k<n)
     (hr : row<n) (hc : col<n)
     (prefixSafe : ¬((row=k ∨ row=k-1) ∧ col<k-1))
@@ -201,5 +210,17 @@ theorem native_of_output (start finish : State) (s : LLLState n n) (k : Fin n)
       rw [determinantSlot_work] at entry ⊢
       exact entry.frame (output.memory _ (by have := i.isLt; omega)
         (unaffected_determinant n k.val i.val nle k.isLt (by have := i.isLt; omega) pivot))
+  · intro i
+    by_cases pivot : i.val=k.val
+    · have same : i = k := Fin.ext pivot
+      subst i
+      rw [determinant_get_int s k positive]
+      show StoresInt finish (workSlot (210+k.val)) _
+      simpa only [numerator_values,
+        show (valuesOf s).determinant k.val = (pivotDeterminant s k : Int) from
+          values_determinant s ⟨k.val,Nat.lt_succ_of_lt k.isLt⟩] using output.square
+    · rw [determinant_get s k positive,if_neg pivot]
+      exact (before.squares i).frame (output.memory _ (by have := i.isLt; omega)
+        (unaffected_square n k.val i.val nle k.isLt i.isLt pivot))
 
 end HermiteSVP.RiscvCandidate.NativeSwap

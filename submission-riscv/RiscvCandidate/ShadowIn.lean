@@ -8,8 +8,8 @@ Entry conversion to the shadow basis (image words 2390..2412).
 After fraction-free elimination, word 171 jumps here. For every basis cell
 (r, c) with r, c < n, the block decodes the canonical one-limb integer in slot
 8r + c into a signed 64-bit word and stores it at offset 0 of the same slot.
-It then finishes the fuel initialisation (`x23 = 28008`) and jumps to the LLL
-loop head at 172.
+It then finishes the fuel initialisation (`x23 = 28008`) and jumps to the
+determinant-square cache fill at 4722 (`SquareInit`), which enters the LLL loop head at 172.
 -/
 namespace HermiteSVP.RiscvCandidate.MainExecution
 namespace ShadowIn
@@ -397,12 +397,12 @@ theorem rowLoop (start cur : State) (n : Nat) (B : Nat → Nat → Int) (hn : n 
 
 /-! ### Final instructions and the whole conversion -/
 
-def finI : List Instr := [.ADDI .x23 .x23 (BitVec.ofInt 12 (-664)), .JAL .x0 (BitVec.ofInt 21 (-8960))]
+def finI : List Instr := [.ADDI .x23 .x23 (BitVec.ofInt 12 (-664)), .JAL .x0 9240]
 def fin (s : State) : State := finI.foldl execInstrBr s
 
 theorem fin_fields (s : State) (pc : s.pc = BitVec.ofNat 64 (4096 + 4 * 2411))
     (r23 : s.getReg .x23 = BitVec.ofNat 64 28672) :
-    (fin s).pc = BitVec.ofNat 64 (4096 + 4 * 172) ∧
+    (fin s).pc = BitVec.ofNat 64 (4096 + 4 * 4722) ∧
     (fin s).getReg .x23 = BitVec.ofNat 64 28008 ∧
     (∀ a, (fin s).getMem a = s.getMem a) ∧
     (∀ reg, reg ≠ .x23 → (fin s).getReg reg = s.getReg reg) := by
@@ -433,7 +433,7 @@ theorem run_shadowIn (state : State) (n : Nat) (B : Nat → Nat → Int) (positi
     (stored : ∀ r c, r < n → c < n → StoresInt state (workSlot (8 * r + c)) (B r c))
     (small : ∀ r c, r < n → c < n → (B r c).natAbs < 2 ^ 32) :
     ∃ finish steps, Runs Program.image state finish steps (shadowInCycles n) ∧
-      finish.pc = BitVec.ofNat 64 (4096 + 4 * 172) ∧
+      finish.pc = BitVec.ofNat 64 (4096 + 4 * 4722) ∧
       finish.getReg .x23 = BitVec.ofNat 64 28008 ∧
       (∀ reg, reg ≠ .x3 → reg ≠ .x4 → reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x7 → reg ≠ .x8 → reg ≠ .x9 →
         reg ≠ .x10 → reg ≠ .x23 → finish.getReg reg = state.getReg reg) ∧
