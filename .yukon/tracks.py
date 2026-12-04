@@ -1,4 +1,4 @@
-"""Fixed routing for independent machine-model tracks."""
+"""Fixed paths and module names for the RISC-V benchmark."""
 
 from dataclasses import dataclass
 
@@ -9,7 +9,6 @@ class Track:
     main: str
     artifact: str
     reference: str
-    markers: tuple[tuple[str, str, str], ...]
 
     @property
     def source(self):
@@ -36,18 +35,11 @@ class Track:
         return f".yukon/comparator-{self.name}.json"
 
 
-TRACKS = {
-    "turing": Track("turing", "TuringMain", "TuringArtifact", "TuringReference", (
-        ("exponentNumerator", "exponent-numerator", "numerator"),
-        ("exponentDenominator", "exponent-denominator", "denominator"),
-    )),
-    "riscv": Track("riscv", "RiscvMain", "RiscvArtifact", "RiscvReference", (
-        ("cycleBound", "cycle-bound", "cycles"),
-    )),
-}
+RISCV = Track("riscv", "RiscvMain", "RiscvArtifact", "RiscvReference")
+TRACKS = {RISCV.name: RISCV}
 
 
 def get_track(name):
     if name not in TRACKS:
-        raise ValueError(f"Unknown track: {name!r}; choose turing or riscv.")
+        raise ValueError(f"Unknown track {name!r}. Choose riscv.")
     return TRACKS[name]

@@ -15,9 +15,8 @@ semantics are pinned to riscv-zkvm commit
 
 This is a finite machine: 64-bit words, 64 GiB of addressable data memory, and an
 immutable submitted instruction image smaller than 1 MiB including its data.
-It is used only by the finite-input track. Normal instructions cost one abstract
-cycle; integer multiplication and division cost four. These are model costs,
-not measurements on hardware.
+Normal instructions cost one modeled cycle. Integer multiplication and division
+cost four modeled cycles.
 
 Only HALT (`ECALL` with `t0 = 1`) is implemented. Exit code zero is success.
 Every other syscall, including the reference's oracle and random calls, fails.

@@ -3,7 +3,6 @@
 .yukon/reference-generated/
 .yukon/work/
 .yukon/tools/
-.yukon/turing/
 .yukon/riscv/
 .yukon/artifact/
 __pycache__/

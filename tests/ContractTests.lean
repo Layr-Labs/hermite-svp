@@ -1,86 +1,8 @@
 import Challenge
 
-/-! Kernel-checked regressions for the public encoding, machine, and lattice
-contract. These are small examples and invariants, not a baseline submission. -/
+/-! Kernel-checked regressions for the lattice contract and the RISC-V interface. -/
 
 namespace HermiteSVP.Tests
-
-/-! Binary magnitudes, including zero and a negative signed value. -/
-
-example : encodeNat 5 = [.one, .one, .one, .zero, .one, .zero, .one] := by
-  decide
-
-example : encodeNat 0 = [.zero] := by
-  decide
-
-example : encodeInt (-2) = [.one, .one, .one, .zero, .zero, .one] := by
-  decide
-
-example : tapeOf [.one, .zero] (-1) = .blank ∧
-    tapeOf [.one, .zero] 0 = .one ∧
-    tapeOf [.one, .zero] 2 = .blank := by
-  decide
-
-private def blankConfiguration : Configuration :=
-  { control := .running 0
-    heads := fun _ => 0
-    tapes := fun _ _ => .blank }
-
-private def haltRule : Rule :=
-  { next := none
-    write := fun _ => .blank
-    move := fun _ => .stay }
-
-private def haltProgram : Program := List.replicate 27 haltRule
-
-private def invalidNextRule : Rule :=
-  { next := some 1
-    write := fun _ => .blank
-    move := fun _ => .stay }
-
-private def invalidNextProgram : Program := List.replicate 27 invalidNextRule
-
-/-! A halt consumes one transition. Missing rules fault, and an out-of-range
-control target is rejected even when the table has the correct row count. -/
-
-example : haltProgram.Valid := by
-  simp [Program.Valid, haltProgram, haltRule, maxStates]
-
-example : ¬ Program.Valid [] := by
-  simp [Program.Valid]
-
-example : ¬ Program.Valid (List.replicate 26 haltRule) := by
-  norm_num [Program.Valid]
-
-example : ¬ Program.Valid (List.replicate (27 * (maxStates + 1)) haltRule) := by
-  norm_num [Program.Valid, maxStates]
-
-example : ¬ invalidNextProgram.Valid := by
-  simp [Program.Valid, invalidNextProgram, invalidNextRule, maxStates]
-
-example : (run haltProgram 0 blankConfiguration).control ≠ .halted := by
-  decide
-
-example : (run haltProgram 1 blankConfiguration).control = .halted := by
-  rfl
-
-example : run haltProgram 2 blankConfiguration = run haltProgram 1 blankConfiguration := by
-  rfl
-
-example : (run [] 1 blankConfiguration).control = .faulted := by
-  rfl
-
-example : (run invalidNextProgram 2 blankConfiguration).control = .faulted := by
-  rfl
-
-/-! A halting control state alone is insufficient: the claimed vector must
-actually be serialized on the initially blank output tape. -/
-
-example : ¬ Produces haltProgram (1 : Basis 1) 1 ![1] := by
-  intro h
-  have mismatch := congrFun h.2 0
-  change Symbol.blank = Symbol.zero at mismatch
-  cases mismatch
 
 private def skew : Basis 2 := !![7, 8; 6, 7]
 
@@ -124,20 +46,18 @@ example : ¬ InLattice (2 • (1 : Basis 1)) ![1] := by
   norm_num [Fin.sum_univ_one] at h0
   omega
 
-/-! Identity bases are valid inputs at every positive dimension, already with
-one magnitude bit. No asymptotic threshold can make the input family empty. -/
+/-! Every supported dimension admits a full-rank input. -/
 
-theorem valid_inputs_in_every_positive_dimension (n : Nat) (hn : 0 < n) :
-    0 < n ∧ (1 : Basis n).det ≠ 0 ∧ EntriesFit 1 (1 : Basis n) := by
-  refine ⟨hn, ?_, ?_⟩
-  · simp
-  · intro i j
-    by_cases hij : i = j
-    · subst j
-      norm_num
-    · simp [hij]
+example (n : Nat) (hn : 0 < n) (hmax : n ≤ riscvMaxDimension) :
+    RiscvInput (1 : Basis n) := by
+  refine ⟨hn, hmax, by simp, ?_⟩
+  intro i j
+  by_cases hij : i = j
+  · subst j
+    norm_num [riscvEntryBits]
+  · simp [hij, riscvEntryBits]
 
-/-! The RV64 track has its own explicit finite domain and byte interface. -/
+/-! Finite input domain and RV64 byte interface. -/
 
 example : RiscvInput skew := by
   refine ⟨by decide, by decide, ?_, ?_⟩
