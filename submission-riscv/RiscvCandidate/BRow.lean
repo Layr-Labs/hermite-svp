@@ -412,10 +412,11 @@ structure BasisRowProgress (start finish : State) (k n : Nat) (quotient : Int) (
   registers : RowRegisters start finish
   memory : RowMemory start finish false k n
 
-/-- The whole basis-row update `b_k -= q·b_j` (all `n` coordinates), entered at 215. -/
+/-- The whole basis-row update `b_k -= q·b_j` (all `n` coordinates), entered at 1988
+(by the jump that ends the fused pivot update). -/
 theorem run_reduceBasisRow (state : State) (k j n : Nat) (quotient : Int) (source target : Nat → Int)
     (positive : 0 < n) (limitBound : n ≤ 8) (hk : k < 8) (hj : j < 8) (different : j ≠ k)
-    (pc : state.pc = BitVec.ofNat 64 (4096+4*215))
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*1988))
     (rk : state.getReg .x19 = BitVec.ofNat 64 k)
     (rj : state.getReg .x20 = BitVec.ofNat 64 j)
     (rn : state.getReg .x18 = BitVec.ofNat 64 n)
@@ -423,16 +424,13 @@ theorem run_reduceBasisRow (state : State) (k j n : Nat) (quotient : Int) (sourc
     (sourceStored : ∀ col, col < n → state.getMem (basisSlot j col) = BitVec.ofInt 64 (source col))
     (targetStored : ∀ col, col < n → state.getMem (basisSlot k col) = BitVec.ofInt 64 (target col))
     (qBound : quotient.natAbs ≤ 2^29) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 17 + 11 * n ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ 16 + 11 * n ∧
       BasisRowProgress state finish k n quotient source target := by
-  -- entry jump
-  let s1 := execInstrBr state (.JAL .x0 7092)
-  have run1 : Runs Program.image state s1 1 1 :=
-    Runs.ordinary (fetch_fast Program.image state 215 _ (by decide) pc rfl) (by rfl)
-  obtain ⟨p1, m1, g1⟩ := brow_jal_fields state 7092
-  have pc1 : s1.pc = BitVec.ofNat 64 (4096 + 4 * 1988) := by
-    show (execInstrBr state (.JAL .x0 7092)).pc = _
-    rw [p1, pc]; decide
+  -- entry (the jump at 4436 lands on 1988)
+  let s1 := state
+  have pc1 : s1.pc = BitVec.ofNat 64 (4096 + 4 * 1988) := pc
+  have m1 : ∀ address, s1.getMem address = state.getMem address := fun _ => rfl
+  have g1 : ∀ reg, s1.getReg reg = state.getReg reg := fun _ => rfl
   -- setup
   have run2 := run_browPre s1 pc1
   obtain ⟨p2, x16, x5, x10, x3, x4, m2, g2⟩ :=
@@ -478,8 +476,8 @@ theorem run_reduceBasisRow (state : State) (k j n : Nat) (quotient : Int) (sourc
   obtain ⟨p5, m5, g5⟩ := brow_jal_fields s4 (BitVec.ofInt 21 (-7084))
   have frame45 (address : BitVec 64) : SlotMemoryEq fin s5 address := by
     intro offset _; rw [m5, m4]
-  refine ⟨s5, 1 + 14 + 8 * n + 1 + 1, 1 + 14 + 11 * n + 1 + 1,
-    (((run1.thenDo run2).thenDo run3).thenDo run4).thenDo run5, by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨s5, 14 + 8 * n + 1 + 1, 14 + 11 * n + 1 + 1,
+    ((run2.thenDo run3).thenDo run4).thenDo run5, by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · show (execInstrBr s4 (.JAL .x0 (BitVec.ofInt 21 (-7084)))).pc = _
     rw [p5, pc4]; decide
   · show (execInstrBr s4 (.JAL .x0 (BitVec.ofInt 21 (-7084)))).getReg .x21 = _

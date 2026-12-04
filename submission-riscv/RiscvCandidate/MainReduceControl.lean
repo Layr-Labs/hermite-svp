@@ -8,22 +8,6 @@ open MainOutput (reg_set reg_pc pc_set mem_pc reg_zero)
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
-def reductionReset (state : State) : State := execInstrBr state (.ADDI .x21 .x0 0)
-theorem run_reductionReset (state : State) (pc : state.pc = BitVec.ofNat 64 (4096+4*214)) :
-    Runs Program.image state (reductionReset state) 1 1 :=
-  Runs.ordinary (fetch_fast Program.image state 214 (.base (.ADDI .x21 .x0 0))
-    (by decide) pc (by rfl)) (by rfl)
-theorem reductionReset_fields (state : State) (pc : state.pc = BitVec.ofNat 64 (4096+4*214)) :
-    (reductionReset state).pc = BitVec.ofNat 64 (4096+4*215) ∧
-    (reductionReset state).getReg .x21 = 0#64 ∧
-    (∀ reg, reg ≠ .x21 → (reductionReset state).getReg reg = state.getReg reg) ∧
-    (∀ address, (reductionReset state).getMem address = state.getMem address) := by
-  simp only [reductionReset,execInstrBr,pc_set,reg_pc,reg_set,mem_pc,MachineState.getMem_setReg,
-    reg_zero,pc,reduceCtorEq,↓reduceIte,signExtend12,BitVec.add_zero]
-  refine ⟨by decide,by decide,?_,?_⟩
-  · intro reg different; cases reg <;> simp_all [reg_zero]
-  · intro address; trivial
-
 def coefficientHeadInstructions : List Instr := [.ADDI .x21 .x0 0,.BEQ .x20 .x0 76]
 def coefficientHead (state : State) : State := coefficientHeadInstructions.foldl execInstrBr state
 theorem run_coefficientHead (state : State) (pc : state.pc = BitVec.ofNat 64 (4096+4*240)) :
@@ -110,5 +94,5 @@ theorem columnTail_fields (state : State) (j : Nat)
     · intro reg different; cases reg <;> simp_all [reg_zero]
     · intro address; trivial
 
-attribute [irreducible] reductionReset coefficientHead columnTail
+attribute [irreducible] coefficientHead columnTail
 end HermiteSVP.RiscvCandidate.MainExecution

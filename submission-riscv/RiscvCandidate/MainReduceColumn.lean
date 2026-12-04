@@ -71,19 +71,36 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     · simpa only [Nat.add_comm 1] using
         mul_abs_pow_bound 2 a 1 (reductionCoefficientBits k.val (j.val+1)) (by decide) bounds.pivot
     · exact grow_bound dBound (by unfold reductionCoefficientBits; omega)
+  have kb : k.val < 8 := by have := k.isLt; omega
+  have pivotIn : StoresInt state (workSlot (64 + 8 * k.val + j.val)) a := by
+    have := before.coefficients k j (by omega)
+    simpa only [coefficientSlot_work] using this
   obtain ⟨quotientEnd,quotientSteps,quotientCycles,quotientRun,quotientCost,quotientResult⟩ :=
-    run_nearestQuotient state (j.val+1) k.val a d pc r3 r4 r10 r11 (by have := j.isLt; omega) (by have := k.isLt; omega)
+    run_nearestQuotient state (j.val+1) k.val k.val j.val a d kb hjk rfl rk rj pivotIn
+      pc r3 r4 r10 r11 (by have := j.isLt; omega) (by have := k.isLt; omega)
       doubleStored (by simpa only [determinantSlot_work] using before.determinants ⟨j.val+1,by omega⟩)
       oneStored doubleBound numeratorBound bounds.quotient dBound bounds.positive sp
-  have lowFrame : ∀ index, index < 256 → SlotMemoryEq state quotientEnd (workSlot index) := by
-    intro index hi
+  have lowFrame : ∀ index, index < 256 → index ≠ 64 + 8 * k.val + j.val →
+      SlotMemoryEq state quotientEnd (workSlot index) := by
+    intro index hi ne
     apply quotientResult.effect.memory index (by omega)
     simp; omega
-  have afterQ := before.workFrame nle lowFrame
+  have quotMem : ColumnMemory state quotientEnd k.val j.val := by
+    intro index inside outside
+    apply quotientResult.effect.memory index inside
+    have last := outside.2.2 j.val (le_refl _)
+    simp only [reduceRowWork, ite_true] at last
+    simp only [List.mem_cons,List.not_mem_nil,or_false,not_or]
+    rcases outside.1 with h|h <;> exact ⟨by omega,by omega,by omega,by omega,by omega,last⟩
   have qRegs := quotientResult.effect.main
   by_cases reduce : columnReduces s j k
   swap
   · have qz : LLLState.nearestQuotient a d = 0 := not_not.mp reduce
+    rw [if_pos qz] at quotientCost
+    have afterQ := before.workFrame nle (fun index hi => by
+      by_cases e : index = 64 + 8 * k.val + j.val
+      · rw [e]; exact quotientResult.noop qz
+      · exact lowFrame index hi e)
     refine ⟨quotientEnd,quotientSteps,quotientCycles,quotientRun,
       by unfold reductionQuotientPrepBudget at quotientCost; omega,
       fun _ => by unfold reductionQuotientPrepBudget at quotientCost; omega,?_,?_,?_,?_⟩
@@ -93,46 +110,59 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     · rw [column_noop s j k hjk reduce]
       exact afterQ
     · exact qRegs.column
-    · exact quotientResult.effect.columnMemory k.val j.val
-        (by intro index hi; simp at hi; rcases hi with rfl|rfl|rfl|rfl|rfl <;> omega)
+    · exact quotMem
   have qnz : LLLState.nearestQuotient a d ≠ 0 := reduce
-  have quotientPc : quotientEnd.pc = BitVec.ofNat 64 (4096+4*214) := by
+  rw [if_neg qnz] at quotientCost
+  have quotientPc : quotientEnd.pc = BitVec.ofNat 64 (4096+4*1988) := by
     have p := quotientResult.pc
     rw [if_neg qnz] at p
     exact p
+  have jn := j.isLt
+  have kn := k.isLt
   have sourceBasis : ∀ col, col < n →
       quotientEnd.getMem (basisSlot j.val col) = BitVec.ofInt 64 (rowValue s.b j col) := by
     intro col hc
-    simpa only [rowValue,hc,dif_pos] using afterQ.basis j ⟨col,hc⟩
+    have stored := before.basis j ⟨col,hc⟩
+    rw [basisSlot_work] at stored ⊢
+    have := (shadow_of_frame (lowFrame _ (by omega) (by omega))).trans stored
+    simpa only [rowValue,hc,dif_pos] using this
   have targetBasis : ∀ col, col < n →
       quotientEnd.getMem (basisSlot k.val col) = BitVec.ofInt 64 (rowValue s.b k col) := by
     intro col hc
-    simpa only [rowValue,hc,dif_pos] using afterQ.basis k ⟨col,hc⟩
+    have stored := before.basis k ⟨col,hc⟩
+    rw [basisSlot_work] at stored ⊢
+    have := (shadow_of_frame (lowFrame _ (by omega) (by omega))).trans stored
+    simpa only [rowValue,hc,dif_pos] using this
   have sourceCoeff : ∀ col, col < j.val →
       StoresInt quotientEnd (coefficientSlot j.val col) (rowValue s.ν j col) := by
     intro col hc
-    have cn : col < n := by have := j.isLt; omega
-    simpa only [rowValue,cn,dif_pos] using afterQ.coefficients j ⟨col,cn⟩
-      (by change col ≤ j.val; omega)
+    have cn : col < n := by omega
+    have stored := before.coefficients j ⟨col,cn⟩ (by change col ≤ j.val; omega)
+    rw [coefficientSlot_work] at stored ⊢
+    have := stored.frame (lowFrame _ (by omega) (by omega))
+    simpa only [rowValue,cn,dif_pos] using this
   have targetCoeff : ∀ col, col < j.val →
       StoresInt quotientEnd (coefficientSlot k.val col) (rowValue s.ν k col) := by
     intro col hc
-    have cn : col < n := by have := j.isLt; omega
-    simpa only [rowValue,cn,dif_pos] using afterQ.coefficients k ⟨col,cn⟩
-      (by change col ≤ k.val; omega)
+    have cn : col < n := by omega
+    have stored := before.coefficients k ⟨col,cn⟩ (by change col ≤ k.val; omega)
+    rw [coefficientSlot_work] at stored ⊢
+    have := stored.frame (lowFrame (64 + 8 * k.val + col) (by omega) (by omega))
+    simpa only [rowValue,cn,dif_pos] using this
   have rowBound (matrix : Hex.Matrix Int n n) (row : Fin n) (bits : Nat)
       (bound : ∀ col : Fin n, ((matrix.getRow row).get col).natAbs ≤ 2^bits) :
       ∀ col, col < n → (rowValue matrix row col).natAbs ≤ 2^bits := by
     intro col hc
     simpa only [rowValue,hc,dif_pos] using bound ⟨col,hc⟩
-  have sourceB := rowBound s.b j 19 bounds.sourceBasis
-  have targetB := rowBound s.b k 52 bounds.targetBasis
   have sourceC (c : Nat) (hc : c < j.val) : (rowValue s.ν j c).natAbs ≤ 2^(35*c+34) := by
     have cn : c < n := Nat.lt_trans hc j.isLt
     simpa only [rowValue,cn,dif_pos] using bounds.sourceCoeff ⟨c,cn⟩ hc
   have targetC (c : Nat) (hc : c < j.val) : (rowValue s.ν k c).natAbs ≤ 2^(35*c+62) := by
     have cn : c < n := Nat.lt_trans hc j.isLt
     simpa only [rowValue,cn,dif_pos] using bounds.targetCoeff ⟨c,cn⟩ hc
+  have pivotOut : StoresInt quotientEnd (coefficientSlot k.val j.val) (a - q * d) := by
+    rw [coefficientSlot_work]
+    exact quotientResult.pivotStored qnz
   obtain ⟨finish,rowSteps,rowCycles,rowRun,rowCost,rowResult⟩ :=
     run_reduceRows quotientEnd n k.val j.val q d a
       (rowValue s.b j) (rowValue s.b k) (rowValue s.ν j) (rowValue s.ν k)
@@ -140,26 +170,21 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
       ((qRegs .x18 (by simp [MainRegister])).trans rn)
       ((qRegs .x19 (by simp [MainRegister])).trans rk)
       ((qRegs .x20 (by simp [MainRegister])).trans rj)
-      ((qRegs .x24 (by simp [MainRegister])).trans rnext)
       (by have := k.isLt; omega) nle k.isLt hjk
-      (quotientResult.stored qnz) qnz (afterQ.determinants ⟨j.val+1,by omega⟩)
-      (afterQ.coefficients k j (by omega)) sourceBasis targetBasis sourceCoeff targetCoeff
-      qBound dBound (grow_bound bounds.pivot (by
-        unfold reductionCoefficientBits reductionPrefixBits reductionInitialBits reductionGrowthBits
-        have := k.isLt
-        omega))
-      (grow_bound (mul_abs_pow_bound q d 27 (35*(j.val+1)) qSmall dBound) (by omega))
-      sourceB targetB
-      (fun col hc => grow_bound (mul_abs_pow_bound q _ 29 19 qBound (sourceB col hc)) (by decide))
-      sourceC targetC
-      (fun col hc => grow_bound (mul_abs_pow_bound q _ 27 (35*col+34) qSmall (sourceC col hc)) (by omega))
-      ((qRegs .x2 (by simp [MainRegister])).trans sp)
+      (quotientResult.stored qnz) qnz pivotOut
+      sourceBasis targetBasis sourceCoeff targetCoeff
+      qBound sourceC targetC
+  have rows' : ReduceRowsResult state finish n k.val j.val q d a
+      (rowValue s.b j) (rowValue s.b k) (rowValue s.ν j) (rowValue s.ν k) :=
+    { pc := rowResult.pc, basis := rowResult.basis, coefficients := rowResult.coefficients,
+      pivot := rowResult.pivot,
+      registers := fun reg h ne => (rowResult.registers reg h ne).trans (qRegs reg h.1),
+      memory := quotMem.trans rowResult.memory }
   refine ⟨finish,quotientSteps+rowSteps,quotientCycles+rowCycles,
-    quotientRun.thenDo rowRun,by omega,fun no => absurd reduce no,rowResult.pc,?_,?_,?_⟩
-  · exact nativeStored_of_rows quotientEnd finish s j k hjk nle reduce afterQ rowResult
+    quotientRun.thenDo rowRun,by unfold reductionRowBudget; omega,fun no => absurd reduce no,rowResult.pc,?_,?_,?_⟩
+  · exact nativeStored_of_rows state finish s j k hjk nle reduce before rows'
   · exact qRegs.column.trans rowResult.registers.column
-  · exact (quotientResult.effect.columnMemory k.val j.val
-      (by intro index hi; simp at hi; rcases hi with rfl|rfl|rfl|rfl|rfl <;> omega)).trans rowResult.memory
+  · exact rows'.memory
 
 theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
     (j k : Fin n) (hjk : j.val < k.val) (nle : n ≤ 8)

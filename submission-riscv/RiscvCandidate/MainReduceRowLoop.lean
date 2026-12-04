@@ -246,115 +246,18 @@ theorem run_coefRow (state : State) (k j : Nat) (quotient : Int) (source target 
       sourceBound targetBound inv0 j le_rfl
   exact ⟨cur, _, _, run0.thenDo run, by omega, inv⟩
 
-/-- The fused pivot update `ν[k][j] -= q·d_index` after the coefficient-row loop (281 → 288). -/
-theorem run_coefPivot (state : State) (k j index : Nat) (quotient divisor target : Int) (bits : Nat)
-    (hk : k < 8) (hj : j < 8) (hi : index ≤ 8) (bitsCap : bits ≤ 6000)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 281))
-    (r10 : state.getReg .x10 = workSlot (64 + 8 * k + j))
-    (r24 : state.getReg .x24 = BitVec.ofNat 64 index)
-    (qReg : state.getReg .x16 = BitVec.ofInt 64 quotient)
-    (dStored : StoresInt state (workSlot (192 + index)) divisor)
-    (targetStored : StoresInt state (workSlot (64 + 8 * k + j)) target)
-    (qBound : quotient.natAbs ≤ 2^29) (dBound : divisor.natAbs ≤ 2^bits)
-    (targetBound : target.natAbs ≤ 2^bits) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 56 + 25 * (bits / 32 + 1) ∧
-      StoresInt finish (workSlot (64 + 8 * k + j)) (target - quotient * divisor) ∧
-      finish.pc = BitVec.ofNat 64 (4096 + 4 * 288) ∧ MainPreserved state finish ∧
-      MemFrame state finish [64 + 8 * k + j] := by
-  have hT : 64 + 8 * k + j < 288 := by omega
-  have hS : 192 + index < 288 := by omega
-  have TS : 64 + 8 * k + j ≠ 192 + index := by omega
-  have run0 := run_jalZ state 281 (BitVec.ofInt 21 (-336)) pc (by decide) rfl
-  set s1 := execInstrBr state (.JAL .x0 (BitVec.ofInt 21 (-336))) with hs1
-  have pc1 : s1.pc = BitVec.ofNat 64 (4096 + 4 * 197) := by
-    show state.pc + signExtend21 (BitVec.ofInt 21 (-336)) = _
-    rw [pc]; decide
-  have mem1 : ∀ a, s1.getMem a = state.getMem a := fun a => jalZ_mem _ _ a
-  have reg1 : ∀ reg, s1.getReg reg = state.getReg reg := fun reg => jalZ_regs _ _ reg
-  obtain ⟨tn, td, tS, tv⟩ := targetStored
-  obtain ⟨dn, dd, dS, dv⟩ := dStored
-  have tS1 := stores_of_mem mem1 tS
-  have dS1 := stores_of_mem mem1 dS
-  obtain ⟨pB, x11B, x5B, x9B, x12B, x13B, x1B, memB, regsB⟩ :=
-    cpvEnd_fields s1 (64 + 8 * k + j) index quotient tn dn td.length dd.length hi pc1
-      (by rw [reg1, r10]) (by rw [reg1, r24]) (by rw [reg1, qReg])
-      (by rw [tS1.1, bitWord_eq]) (by rw [dS1.1, bitWord_eq]) tS1.2.1 dS1.2.1
-  have runB := run_cpv s1 (64 + 8 * k + j) index hT hi pc1 (by rw [reg1, r10]) (by rw [reg1, r24])
-  have x10B : (cpvEnd s1).getReg .x10 = workSlot (64 + 8 * k + j) := by
-    rw [regsB .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide), reg1, r10]
-  have lenT : td.length ≤ bits / 32 + 1 := Axpy.stores_length tS _ (by rw [tv]; exact targetBound)
-  have lenS : dd.length ≤ bits / 32 + 1 := Axpy.stores_length dS _ (by rw [dv]; exact dBound)
-  obtain ⟨fin, st, cy, run, cost, stored, fpc, keep, frame⟩ :=
-    run_axpyFrom (cpvEnd s1) (64 + 8 * k + j) (192 + index) tn dn td dd quotient (bits / 32 + 1)
-      hT hS TS pB x10B x11B x9B x5B x12B x13B
-      (stores_of_mem memB tS1) (stores_of_mem memB dS1) (qBound.trans (by norm_num)) (by omega)
-      (by omega) lenT lenS
-  have pcF : fin.pc = BitVec.ofNat 64 (4096 + 4 * 209) := by rw [fpc, x1B]; decide
-  have runE := run_jalZ fin 209 (BitVec.ofInt 21 316) pcF (by decide) rfl
-  refine ⟨_, _, _, run0.thenDo (runB.thenDo (run.thenDo runE)), by omega, ?_, ?_, ?_, ?_⟩
-  · rw [← tv, ← dv]; exact stored.frame (fun o _ => jalZ_mem _ _ _)
-  · show fin.pc + signExtend21 (BitVec.ofInt 21 316) = _
-    rw [pcF]; decide
-  · intro reg main
-    rw [jalZ_regs, keep reg (Or.inl main), regsB reg, reg1]
-    all_goals (rintro rfl; simp [MainRegister] at main)
-  · intro a outside
-    rw [jalZ_mem, frame a outside, memB, mem1]
-
-/-- The pivot update `ν[k][0] -= q·d_1` of a column `j = 0`: stub 260..263, then the fused update 197..209. -/
-theorem run_zeroPivot (state : State) (k index : Nat) (quotient divisor target : Int) (bits : Nat)
-    (hk : k < 8) (hi : index ≤ 8) (bitsCap : bits ≤ 6000)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 260))
-    (rk : state.getReg .x19 = BitVec.ofNat 64 k)
-    (r24 : state.getReg .x24 = BitVec.ofNat 64 index)
-    (qReg : state.getReg .x16 = BitVec.ofInt 64 quotient)
-    (dStored : StoresInt state (workSlot (192 + index)) divisor)
-    (targetStored : StoresInt state (workSlot (64 + 8 * k)) target)
-    (qBound : quotient.natAbs ≤ 2^29) (dBound : divisor.natAbs ≤ 2^bits)
-    (targetBound : target.natAbs ≤ 2^bits) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 59 + 25 * (bits / 32 + 1) ∧
-      StoresInt finish (workSlot (64 + 8 * k)) (target - quotient * divisor) ∧
-      finish.pc = BitVec.ofNat 64 (4096 + 4 * 288) ∧ MainPreserved state finish ∧
-      MemFrame state finish [64 + 8 * k] := by
-  have hT : 64 + 8 * k < 288 := by omega
-  have hS : 192 + index < 288 := by omega
-  have TS : 64 + 8 * k ≠ 192 + index := by omega
-  have run0 := run_zp state pc
-  obtain ⟨pc1, x10z, mem1, regz⟩ := zpEnd_fields state k hk pc rk
-  set s1 := zpEnd state with hs1
-  obtain ⟨tn, td, tS, tv⟩ := targetStored
-  obtain ⟨dn, dd, dS, dv⟩ := dStored
-  have tS1 := stores_of_mem mem1 tS
-  have dS1 := stores_of_mem mem1 dS
-  obtain ⟨pB, x11B, x5B, x9B, x12B, x13B, x1B, memB, regsB⟩ :=
-    cpvEnd_fields s1 (64 + 8 * k) index quotient tn dn td.length dd.length hi pc1
-      x10z (by rw [regz .x24 (by decide) (by decide), r24]) (by rw [regz .x16 (by decide) (by decide), qReg])
-      (by rw [tS1.1, bitWord_eq]) (by rw [dS1.1, bitWord_eq]) tS1.2.1 dS1.2.1
-  have runB := run_cpv s1 (64 + 8 * k) index hT hi pc1 x10z (by rw [regz .x24 (by decide) (by decide), r24])
-  have x10B : (cpvEnd s1).getReg .x10 = workSlot (64 + 8 * k) := by
-    rw [regsB .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide), x10z]
-  have lenT : td.length ≤ bits / 32 + 1 := Axpy.stores_length tS _ (by rw [tv]; exact targetBound)
-  have lenS : dd.length ≤ bits / 32 + 1 := Axpy.stores_length dS _ (by rw [dv]; exact dBound)
-  obtain ⟨fin, st, cy, run, cost, stored, fpc, keep, frame⟩ :=
-    run_axpyFrom (cpvEnd s1) (64 + 8 * k) (192 + index) tn dn td dd quotient (bits / 32 + 1)
-      hT hS TS pB x10B x11B x9B x5B x12B x13B
-      (stores_of_mem memB tS1) (stores_of_mem memB dS1) (qBound.trans (by norm_num)) (by omega)
-      (by omega) lenT lenS
-  have pcF : fin.pc = BitVec.ofNat 64 (4096 + 4 * 209) := by rw [fpc, x1B]; decide
-  have runE := run_jalZ fin 209 (BitVec.ofInt 21 316) pcF (by decide) rfl
-  refine ⟨_, _, _, run0.thenDo (runB.thenDo (run.thenDo runE)), by omega, ?_, ?_, ?_, ?_⟩
-  · rw [← tv, ← dv]; exact stored.frame (fun o _ => jalZ_mem _ _ _)
-  · show fin.pc + signExtend21 (BitVec.ofInt 21 316) = _
-    rw [pcF]; decide
-  · intro reg main
-    rw [jalZ_regs, keep reg (Or.inl main), regsB reg, regz reg]
-    all_goals (rintro rfl; simp [MainRegister] at main)
-  · intro a outside
-    rw [jalZ_mem, frame a outside, memB, mem1]
-
+/-- The column tail after the coefficient-row loop: the jump at 281 goes straight to 288 (the pivot
+coefficient was already updated by the fused block after the nearest quotient). -/
+theorem run_rowTail (state : State) (index : Nat) (offset : BitVec 21) (target : Nat) (hi : index < 2 ^ 40)
+    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * index))
+    (decoded : (fastCode index).bind decodeInstruction = some (.base (.JAL .x0 offset)))
+    (lands : BitVec.ofNat 64 (4096 + 4 * index) + signExtend21 offset = BitVec.ofNat 64 (4096 + 4 * target)) :
+    Runs Program.image state (execInstrBr state (.JAL .x0 offset)) 1 1 ∧
+      (execInstrBr state (.JAL .x0 offset)).pc = BitVec.ofNat 64 (4096 + 4 * target) ∧
+      (∀ reg, (execInstrBr state (.JAL .x0 offset)).getReg reg = state.getReg reg) ∧
+      (∀ address, (execInstrBr state (.JAL .x0 offset)).getMem address = state.getMem address) := by
+  refine ⟨Runs.ordinary (fetch_fast Program.image state index _ hi pc decoded) (by rfl), ?_, zjal_regs state offset,
+    fun _ => rfl⟩
+  rw [zjal_pc, pc, lands]
 
 end HermiteSVP.RiscvCandidate.MainExecution

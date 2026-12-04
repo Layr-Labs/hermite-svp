@@ -73,17 +73,6 @@ theorem run_cpro (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 24
   · intro i; fin_cases i <;> rfl
   · intro i; fin_cases i <;> rfl
 
-/-! ### Pivot stub for `j = 0` (260..263): set the target pointer and enter the fused pivot update -/
-
-def zpInstructions : List Instr :=
-  [.SLLI .x10 .x19 15, .LUI .x15 320, .ADD .x10 .x10 .x15, .JAL .x0 (BitVec.ofInt 21 (-264))]
-def zpEnd (state : State) : State := zpInstructions.foldl execInstrBr state
-
-def zp3Instructions : List Instr := [.SLLI .x10 .x19 15, .LUI .x15 320, .ADD .x10 .x10 .x15]
-
-theorem zpEnd_split (state : State) :
-    zpEnd state = execInstrBr (zp3Instructions.foldl execInstrBr state) (.JAL .x0 (BitVec.ofInt 21 (-264))) := rfl
-
 theorem zjal_regs (state : State) (offset : BitVec 21) (reg : Reg) :
     (execInstrBr state (.JAL .x0 offset)).getReg reg = state.getReg reg := by
   cases reg <;> simp [execInstrBr, MachineState.setPC, MachineState.setReg, MachineState.getReg]
@@ -91,42 +80,6 @@ theorem zjal_regs (state : State) (offset : BitVec 21) (reg : Reg) :
 theorem zjal_pc (state : State) (offset : BitVec 21) :
     (execInstrBr state (.JAL .x0 offset)).pc = state.pc + signExtend21 offset := by
   simp [execInstrBr, MachineState.setPC, MachineState.setReg]
-
-theorem zpEnd_fields (state : State) (k : Nat) (hk : k < 8)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 260))
-    (rk : state.getReg .x19 = BitVec.ofNat 64 k) :
-    (zpEnd state).pc = BitVec.ofNat 64 (4096 + 4 * 197) ∧
-    (zpEnd state).getReg .x10 = workSlot (64 + 8 * k) ∧
-    (∀ address, (zpEnd state).getMem address = state.getMem address) ∧
-    (∀ reg, reg ≠ .x10 → reg ≠ .x15 → (zpEnd state).getReg reg = state.getReg reg) := by
-  have p3 : (zp3Instructions.foldl execInstrBr state).pc = BitVec.ofNat 64 (4096 + 4 * 263) := by
-    simp only [zp3Instructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc, pc]
-    bv_omega
-  have x10 : (zp3Instructions.foldl execInstrBr state).getReg .x10 = workSlot (64 + 8 * k) := by
-    simp only [zp3Instructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc,
-      reg_set, reduceCtorEq, ↓reduceIte, rk, lui320, shl15]
-    exact rowBase_word k hk
-  have regs3 : ∀ reg, reg ≠ .x10 → reg ≠ .x15 →
-      (zp3Instructions.foldl execInstrBr state).getReg reg = state.getReg reg := by
-    intro reg h10 h15
-    simp only [zp3Instructions, List.foldl_cons, List.foldl_nil, execInstrBr, pc_set, reg_pc]
-    cases reg <;> simp_all [reg_zero, reg_set]
-  rw [zpEnd_split]
-  refine ⟨?_, by rw [zjal_regs, x10], fun _ => rfl, fun reg h10 h15 => by rw [zjal_regs, regs3 reg h10 h15]⟩
-  rw [zjal_pc, p3]
-  decide
-
-set_option maxRecDepth 100000 in
-theorem run_zp (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 260)) :
-    Runs Program.image state (zpEnd state) 4 4 := by
-  apply run_path zpInstructions [260,261,262,263] state rfl
-  · intro i; fin_cases i <;> rfl
-  · intro i; fin_cases i <;>
-      simp [zpInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;>
-      first | bv_omega | (simp [signExtend21]; done) | rfl
-  · intro i; fin_cases i <;> decide
-  · intro i; fin_cases i <;> rfl
-  · intro i; fin_cases i <;> rfl
 
 /-! ### Per-coordinate head (268..281) -/
 
