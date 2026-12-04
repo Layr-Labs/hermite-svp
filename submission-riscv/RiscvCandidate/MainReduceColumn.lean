@@ -1,5 +1,4 @@
 import RiscvCandidate.MainReduceStored
-import RiscvCandidate.MainReduceProbe
 import RiscvCandidate.MainReduceQuotient
 
 /-! One actual RV64 size-reduction column, including its no-op branch. -/
@@ -66,20 +65,19 @@ private theorem grow_bound {a p q : Nat} (bound : a ≤ 2^p) (le : p ≤ q) :
 
 theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     (j k : Fin n) (hjk : j.val < k.val) (nle : n ≤ 8) (R : Nat) (hR : R < 8)
-    (pc : state.pc = BitVec.ofNat 64 (4096+4*1893))
-    (r3 : state.getReg .x3 = state.getMem (workSlot 256 + 8))
-    (r4 : state.getReg .x4 = state.getMem (workSlot (192 + (j.val+1)) + 8))
-    (r10 : state.getReg .x10 = workSlot 256) (r11 : state.getReg .x11 = workSlot (192 + (j.val+1)))
+    (pc : state.pc = BitVec.ofNat 64 (4096+4*2194))
     (rn : state.getReg .x18 = BitVec.ofNat 64 n)
     (rk : state.getReg .x19 = BitVec.ofNat 64 k.val)
     (rj : state.getReg .x20 = BitVec.ofNat 64 j.val)
+    (rnext : state.getReg .x24 = BitVec.ofNat 64 (j.val+1))
     (before : LazyView state s j k) (bounds : ColumnBounds s j k)
-    (doubleStored : StoresInt state (workSlot 256) (2*(s.ν.getRow k).get j))
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop)
     (mR : state.getMem (workSlot 270) = BitVec.ofNat 64 R) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧ cycles ≤ reductionDivisionBudget k.val (j.val+1) + reductionRowBudget j.val + reductionQuotientPrepBudget k.val (j.val+1) ∧
-      (¬columnReduces s j k → cycles ≤ reductionDivisionBudget k.val (j.val+1)) ∧
+    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
+      cycles ≤ reductionProbeBudget k.val (j.val+1) + reductionDivisionBudget k.val (j.val+1) +
+        reductionRowBudget j.val + reductionQuotientPrepBudget k.val (j.val+1) ∧
+      (¬columnReduces s j k → cycles ≤ reductionProbeBudget k.val (j.val+1) + reductionDivisionBudget k.val (j.val+1)) ∧
       ReduceColumnResult state finish s j k hjk R := by
   let a := (s.ν.getRow k).get j
   let d := s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩
@@ -94,9 +92,6 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     unfold reductionPrefixBits reductionInitialBits reductionGrowthBits
     have := k.isLt
     omega)
-  have doubleBound : (2*a).natAbs ≤ 2^(reductionCoefficientBits k.val (j.val+1)+1) := by
-    simpa only [Nat.add_comm 1] using
-      mul_abs_pow_bound 2 a 1 (reductionCoefficientBits k.val (j.val+1)) (by decide) bounds.pivot
   have numeratorBound : (2*a+(d:Int)).natAbs ≤ 2 ^ reductionDividendBits k.val (j.val+1) := by
     unfold reductionDividendBits
     apply add_abs_pow_bound _ _ (reductionCoefficientBits k.val (j.val+1) + 1)
@@ -108,10 +103,10 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     have := before.pivot
     simpa only [coefficientSlot_work] using this
   obtain ⟨quotientEnd,quotientSteps,quotientCycles,quotientRun,quotientCost,quotientResult⟩ :=
-    run_nearestQuotient state (j.val+1) k.val k.val j.val a d kb hjk rfl rk rj pivotIn
-      pc r3 r4 r10 r11 (by have := j.isLt; omega) (by have := k.isLt; omega)
-      doubleStored (by simpa only [determinantSlot_work] using before.determinants ⟨j.val+1,by omega⟩)
-      oneStored doubleBound numeratorBound bounds.quotient dBound bounds.positive sp
+    run_nearestQuotient state (j.val+1) k.val k.val j.val a d kb hjk rfl rk rj rnext pivotIn
+      pc (by have := j.isLt; omega) (by have := k.isLt; omega)
+      (by simpa only [determinantSlot_work] using before.determinants ⟨j.val+1,by omega⟩)
+      oneStored bounds.pivot numeratorBound bounds.quotient dBound bounds.positive sp
   have lowFrame : ∀ index, index < 256 → index ≠ 64 + 8 * k.val + j.val →
       SlotMemoryEq state quotientEnd (workSlot index) := by
     intro index hi ne
@@ -143,7 +138,7 @@ theorem run_reducingColumnBody {n : Nat} (state : State) (s : LLLState n n)
     · intro index hi
       exact lowFrame index (by omega) (by have := k.isLt; omega)
     · rw [column_noop s j k hjk reduce]
-      have := pivotIn.frame (quotientResult.noop qz)
+      have := quotientResult.noop qz
       simpa only [coefficientSlot_work] using this
     · intro off ho; rw [if_neg reduce]; exact listFrame off ho
   have qnz : LLLState.nearestQuotient a d ≠ 0 := reduce
@@ -192,44 +187,6 @@ theorem run_reduceColumn {n : Nat} (state : State) (s : LLLState n n)
         reductionRowBudget j.val + reductionQuotientPrepBudget k.val (j.val+1) ∧
       (¬columnReduces s j k → cycles ≤ reductionProbeBudget k.val (j.val+1) + reductionDivisionBudget k.val (j.val+1)) ∧
       ReduceColumnResult state finish s j k hjk R := by
-  obtain ⟨probeEnd,probeSteps,probeCycles,probeRun,probeCost,probeResult⟩ :=
-    run_probe state k.val j.val ((s.ν.getRow k).get j)
-      (s.d.get ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩) pc rk rj rnext
-      (by have := k.isLt; omega) (by have := j.isLt; omega)
-      before.pivot
-      (before.determinants ⟨j.val+1,Nat.succ_lt_succ j.isLt⟩)
-      bounds.pivot bounds.determinant sp
-  have probeRegs : ColumnRegisters state probeEnd := probeResult.effect.main.column
-  have probeMemory : ColumnMemory state probeEnd k.val j.val :=
-    probeResult.effect.columnMemory k.val j.val
-      (by intro index hi; simp only [List.mem_singleton] at hi; subst index; omega)
-  have probeFrame : ∀ index, index < 288 → index ≠ 256 → SlotMemoryEq state probeEnd (workSlot index) :=
-    fun index hi hn => probeResult.effect.memory index hi (by simp; omega)
-  have probeView := before.workFrame nle (fun index hi => probeFrame index (by omega) (by omega))
-  have probeOne := probeResult.effect.frame 282 (by decide) (by simp) oneStored
-  obtain ⟨finish,bodySteps,bodyCycles,bodyRun,bodyCost,bodyNoop,bodyResult⟩ :=
-    run_reducingColumnBody probeEnd s j k hjk nle R hR probeResult.pc probeResult.x3 probeResult.x4
-      probeResult.x10 probeResult.x11
-      ((probeRegs .x18 (by simp [MainRegister]) (by decide) (by decide)).trans rn)
-      ((probeRegs .x19 (by simp [MainRegister]) (by decide) (by decide)).trans rk)
-      ((probeRegs .x20 (by simp [MainRegister]) (by decide) (by decide)).trans rj)
-      probeView bounds probeResult.doubled probeOne
-      ((probeRegs .x2 (by simp [MainRegister]) (by decide) (by decide)).trans sp)
-      ((probeFrame 270 (by decide) (by decide) 0 (by decide)).trans (by simpa [wordAddress] using mR))
-  have probeList : ∀ off, off < 4096 → probeEnd.getMem (Lazy.listAddr off) = state.getMem (Lazy.listAddr off) :=
-    fun off ho => probeFrame 270 (by decide) (by decide) off ho
-  refine ⟨finish,probeSteps+bodySteps,probeCycles+bodyCycles,
-    probeRun.thenDo bodyRun,by omega,
-    (fun no => by have := bodyNoop no; omega),bodyResult.pc,
-    fun index hi => (probeFrame index (by omega) (by omega)).trans (bodyResult.basisSame index hi),
-    bodyResult.pivot,
-    probeRegs.trans bodyResult.registers, probeMemory.trans bodyResult.memory,
-    fun col hc => (probeFrame _ (by have := k.isLt; omega) (by have := k.isLt; omega)).trans (bodyResult.lower col hc),
-    ?_⟩
-  intro off ho
-  rw [bodyResult.list off ho]
-  split
-  · exact listAfter_congr state probeEnd j.val R _ probeList off ho
-  · exact probeList off ho
+  exact run_reducingColumnBody state s j k hjk nle R hR pc rn rk rj rnext before bounds oneStored sp mR
 
 end HermiteSVP.RiscvCandidate.MainExecution

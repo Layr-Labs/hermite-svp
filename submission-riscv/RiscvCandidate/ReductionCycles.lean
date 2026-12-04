@@ -8,10 +8,10 @@ namespace HermiteSVP.RiscvCandidate
 def reductionDividendBits (rank index : Nat) : Nat := reductionCoefficientBits rank index + 2
 def reductionDivisorBits (index : Nat) : Nat := 35 * index + 1
 
-/-- The nearest-quotient block (`NQRun.lean`): `85 + 14·L` cycles for a divisor
-of `L ≤ ⌊35·index/32⌋ + 1` limbs. -/
+/-- The probe-free nearest-quotient block after the probe (`NQDBlock.lean`): the length test,
+`71 + 13·L` cycles for a divisor of `L ≤ ⌊35·index/32⌋ + 1` limbs, and the quotient test at 213. -/
 def reductionDivisionBudget (_rank index : Nat) : Nat :=
-  75 + 14 * (35 * index / 32 + 1)
+  73 + 13 * (35 * index / 32 + 1)
 
 /-- Magnitude exponent of the source coordinate at a column: 19 bits for basis
 coordinates, and half of the column's Gram determinant cap for coefficients. -/
@@ -68,10 +68,9 @@ def pivotFoldBudget (index : Nat) : Nat := 29 + 16 * (35 * index / 32 + 1)
 def reductionRowBudget (column : Nat) : Nat :=
   reductionRowTailBudget column + pivotFoldBudget (column + 1)
 
-/-- The probe block (from word 2194): store `2a` by a shift loop, then enter the
-nearest-quotient block at 1887. -/
-def reductionProbeBudget (rank index : Nat) : Nat :=
-  26 + 9 * (reductionCoefficientBits rank index / 32 + 1)
+/-- The probe (words 2194..2209): slot addresses, both lengths, two zero words above the
+coefficient, and the jump to the nearest-quotient block at 4641. -/
+def reductionProbeBudget (_rank _index : Nat) : Nat := 16
 
 /-- No separate preparation: the block reads `2a` and `d` directly. -/
 def reductionQuotientPrepBudget (_rank _index : Nat) : Nat := 0
