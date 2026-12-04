@@ -7,14 +7,14 @@ from pathlib import Path
 import tempfile
 
 from artifact import load_artifact, placeholder_artifact
-from tracks import TRACKS, get_track
+from tracks import RISCV, TRACKS, get_track
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--track", choices=TRACKS, required=True)
+    parser.add_argument("--track", choices=TRACKS, default=RISCV.name)
     parser.add_argument("--programs", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--placeholder", action="store_true",

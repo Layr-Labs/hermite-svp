@@ -3,10 +3,12 @@
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
-from artifact import MAX_MANIFEST_BYTES, MAX_PROGRAM_BYTES, load_artifact, parse_riscv_artifact
+from artifact import MAX_MANIFEST_BYTES, MAX_PROGRAM_BYTES, load_artifact, parse_riscv_artifact, placeholder_artifact
 
 
 def encoded(value):
@@ -74,6 +76,20 @@ class RiscvArtifactTests(unittest.TestCase):
             os.mkfifo(root / "fifo.json")
             with self.assertRaises(ValueError):
                 load_artifact(root / "fifo.json")
+
+    def test_generator_defaults_to_riscv_for_delivered_and_placeholder_images(self):
+        generator = Path(__file__).with_name("generate_artifact.py")
+        with tempfile.TemporaryDirectory() as temporary:
+            programs = Path(temporary) / "programs.json"
+            programs.write_bytes(encoded({"code": [123], "data": [42]}))
+            output = Path(temporary) / "RiscvArtifact.lean"
+            for options, expected in ((["--programs", programs], load_artifact(programs)),
+                                      (["--placeholder"], placeholder_artifact())):
+                for selector in ([], ["--track", "riscv"]):
+                    with self.subTest(options=options, selector=selector):
+                        subprocess.run([sys.executable, generator, "--output", output, *options, *selector],
+                                       check=True, capture_output=True)
+                        self.assertEqual(output.read_text(), expected.lean_source())
 
     def test_empty_data_has_a_well_formed_generated_list(self):
         artifact = parse_riscv_artifact(b'{"code":[115],"data":[]}')

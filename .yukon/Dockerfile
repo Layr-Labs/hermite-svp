@@ -32,7 +32,7 @@ COPY .yukon/RiscvReference.lean.in /opt/
 
 # Fixed sources and trusted setup fixtures only. Editable submissions never enter this image.
 RUN test "$(cat lean-toolchain)" = "leanprover/lean4:v4.33.1" \
-    && python3 /opt/generate_artifact.py --track riscv --placeholder --output /workspace/.yukon/generated/riscv/RiscvArtifact.lean \
+    && python3 /opt/generate_artifact.py --placeholder --output /workspace/.yukon/generated/riscv/RiscvArtifact.lean \
     && mkdir -p /workspace/.yukon/reference-generated/riscv \
     && cp /opt/RiscvReference.lean.in /workspace/.yukon/reference-generated/riscv/RiscvReference.lean \
     && lake exe cache get Mathlib \

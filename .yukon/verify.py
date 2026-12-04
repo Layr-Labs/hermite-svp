@@ -351,7 +351,7 @@ if __name__ == "__main__":
     try:
         parser = argparse.ArgumentParser()
         parser.add_argument("action", choices=("setup", "verify", "benchmark", "check-submission"))
-        parser.add_argument("--track", choices=TRACKS, required=True)
+        parser.add_argument("--track", choices=TRACKS, default=RISCV.name)
         args = parser.parse_args()
         action = {"setup": setup, "verify": verify, "benchmark": benchmark,
                   "check-submission": check_submission}[args.action]

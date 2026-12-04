@@ -1,12 +1,9 @@
-name: Hermite-SVP track benchmark
+name: Hermite-SVP RISC-V benchmark
 
 on:
+  workflow_dispatch:
   workflow_call:
     inputs:
-      track:
-        description: Machine-model track to verify
-        required: true
-        type: string
       ref:
         description: Exact candidate commit to verify
         required: false
@@ -19,8 +16,6 @@ jobs:
   benchmark:
     runs-on: blacksmith-16vcpu-ubuntu-2404
     timeout-minutes: 60
-    env:
-      TRACK: ${{ inputs.track }}
     steps:
       - name: Checkout benchmark commit
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -28,14 +23,11 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
 
-      - name: Validate selected track
-        run: test "$TRACK" = riscv
-
       - name: Test program binding, claim validation, and scoring
         run: python3 -m unittest discover -s .yukon -p 'test_*.py'
 
       - name: Benchmark submission preflight
-        run: python3 .yukon/verify.py check-submission --track "$TRACK"
+        run: python3 .yukon/verify.py check-submission
 
       - name: Install runner dependencies
         run: |
@@ -57,21 +49,21 @@ jobs:
           fi
 
       - name: Setup pinned Lean and Comparator
-        run: bash .yukon/setup.sh --track "$TRACK"
+        run: bash .yukon/setup.sh
 
       - name: Benchmark certified bound
-        run: bash .yukon/run.sh --track "$TRACK"
+        run: bash .yukon/run.sh
 
       - name: Prepare score artifact
         run: |
-          mkdir -p ".yukon/artifact/.yukon/$TRACK"
-          cp ".yukon/$TRACK/score.json" ".yukon/$TRACK/accepted.json" \
-            ".yukon/artifact/.yukon/$TRACK/"
+          mkdir -p ".yukon/artifact/.yukon/riscv"
+          cp ".yukon/riscv/score.json" ".yukon/riscv/accepted.json" \
+            ".yukon/artifact/.yukon/riscv/"
 
       - name: Upload score
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: hermite-svp-${{ inputs.track }}-score
+          name: hermite-svp-riscv-score
           path: .yukon/artifact/
           include-hidden-files: true
           if-no-files-found: error

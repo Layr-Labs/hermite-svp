@@ -2,7 +2,7 @@
 
 Supply an RV64IM program and a Lean proof that it finds a sufficiently short
 nonzero vector for every full-rank integer basis in dimensions 1 through 8
-with entry magnitudes below $2^{16}$. The `riscv` track scores the proved
+with entry magnitudes below $2^{16}$. This standalone Yukon benchmark scores the proved
 worst-case cycle bound. Lower is better.
 
 The [challenge statement](theorem/Challenge.lean) defines the input family,
@@ -116,7 +116,7 @@ python3 -m unittest discover -s .yukon -p 'test_*.py'
 Generate the submitted image module and compile its proof locally:
 
 ```sh
-python3 .yukon/generate_artifact.py --track riscv
+python3 .yukon/generate_artifact.py
 lake build RiscvMain
 ```
 
@@ -126,11 +126,11 @@ reference template from the submitted cycle claim. Reference `sorry`
 placeholders specify required theorems; candidate proofs must be complete.
 
 Official verification requires Linux x86-64, Docker, Bubblewrap, Git, and
-Zstandard. From a Yukon checkout, select `riscv` with the following commands.
+Zstandard. Run the following commands from a Yukon checkout.
 
 ```sh
-yukon setup --track riscv
-yukon run --track riscv
+yukon setup
+yukon run
 ```
 
 Each run independently compiles the reference and candidate in isolated
@@ -139,10 +139,12 @@ containers. Comparator rechecks their exported declarations, allowing only
 axioms are rejected. Successful verification writes `.yukon/riscv/score.json` and
 `.yukon/riscv/accepted.json`. Failed attempts clear stale results.
 
-Yukon dispatches [the RISC-V workflow](.github/workflows/benchmark-riscv.yml),
-which runs the [benchmark verifier](.github/workflows/benchmark.yml) on
-`blacksmith-16vcpu-ubuntu-2404`. It checks out the dispatched commit and
-uploads the score and receipt in `hermite-svp-riscv-score` after verification.
+Yukon dispatches the [benchmark workflow](.github/workflows/benchmark.yml)
+on `blacksmith-16vcpu-ubuntu-2404`. A successful run uploads the score and
+receipt in `hermite-svp-riscv-score`. The [Test PR workflow](.github/workflows/test-pr.yml)
+runs the same verifier on the PR head commit. For same-repository `submissions/`
+PRs that change only `submission-riscv/`, Yukon handles verification through its
+own dispatch. Manual Test PR runs always execute the benchmark.
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSE](LICENSE) for
 sources and licensing.
