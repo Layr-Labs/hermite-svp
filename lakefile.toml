@@ -1,4 +1,5 @@
 name = "hermite_svp"
+buildDir = ".lake/build"
 defaultTargets = ["Challenge", "ContractTests", "RiscvMachineTests"]
 
 [leanOptions]
@@ -36,20 +37,25 @@ roots = ["Challenge"]
 
 [[lean_lib]]
 name = "RiscvArtifact"
-srcDir = ".yukon/generated/riscv"
+srcDir = ".yukon/generated/dim-2"
 roots = ["RiscvArtifact"]
 
 [[lean_lib]]
 name = "RiscvReference"
-srcDir = ".yukon/reference-generated/riscv"
+srcDir = ".yukon/reference-generated/dim-2"
 roots = ["RiscvReference"]
 
 [[lean_lib]]
 name = "RiscvMain"
-srcDir = "submission-riscv"
+srcDir = "submissions/dim-2"
 roots = ["RiscvMain"]
 
 [[lean_lib]]
+name = "Submission"
+srcDir = "submissions/dim-2"
+globs = ["Submission.+"]
+
+[[lean_lib]]
 name = "RiscvCandidate"
-srcDir = "submission-riscv"
+srcDir = "incumbent"
 globs = ["RiscvCandidate.+"]

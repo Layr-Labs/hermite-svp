@@ -86,14 +86,16 @@ class RiscvArtifact:
     def byte_size(self):
         return 4 * len(self.code) + len(self.data)
 
-    def lean_source(self):
+    def lean_source(self, track):
+        dimension = get_track(track).dimension
         code_lines, code_root = packed_declarations(self.code, "code")
         data_lines, data_root = packed_declarations(self.data, "data")
         return "\n".join([
             "import Challenge", "",
-            "/-! Generated from validated submission-riscv/programs.json.",
+            "/-! Generated from the selected track and validated programs.json.",
             "Code entries are exact 32-bit instruction words; data entries are bytes. -/",
             "namespace HermiteSVP.RiscvArtifact", "",
+            f"def dimension : Nat := {dimension}", "",
             *code_lines, *data_lines, "",
             "def image : HermiteSVP.Riscv.Image where",
             f"  code := {code_root}.map (BitVec.ofNat 32)",
@@ -122,12 +124,10 @@ def parse_riscv_artifact(raw):
     return RiscvArtifact(raw, tuple(code), tuple(data))
 
 
-def load_artifact(path, track="riscv"):
-    get_track(track)
+def load_artifact(path):
     return parse_riscv_artifact(read_regular_file(Path(path), MAX_MANIFEST_BYTES))
 
 
-def placeholder_artifact(track="riscv"):
+def placeholder_artifact():
     """Trusted setup fixture only; no editable submission enters the Docker image."""
-    get_track(track)
     return parse_riscv_artifact(b'{"code":[115],"data":[]}')

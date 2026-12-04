@@ -1,111 +1,58 @@
 # Hermite-SVP on RISC-V
 
-Supply an RV64IM program and a Lean proof that it finds a sufficiently short
-nonzero vector for every full-rank integer basis in dimensions 1 through 8
-with entry magnitudes below $2^{16}$. This standalone Yukon benchmark scores the proved
-worst-case cycle bound. Lower is better.
+Choose a lattice dimension from **2 through 1024**. Each dimension has its own Yukon track and leaderboard. Submit an RV64IM program that finds a short nonzero vector for every admitted basis of that dimension. The score is its **proved worst-case cycle bound**. Lower is better.
 
-The [challenge statement](theorem/Challenge.lean) defines the input family,
-output requirement, and cycle certificate. The [executor](theorem/RiscvMachine.lean)
-defines the RV64IM instructions and cycle prices. The [included submission](submission-riscv/README.md)
-contains a program image and its proof.
+All 1,023 tracks instantiate one [Lean challenge statement](theorem/Challenge.lean). For example, `dim-64` checks `RiscvDimensionCertificate 64 image cycleBound`. A proof covering several dimensions can be reused on each applicable track. Programs and scores can differ across dimensions.
 
 ## Lattice guarantee
 
-An input is a full-rank integer matrix $B\in\mathbb Z^{n\times n}$. Its columns
-generate the lattice $B\mathbb Z^n$, whose covolume is $|\det B|$. The program
-must halt and output integer ambient coordinates of a vector satisfying
+An input is a full-rank integer matrix $B\in\mathbb{Z}^{n\times n}$ with $|B_{ij}|<2^{16}$. Its columns generate the lattice $B\mathbb{Z}^n$, whose covolume is $|\det B|$. On **every** such basis at the selected dimension, the program must halt successfully and write the signed integer ambient coordinates of a vector satisfying
 
 $$
-0\ne v\in B\mathbb Z^n,\qquad
-\lVert v\rVert\le\sqrt n\,|\det B|^{1/n}.
+0\ne v\in B\mathbb{Z}^n,\qquad \lVert v\rVert_2\le\sqrt{n}\,|\det B|^{1/n}.
 $$
 
-Membership means $v=Bz$ for some integer vector $z$. The vector must actually
-be written by the submitted program. The length condition is expressed exactly
-using integer arithmetic:
+The verifier expresses the length inequality exactly over integers. The theorem `lengthBound_iff` proves the equivalence.
 
 $$
-\left(\sum_{i=1}^{n}v_i^2\right)^n\le n^n(\det B)^2.
+\left(\sum_{i=1}^n v_i^2\right)^n \le n^n(\det B)^2.
 $$
 
-`lengthBound_iff` proves that this test is equivalent to the Euclidean formula.
-`ShortVector` requires all three properties for each admitted input.
+## Machine and cycle budget
 
-## Worst-case RISC-V cycles
+A submission claims an integer bound $1\le C\le 2^{48}$. The same image must solve every admitted input of the selected dimension within $C$ modeled cycles, including HALT. The executor has 64 GiB of addressable memory. The combined code and embedded data must occupy strictly less than 1 MiB. Integer multiplication, division and remainder cost four cycles. Other ordinary instructions and successful HALT cost one. [RV64IM executor and cycle prices](theorem/RiscvMachine.lean)
 
-One RV64IM instruction image must solve **every** nonsingular integer matrix with
-$1\le n\le8$ and $|B_{ij}|<2^{16}$. Negative entries are allowed; this is 16
-magnitude bits, rather than a signed 16-bit range. The score is a positive integer
-cycle bound $C\le2^{48}$, proved to hold uniformly over that entire input family.
-There is no average-case test set or asymptotic runtime claim in this track.
-
-The executor adapts [commit.golf](https://github.com/Layr-Labs/commit.golf)'s
-RV64IM machinery, including its pinned `riscv-zkvm` decoder and instruction
-semantics, W-suffixed operations, alignment and memory checks, and cycle prices.
-It retains 64 GiB of addressable memory and a combined code/data image size
-strictly below 1 MiB. Integer multiplication, division, and remainder cost four
-modeled cycles; other ordinary instructions cost one. Successful HALT costs one.
-These prices are part of the formal model, not measurements of a physical CPU.
-
-The only permitted syscall is HALT: `ECALL` with `t0 = 1` and `a0 = 0` succeeds.
-A nonzero exit code fails. Oracle, randomness, and every other syscall fail.
-Invalid instructions, misaligned or out-of-bounds memory accesses, and exhausted
-instruction fuel fail. All computation must be performed by the delivered image.
-
-The ABI is fixed:
-
-| Location | Meaning |
+| Location on entry | Meaning |
 | --- | --- |
-| PC `0x1000` | First instruction in the immutable code image |
-| Memory `0x10000` | Unsigned 64-bit dimension, then $n^2$ signed 64-bit matrix entries, row-major |
-| Memory `0x20000` | $n$ signed 64-bit output coordinates |
-| `a0` / `x10` initially | Input address `0x10000` |
-| `a1` / `x11` initially | Output address `0x20000` |
-| `a2` / `x12` initially | Dimension |
-| `sp` / `x2` initially | Base of the image's embedded data at the top of memory |
+| PC `0x1000` | First instruction in the immutable image |
+| `a0` / `x10` = `0x10000` | Unsigned 64-bit dimension followed by $n^2$ signed 64-bit matrix entries in row-major order |
+| `a1` / `x11` | Address of the buffer for $n$ signed 64-bit output coordinates. `0x20000` on dimensions 2–8 and `0x1000000` on dimensions 9–1024 |
+| `a2` / `x12` | Selected dimension |
+| `sp` / `x2` | Start of the embedded data at the top of memory |
 
-Words use little-endian bytes and two's-complement signed coordinates. Other
-registers and memory start at zero except the literal input and embedded image
-data. The output is always read from its fixed buffer, regardless of the final
-register contents. Both input and output buffers must be disjoint from embedded
-data. The input may be overwritten as working memory.
+Words are little-endian and signed values use two’s complement. The judge reads the output at its original buffer address. Input memory may be used as scratch. Only HALT (`ECALL` with `t0 = 1` and `a0 = 0`) can succeed. Other syscalls, invalid instructions, failed memory checks and exhausted instruction fuel fail the execution.
 
-`RiscvCertificate image cycleBound` requires a nonempty valid image, an admitted
-cycle claim, and a successful execution producing a qualifying vector within
-that many cycles for every admitted basis. The cycle claim also supplies the
-instruction fuel: every successful instruction costs at least one cycle.
+## Submit for one dimension
 
-## Submission files
+Each track has one editable directory, `submissions/dim-N/`. For example, a `dim-64` submission consists of the following files under `submissions/dim-64/`.
 
-Solvers may edit `submission-riscv/`. It must contain the instruction image in
-`programs.json`, a score claim in `claim.json`, and a Lean proof in
-`RiscvMain.lean`. Helper modules can go in `RiscvCandidate/`. An optional
-`README.md` may explain the submission. Each expanded submission is limited to
-32 MiB. Submitted `.olean` files, symlinks, and special files are rejected.
+| File | Contents |
+| --- | --- |
+| `programs.json` | A nonempty `code` array of unsigned 32-bit instruction encodings and a `data` array of unsigned bytes |
+| `claim.json` | One positive integer bound, e.g. `{"cycles": 1000000}` |
+| `RiscvMain.lean` | The cycle certificate and the theorem binding the certified image to the delivered program |
+| `Submission/*.lean` | Optional proof helpers, including nested modules |
+| `README.md` | Optional submission notes |
 
-`claim.json` contains one positive integer, for example
+Each expanded submission is limited to 32 MiB. The verifier accepts regular source files only. It generates `RiscvArtifact.image` from `programs.json` and `RiscvArtifact.dimension` from the selected track. The public theorem header must spell the dimension as a numeral, e.g. `theorem certificate : RiscvDimensionCertificate 64 image cycleBound := by` for `dim-64`. Comparator matches that statement against the trusted reference. The proof body can use shared lemmas and `RiscvArtifact.dimension`. The reference also fixes the bound from `claim.json`. Comparator checks both required theorems, admitting only `propext`, `Classical.choice` and `Quot.sound`.
 
-```json
-{"cycles": 1000000}
-```
+Dimensions 2–8 include a starter with a bound of **13,835,494 cycles**. These seven entries reuse the same program and one existing proof covering dimensions 1–8. The declarations in [the dimension-8 submission](submissions/dim-8/RiscvMain.lean) show how to specialize that proof to a track. [Incumbent algorithm and proof](incumbent/README.md)
 
-Its `programs.json` contains `code`, a nonempty array of unsigned 32-bit
-instruction encodings, and `data`, an array of unsigned bytes. Their combined
-size is `4 * code.length + data.length`, strictly below $2^{20}$ bytes.
-See the [checked-in cycle claim](submission-riscv/claim.json) for the value
-used by the current submission.
+Dimensions 9–1024 start **unsolved**. On import, Yukon’s scalar leaderboard needs a numeric baseline. An empty track starts at **281,474,976,710,657** ($2^{48}+1$), labeled `unsolved` in the score metrics. This marker carries no program or proof. The first accepted program replaces it with a certified score of at most $2^{48}$. If a track already contains an entry, the baseline workflow verifies that entry in full.
 
-The verifier generates an immutable `RiscvArtifact` module from the delivered
-JSON. The proof must establish the cycle certificate and an equality binding
-the certified image to `RiscvArtifact.image`. The only Comparator definition
-hole is the candidate image. The reference fixes the machine semantics,
-input domain, vector condition, generated artifact, and cycle bound.
+## Build and verify
 
-## Build, verify, and CI
-
-Lean, Mathlib, and the RISC-V dependency are pinned. Compile the protected
-statements and regressions with:
+Build the shared statement and run the regression tests from the repository root.
 
 ```sh
 lake exe cache get
@@ -113,38 +60,28 @@ lake build
 python3 -m unittest discover -s .yukon -p 'test_*.py'
 ```
 
-Generate the submitted image module and compile its proof locally:
+To work on a track locally, select the same track when generating the program module and when building the proof. This example uses the checked-in dimension-8 entry.
 
 ```sh
-python3 .yukon/generate_artifact.py
-lake build RiscvMain
+track=dim-8
+python3 .yukon/verify.py check-submission --track "$track"
+python3 .yukon/generate_artifact.py --track "$track"
+lake -f ".yukon/$track/lakefile.toml" build +RiscvMain:olean
 ```
 
-Generated files are ignored by Git and never trusted by official verification.
-The verifier independently regenerates artifacts and specializes the fixed
-reference template from the submitted cycle claim. Reference `sorry`
-placeholders specify required theorems; candidate proofs must be complete.
-
-Official verification requires Linux x86-64, Docker, Bubblewrap, Git, and
-Zstandard. Run the following commands from a Yukon checkout.
+Official verification requires Linux x86-64, Docker and Bubblewrap. From a Yukon checkout for the selected track, run `yukon setup` and `yukon run`. The equivalent commands for a plain Git checkout are
 
 ```sh
-yukon setup
-yukon run
+bash .yukon/setup.sh --track dim-8
+bash .yukon/run.sh --track dim-8
 ```
 
-Each run independently compiles the reference and candidate in isolated
-containers. Comparator rechecks their exported declarations, allowing only
-`propext`, `Quot.sound`, and `Classical.choice`. Candidate `sorryAx` and extra
-axioms are rejected. Successful verification writes `.yukon/riscv/score.json` and
-`.yukon/riscv/accepted.json`. Failed attempts clear stale results.
+The verifier compiles the reference and candidate in separate containers and checks their exported declarations. Acceptance writes `.yukon/dim-8/dim-8-score.json` and `.yukon/dim-8/accepted.json` for this example. Each dimension has its own output paths.
 
-Yukon dispatches the [benchmark workflow](.github/workflows/benchmark.yml)
-on `blacksmith-16vcpu-ubuntu-2404`. A successful run uploads the score and
-receipt in `hermite-svp-riscv-score`. The [Test PR workflow](.github/workflows/test-pr.yml)
-runs the same verifier on the PR head commit. For same-repository `submissions/`
-PRs that change only `submission-riscv/`, Yukon handles verification through its
-own dispatch. Manual Test PR runs always execute the benchmark.
+The [schema-v2 manifest](benchmark.json) is generated from the dimension roster. After changing the track configuration, run `python3 .yukon/generate_manifest.py`. `python3 .yukon/generate_manifest.py --check` detects drift. The shared [benchmark workflow](.github/workflows/benchmark.yml) evaluates one dimension per Yukon dispatch. The [Test PR workflow](.github/workflows/test-pr.yml) checks edited entries and exercises dimension 8 when the shared harness changes. Yukon handles score verification for its own single-track submission branches.
 
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSE](LICENSE) for
-sources and licensing.
+### Import into Yukon
+
+Import this revision as a **new schema-v2 challenge**. Yukon’s in-place conversion from schema v1 requires a track with the original evaluation contract. The previous score covered dimensions 1–8 together, and each new track has a different statement and editable path. A fresh import runs one baseline workflow per dimension. Only baselines with an actual program run the proof verifier.
+
+[Third-party notices](THIRD_PARTY_NOTICES.md) · [License](LICENSE)

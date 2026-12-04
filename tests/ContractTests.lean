@@ -46,7 +46,7 @@ example : ¬ InLattice (2 • (1 : Basis 1)) ![1] := by
   norm_num [Fin.sum_univ_one] at h0
   omega
 
-/-! Every supported dimension admits a full-rank input. -/
+/-! Inputs for the existing reference program. -/
 
 example (n : Nat) (hn : 0 < n) (hmax : n ≤ riscvMaxDimension) :
     RiscvInput (1 : Basis n) := by
@@ -120,5 +120,68 @@ example : ¬ RiscvSolvesWithin rvHaltImage 3 := by
   funext i
   fin_cases i
   decide
+
+/-! Fixed-dimension challenge tracks. -/
+
+private theorem identity_input (n : Nat) : RiscvDimensionInput (1 : Basis n) := by
+  refine ⟨by simp, ?_⟩
+  intro i j
+  by_cases hij : i = j
+  · subst j
+    norm_num [riscvEntryBits]
+  · simp [hij, riscvEntryBits]
+
+example : SupportedDimension 2 ∧ SupportedDimension 1024 := by
+  unfold SupportedDimension
+  decide
+
+example (image : Riscv.Image) (cycles : Nat) :
+    ¬ RiscvDimensionCertificate 1 image cycles ∧ ¬ RiscvDimensionCertificate 1025 image cycles := by
+  constructor <;> intro h <;> have := h.1 <;> unfold SupportedDimension at this <;> omega
+
+example : ¬ RiscvDimensionInput (0 : Basis 2) := by
+  intro h
+  simpa using h.1
+
+example : ¬ RiscvDimensionInput (!![65536, 0; 0, 1] : Basis 2) := by
+  intro h
+  have boundary := h.2 0 0
+  norm_num [riscvEntryBits] at boundary
+
+example : riscvDimensionOutputBase 8 = 0x20000 ∧ riscvDimensionOutputBase 9 = 0x1000000 ∧
+    riscvDimensionBuffers 1024 = [(0x10000, 8388616), (0x1000000, 8192)] := by decide
+
+example (basis : Basis 1024) :
+    let initial := riscvDimensionInitial rvHaltImage basis
+    initial.getReg .x10 = 0x10000 ∧ initial.getReg .x11 = 0x1000000 ∧ initial.getReg .x12 = 1024 := by
+  exact ⟨rfl, rfl, rfl⟩
+
+/-! Reverse signs at two different offsets of the largest matrix. Reading the header,
+first entry of row 1, last entry, and first word past the matrix checks the RV64 ABI. -/
+private def largeBasis : Basis 1024 := fun i j =>
+  if i = 1 ∧ j = 0 then -65535 else if i = 1023 ∧ j = 1023 then 65535 else 0
+
+example :
+    let state := riscvDimensionInitial rvHaltImage largeBasis
+    state.getMem 0x10000 = 1024 ∧ state.getMem 0x12008 = BitVec.ofInt 64 (-65535) ∧
+      state.getMem 0x810000 = 65535 ∧ state.getMem 0x810008 = 0 := by decide
+
+/-! Stores through the advertised pointer are decoded at both ends of a 1024-vector. -/
+example :
+    let outputBase := riscvDimensionOutputBase 1024
+    let state := (Riscv.initialMachine.setMem 0x1000000 5).setMem 0x1001ff8 (BitVec.ofInt 64 (-7))
+    let output : Vector 1024 := riscvOutputAt outputBase state
+    output 0 = 5 ∧ output 1023 = -7 := by decide
+
+example (n : Nat) (hn : SupportedDimension n) :
+    rvHaltImage.Valid (riscvDimensionBuffers n) :=
+  riscvDimensionBuffers_valid hn.2 (by decide)
+
+example : ¬ RiscvDimensionCertificate 2 rvHaltImage 3 := by
+  intro h
+  have hnonzero := (h.2.2.2.2.2 1 (identity_input 2)).2.1.1
+  apply hnonzero
+  funext i
+  fin_cases i <;> decide
 
 end HermiteSVP.Tests
