@@ -29,11 +29,7 @@ jobs:
           persist-credentials: false
 
       - name: Validate selected track
-        run: |
-          case "$TRACK" in
-            turing|riscv) ;;
-            *) echo "Unknown track" >&2; exit 1 ;;
-          esac
+        run: test "$TRACK" = riscv
 
       - name: Test program binding, claim validation, and scoring
         run: python3 -m unittest discover -s .yukon -p 'test_*.py'

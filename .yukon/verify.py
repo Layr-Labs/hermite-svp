@@ -1,15 +1,12 @@
-"""Bind delivered machine artifacts and track-specific cost claims to Lean proofs.
+"""Bind a delivered RISC-V image and its worst-case cycle bound to a Lean proof.
 
 Adapted from the Gaussian-heuristic Docker verifier and commit.golf's program
-artifact binding. Turing scores are rational asymptotic exponents; RISC-V scores
-are integer worst-case cycle bounds. Both require independent kernel comparison.
+artifact binding.
 """
 
 import argparse
-from fractions import Fraction
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import platform
@@ -23,7 +20,7 @@ import urllib.request
 import uuid
 
 from artifact import load_artifact, read_regular_file, reject_json_constant, unique_json_object
-from tracks import TRACKS, get_track
+from tracks import RISCV, TRACKS, get_track
 
 ROOT = Path(__file__).resolve().parent.parent
 JUDGE_VERSION = "4.36.0"
@@ -35,52 +32,38 @@ FIXED_FILES = (
     ".yukon/tracks.py",
     "lean-toolchain", "lakefile.toml", "lake-manifest.json",
     "benchmark.json", "LICENSE", "THIRD_PARTY_NOTICES.md",
-    ".yukon/setup.sh", ".yukon/run.sh",
-) + tuple(path for track in TRACKS.values() for path in (track.template, track.comparator))
+    ".yukon/setup.sh", ".yukon/run.sh", RISCV.template, RISCV.comparator,
+)
 TIMEOUT = 900
-MAX_BOUND_COMPONENT = 10**18
 MAX_CYCLE_BOUND = 2**48
 MAX_SUBMISSION_BYTES = 32 * 1024 * 1024
 MAX_SOURCE_FILES = 1000
-def read_claim(path, track="turing"):
-    """Read data only: the exact integers become fixed Lean definitions."""
+
+
+def read_claim(path, track="riscv"):
+    """Validate the exact cycle bound used in the reference theorem."""
     content = read_regular_file(path, 4096)
     claim = json.loads(content, object_pairs_hook=unique_json_object,
                        parse_constant=reject_json_constant)
     selected = get_track(track)
-    expected = {"numerator", "denominator"} if selected.name == "turing" else {"cycles"}
-    if type(claim) is not dict or set(claim) != expected:
-        raise ValueError(f"{selected.source}/claim.json must contain only {sorted(expected)}.")
-    for name, value in claim.items():
-        minimum = 0 if name == "numerator" else 1
-        maximum = MAX_CYCLE_BOUND if name == "cycles" else MAX_BOUND_COMPONENT
-        if type(value) is not int or not minimum <= value <= maximum:
-            raise ValueError(f"{name} must be an integer from {minimum} through {maximum}.")
+    if type(claim) is not dict or set(claim) != {"cycles"}:
+        raise ValueError(f"{selected.source}/claim.json must contain only the cycles field.")
+    cycles = claim["cycles"]
+    if type(cycles) is not int or not 1 <= cycles <= MAX_CYCLE_BOUND:
+        raise ValueError(f"cycles must be an integer from 1 through {MAX_CYCLE_BOUND}.")
     return claim
 
 
-def specialize_reference(template, claim, track="turing"):
-    """Change only the marked numeric literals in the immutable trusted template."""
-    for name, marker, key in get_track(track).markers:
-        pattern = rf"(?m)^(def {name} : (?:Nat|ℕ) := )[0-9]+( -- yukon:{marker})$"
-        template, count = re.subn(
-            pattern, lambda match: f"{match[1]}{claim[key]}{match[2]}", template,
-        )
-        if count != 1:
-            raise ValueError(f"The trusted template must contain exactly one {marker} marker.")
-    return template
-
-
-def bound_score(claim, track="turing"):
-    """Keep cycles exact and round exponents upward, never improving a proved bound."""
-    if get_track(track).name == "riscv":
-        # Every admitted cycle bound is represented exactly by a JSON number.
-        return claim["cycles"]
-    exact = Fraction(claim["numerator"], claim["denominator"])
-    score = float(exact)
-    if Fraction.from_float(score) < exact:
-        score = math.nextafter(score, math.inf)
-    return score
+def specialize_reference(template, claim, track="riscv"):
+    """Change only the marked cycle bound in the trusted reference."""
+    get_track(track)
+    pattern = r"(?m)^(def cycleBound : (?:Nat|ℕ) := )[0-9]+( -- yukon:cycle-bound)$"
+    result, count = re.subn(
+        pattern, lambda match: f"{match[1]}{claim['cycles']}{match[2]}", template,
+    )
+    if count != 1:
+        raise ValueError("The trusted template must contain exactly one cycle-bound marker.")
+    return result
 
 
 def file_sha256(path):
@@ -91,7 +74,7 @@ def file_sha256(path):
     return digest.hexdigest()
 
 
-def source_files(surface, require_main=False, track="turing"):
+def source_files(surface, require_main=False, track="riscv"):
     """Snapshot regular Lean files, the two input manifests, and an optional README."""
     surface = Path(surface)
     if surface.is_symlink() or not surface.is_dir():
@@ -131,7 +114,7 @@ def fixed_files():
             + source_files(ROOT / "theorem") + source_files(ROOT / "tests"))
 
 
-def check_submission(track="turing"):
+def check_submission(track="riscv"):
     """Validate the selected source tree and data before starting any sandbox."""
     selected = get_track(track)
     source = ROOT / selected.source
@@ -186,7 +169,7 @@ def install_judge():
 
 
 def container(image, command, source=None, reference=None, artifact=None, build=None,
-              writable_build=False, stdout=None, track="turing"):
+              writable_build=False, stdout=None, track="riscv"):
     selected = get_track(track)
     name = f"hermite-verifier-{uuid.uuid4().hex}"
     args = [
@@ -215,7 +198,7 @@ def container(image, command, source=None, reference=None, artifact=None, build=
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
 
 
-def setup(track="turing"):
+def setup(track="riscv"):
     selected = get_track(track)
     check_submission(track)
     prerequisites()
@@ -238,7 +221,7 @@ def setup(track="turing"):
         container(image, ["lake", "--no-build", "build",
                           "+Mathlib:olean", "+Challenge:olean",
                           "+ContractTests:olean", "+RiscvMachineTests:olean",
-                          *[f"+{item.reference}:olean" for item in TRACKS.values()]], track=track)
+                          f"+{selected.reference}:olean"], track=track)
         state_path.write_text(json.dumps({
             "track": track, "image": image, "fingerprint": fingerprint(),
         }) + "\n")
@@ -252,7 +235,7 @@ def write_json_atomic(path, value):
     os.replace(output.name, path)
 
 
-def verify(track="turing"):
+def verify(track="riscv"):
     selected = get_track(track)
     # A failed new attempt must never leave a previous acceptance or score.
     success_path = ROOT / selected.state / "accepted.json"
@@ -290,7 +273,7 @@ def verify(track="turing"):
         (artifact / f"{selected.artifact}.lean").write_text(artifact_source, encoding="utf-8")
         (artifact / f"{selected.artifact}.lean").chmod(0o444)
         # Only the immutable image supplies trusted theorem text. The reference
-        # sees the generated table but never candidate Lean or candidate oleans.
+        # sees the generated image but never candidate Lean or candidate oleans.
         template = container(
             image, ["cat", f"/opt/{selected.reference}.lean.in"], stdout=subprocess.PIPE,
             track=track,
@@ -328,6 +311,7 @@ def verify(track="turing"):
             "accepted": True, "track": track, "bound": claim,
             "source_sha256": source_digest.hexdigest(),
             "program_sha256": delivered.digest,
+            "program_bytes": delivered.byte_size,
             "artifact_source_sha256": hashlib.sha256(artifact_source.encode()).hexdigest(),
             "trusted_sha256": state["fingerprint"],
             "reference_source_sha256": hashlib.sha256(reference_text.encode()).hexdigest(),
@@ -335,22 +319,21 @@ def verify(track="turing"):
             "solution_export_sha256": file_sha256(solution_export),
             "comparator_version": JUDGE_VERSION,
         }
-        result.update({"program_states": delivered.states} if track == "turing" else {
-            "program_bytes": delivered.byte_size,
-        })
         write_json_atomic(success_path, result)
         return result
 
 
-def benchmark(track="turing"):
+def benchmark(track="riscv"):
     """Score only a fresh verification, never a saved acceptance receipt."""
     selected = get_track(track)
     receipt = verify(track)
     payload = {
-        "score": bound_score(receipt["bound"], track),
+        "score": receipt["bound"]["cycles"],
         "metrics": {
             "correct": True,
             "track": track,
+            "certifiedCycles": receipt["bound"]["cycles"],
+            "programBytes": receipt["program_bytes"],
             "program_sha256": receipt["program_sha256"],
             "artifact_source_sha256": receipt["artifact_source_sha256"],
             "source_sha256": receipt["source_sha256"],
@@ -360,14 +343,6 @@ def benchmark(track="turing"):
             "verification": "Lean Comparator: track certificate and delivered-program equality",
         },
     }
-    payload["metrics"].update({
-        "exponentNumerator": str(receipt["bound"]["numerator"]),
-        "exponentDenominator": str(receipt["bound"]["denominator"]),
-        "programStates": receipt["program_states"],
-    } if track == "turing" else {
-        "certifiedCycles": receipt["bound"]["cycles"],
-        "programBytes": receipt["program_bytes"],
-    })
     write_json_atomic(ROOT / selected.state / "score.json", payload)
     return payload
 

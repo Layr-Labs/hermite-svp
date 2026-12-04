@@ -1,7 +1,7 @@
-"""Bind delivered Turing transition tables or RISC-V images to exact Lean values.
+"""Bind delivered RISC-V images to exact Lean values.
 
 Adapted from Layr-Labs/commit.golf's artifact binding (Apache-2.0).
-Modified for independently scored Turing and RISC-V Hermite-SVP programs.
+Modified for RISC-V Hermite-SVP programs.
 """
 
 from dataclasses import dataclass
@@ -11,11 +11,10 @@ import os
 from pathlib import Path
 import stat
 
-MAX_STATES = 4096
-RULES_PER_STATE = 27
+from tracks import get_track
+
 MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 MAX_PROGRAM_BYTES = 2**20
-NEXT_RADIX = MAX_STATES + 1
 
 
 def unique_json_object(pairs):
@@ -48,49 +47,15 @@ def exact_object(value, keys, label):
         raise ValueError(f"{label} must contain exactly {', '.join(keys)}.")
 
 
-def triple(value, label):
-    if (type(value) is not list or len(value) != 3
-            or any(type(digit) is not int or not 0 <= digit <= 2 for digit in value)):
-        raise ValueError(f"{label} must contain three integers from 0 through 2.")
-    return value[0] + 3 * value[1] + 9 * value[2]
-
-
-DECODER_SOURCE = """import Challenge
-
-/-! Generated from validated submission-turing/programs.json by the trusted verifier.
-Symbol codes: 0 blank, 1 zero, 2 one. Move codes: 0 left, 1 stay, 2 right.
-Rows are flattened in state order, then read-triple order 9*s0 + 3*s1 + s2.
-The small natural literals encode only the declared transition-table fields. -/
-
-namespace HermiteSVP.TuringArtifact
-
-def decodeSymbol : Nat → Symbol
-  | 0 => .blank
-  | 1 => .zero
-  | _ => .one
-
-def decodeMove : Nat → Move
-  | 0 => .left
-  | 1 => .stay
-  | _ => .right
-
-def decodeRule (packed : Nat) : Rule where
-  next := if packed % 4097 = 0 then none else some (packed % 4097 - 1)
-  write := fun index => decodeSymbol ((packed / 4097 / 3 ^ index.val) % 3)
-  move := fun index => decodeMove ((packed / (4097 * 27) / 3 ^ index.val) % 3)
-
-"""
-
-
-def packed_declarations(rules, prefix="rules"):
+def packed_declarations(values, prefix):
     """Bound each list literal and use balanced joins to avoid deep elaboration."""
     lines = []
     names = []
-    if not rules:
+    if not values:
         return [f"def {prefix}_empty : List Nat := []"], f"{prefix}_empty"
-    for index in range(0, len(rules), 32):
+    for index in range(0, len(values), 32):
         name = f"{prefix}_{index // 32}"
-        lines.append(f"def {name} : List Nat := [{', '.join(map(str, rules[index:index + 32]))}]")
+        lines.append(f"def {name} : List Nat := [{', '.join(map(str, values[index:index + 32]))}]")
         names.append(name)
     level = 0
     while len(names) > 1:
@@ -105,56 +70,6 @@ def packed_declarations(rules, prefix="rules"):
         names = next_names
         level += 1
     return lines, names[0]
-
-
-@dataclass(frozen=True)
-class Artifact:
-    raw: bytes
-    states: int
-    packed_rules: tuple[int, ...]
-
-    @property
-    def digest(self):
-        return hashlib.sha256(self.raw).hexdigest()
-
-    def lean_source(self):
-        lines, root = packed_declarations(self.packed_rules)
-        return DECODER_SOURCE + "\n".join([
-            *lines, "",
-            f"def program : HermiteSVP.Program := {root}.map decodeRule",
-            "", "end HermiteSVP.TuringArtifact", "",
-        ])
-
-
-def parse_artifact(raw):
-    if len(raw) > MAX_MANIFEST_BYTES:
-        raise ValueError("programs.json exceeds 16 MiB.")
-    try:
-        value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_json_object,
-                           parse_constant=reject_json_constant)
-    except RecursionError as error:
-        raise ValueError("programs.json nesting is too deep.") from error
-    exact_object(value, ("states",), "programs.json")
-    states = value["states"]
-    if type(states) is not list or not 1 <= len(states) <= MAX_STATES:
-        raise ValueError("states must be an array containing 1 through 4096 states.")
-    packed = []
-    for state_index, rows in enumerate(states):
-        if type(rows) is not list or len(rows) != RULES_PER_STATE:
-            raise ValueError(f"State {state_index} must contain exactly 27 transition rules.")
-        for row_index, rule in enumerate(rows):
-            label = f"states[{state_index}][{row_index}]"
-            exact_object(rule, ("next", "write", "move"), label)
-            next_state = rule["next"]
-            if next_state is not None and (
-                type(next_state) is not int or not 0 <= next_state < len(states)
-            ):
-                raise ValueError(f"{label}.next must be null or a valid state index.")
-            writes = triple(rule["write"], f"{label}.write")
-            moves = triple(rule["move"], f"{label}.move")
-            next_code = 0 if next_state is None else next_state + 1
-            packed.append(next_code + NEXT_RADIX * (writes + 27 * moves))
-    return Artifact(raw, len(states), tuple(packed))
 
 
 @dataclass(frozen=True)
@@ -207,18 +122,12 @@ def parse_riscv_artifact(raw):
     return RiscvArtifact(raw, tuple(code), tuple(data))
 
 
-def load_artifact(path, track="turing"):
-    from tracks import get_track
+def load_artifact(path, track="riscv"):
     get_track(track)
-    parser = parse_artifact if track == "turing" else parse_riscv_artifact
-    return parser(read_regular_file(Path(path), MAX_MANIFEST_BYTES))
+    return parse_riscv_artifact(read_regular_file(Path(path), MAX_MANIFEST_BYTES))
 
 
-def placeholder_artifact(track="turing"):
+def placeholder_artifact(track="riscv"):
     """Trusted setup fixture only; no editable submission enters the Docker image."""
-    from tracks import get_track
     get_track(track)
-    if track == "riscv":
-        return parse_riscv_artifact(b'{"code":[115],"data":[]}')
-    rule = {"next": None, "write": [0, 0, 0], "move": [1, 1, 1]}
-    return parse_artifact(json.dumps({"states": [[rule] * RULES_PER_STATE]}).encode())
+    return parse_riscv_artifact(b'{"code":[115],"data":[]}')

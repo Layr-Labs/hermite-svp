@@ -23,7 +23,7 @@ class WorkflowTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/benchmark.yml").read_text()
         self.assertEqual(manifest["schemaVersion"], 2)
         self.assertEqual(set(manifest), {"schemaVersion", "name", "tracks"})
-        self.assertEqual([track["name"] for track in manifest["tracks"]], ["turing", "riscv"])
+        self.assertEqual([track["name"] for track in manifest["tracks"]], ["riscv"])
         for track in manifest["tracks"]:
             name = track["name"]
             self.assertEqual(track["editablePaths"], [f"submission-{name}"])
@@ -53,14 +53,12 @@ class WorkflowTests(unittest.TestCase):
         dockerfile = (ROOT / ".yukon/Dockerfile").read_text()
         self.assertIn("COPY tests/ tests/", dockerfile)
         self.assertIn("+ContractTests:olean", dockerfile)
-        self.assertIn("+TuringReference:olean", dockerfile)
         self.assertIn("+RiscvReference:olean", dockerfile)
         self.assertNotIn("COPY submission", dockerfile)
         import verify
         self.assertTrue(all(path in verify.fixed_files() for path in (ROOT / "tests").rglob("*.lean")))
         self.assertTrue(all(path in verify.fixed_files() for path in (ROOT / "theorem").rglob("*.lean")))
-        for track in ("Turing", "Riscv"):
-            self.assertIn(ROOT / f".yukon/{track}Reference.lean.in", verify.fixed_files())
+        self.assertIn(ROOT / ".yukon/RiscvReference.lean.in", verify.fixed_files())
 
 
 if __name__ == "__main__":
