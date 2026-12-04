@@ -2317,10 +2317,10 @@ def code : List (BitVec 32) := [
   0x00008067, -- jalr 0 1 0
   -- lc (fused Lovász test: sign of 96*N - p_k*d_k^2 by one signed-carry pass, no products stored):
   0x00399293, -- slli 5 19 3
-  0x313f44b7, -- lui 9 201716
-  0x24848493, -- addi 9 9 584
+  0x323f44b7, -- lui 9 205812
+  0x34948493, -- addi 9 9 841
   0x02049493, -- slli 9 9 32
-  0x4f556337, -- lui 6 324950
+  0x4e546337, -- lui 6 320838
   0x90030313, -- addi 6 6 -1792
   0x006484b3, -- add 9 9 6
   0x0054d4b3, -- srl 9 9 5
