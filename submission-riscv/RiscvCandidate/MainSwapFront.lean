@@ -47,7 +47,7 @@ theorem run_front (state : State) (n k : Nat) (values : Values) (denBits : Nat) 
     (basisSmall : ∀ c, c<n →
       (values.basis k c).natAbs ≤ 2^19 ∧ (values.basis (k-1) c).natAbs ≤ 2^19)
     (prefixSmall : ∀ c, c<k-1 →
-      (values.coefficient k c).natAbs ≤ 2^210 ∧ (values.coefficient (k-1) c).natAbs ≤ 2^210) :
+      (values.coefficient k c).natAbs ≤ 2^(35*c+34) ∧ (values.coefficient (k-1) c).natAbs ≤ 2^(35*c+34)) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles ≤ swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + swapRowsBudget n k ∧
       FrontResult state finish n k values := by
   have bound : k<8 := by omega

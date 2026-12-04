@@ -535,7 +535,7 @@ theorem native_swap_row_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
     (∀ r c : Fin n,
       ((((nativeOuter basis hn fuel).state.sizeReduce k.val).b.getRow r).get c).natAbs ≤ 2^19) ∧
     (∀ r : Fin n, r.val ≤ k.val → ∀ c : Fin n, c.val < r.val → c.val + 1 < k.val →
-      ((((nativeOuter basis hn fuel).state.sizeReduce k.val).ν.getRow r).get c).natAbs ≤ 2^210) := by
+      ((((nativeOuter basis hn fuel).state.sizeReduce k.val).ν.getRow r).get c).natAbs ≤ 2^(35*c.val+34)) := by
   let s := (nativeOuter basis hn fuel).state
   have good := nativeOuter_good basis hn independent fuel
   constructor
@@ -565,7 +565,10 @@ theorem native_swap_row_bounds {n : Nat} (hn : 0 < n) (nle : n ≤ 8)
         unfold reductionDivisor at e
         rw [LLLState.sizeReduce_d] at e
         exact e
-    change (((s.sizeReduce k.val).ν.getRow r).get c).natAbs ≤ 2^210
+    change (((s.sizeReduce k.val).ν.getRow r).get c).natAbs ≤ 2^(35*c.val+34)
+    have e2 : 2 ^ (35 * (c.val + 1)) = 2 * 2 ^ (35 * c.val + 34) := by
+      rw [show 35 * (c.val + 1) = (35 * c.val + 34) + 1 by ring, pow_succ]; ring
+    have cap2 : s.d.get ⟨c.val+1, Nat.succ_lt_succ c.isLt⟩ ≤ 2 * 2 ^ (35 * c.val + 34) := d.trans (le_of_eq e2)
     omega
 
 end HermiteSVP.RiscvCandidate

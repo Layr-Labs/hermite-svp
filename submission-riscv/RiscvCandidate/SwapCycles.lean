@@ -178,7 +178,7 @@ theorem swapLaterSplit_le {k denBits P N : Nat} (pCap : P ≤ gramDetBits (k - 1
 
 /-- Exchange of the two basis rows (19-bit coordinates) and of the two
 coefficient prefixes before column `k-1` (210-bit entries), both loop entries included. -/
-def swapRowsBudget (n k : Nat) : Nat := 18 + 15 * n + 39 * (k - 1)
+def swapRowsBudget (n k : Nat) : Nat := 19 + 7 * n + 21 * (k - 1) + 2 * (k - 1) * (k - 2)
 
 def swapContinuationBudget (n k denBits : Nat) : Nat :=
   swapPivotDivisionBudget k denBits + swapPivotCopyBudget denBits + swapRowsBudget n k + 6 + (if k + 1 < n then 13 else 0) + swapLaterSplitBudget k denBits * (n - (k + 1))

@@ -299,6 +299,133 @@ theorem run_cells (G W A Δ N : Nat) (hW8 : 8 * W ≤ 4096) (hNΔ : N ≤ Δ) (h
         rw [frame4 address (fun c h1 h2 => outside c (by omega) h2), mem_pc, mem2,
           frame1 address (fun i hi => outside c0 le_rfl (by omega) i hi)]
 
+/-! ### The unrolled coefficient cells (image 4177..4356) -/
+
+/-- Start of the block of coefficient cell `c` (it swaps `c + 4` words). -/
+def Gc (c : Nat) : Nat := 4177 + 20 * c + 2 * c * (c - 1)
+
+theorem Gc_succ (c : Nat) : Gc (c + 1) = Gc c + 4 * (c + 4) + 4 := by
+  unfold Gc
+  cases c with
+  | zero => rfl
+  | succ c => simp only [Nat.add_sub_cancel]; ring
+
+theorem Gc_le (c : Nat) (hc : c ≤ 5) : Gc c ≤ 4317 := by
+  interval_cases c <;> decide
+
+/-- Cycles of the cell blocks `c0, …, c0 + cnt - 1` and the exit jump. -/
+def cellRun : Nat → Nat → Nat
+  | _, 0 => 1
+  | c, n + 1 => 4 * c + 19 + cellRun (c + 1) n
+
+theorem cellRun_le (N : Nat) (hN : N ≤ 6) (h : 0 < N) : cellRun 0 N ≤ 1 + 19 * N + 2 * N * (N - 1) := by
+  interval_cases N <;> decide
+
+theorem decU (c : Nat) (hc : c ≤ 5) : GroupsDecoded (Gc c) (c + 4) ∧
+    (fastCode (Gc c + 4 * (c + 4))).bind decodeInstruction = some (.base (.ADD .x5 .x5 .x9)) ∧
+    (fastCode (Gc c + 4 * (c + 4) + 1)).bind decodeInstruction = some (.base (.ADD .x6 .x6 .x9)) ∧
+    (fastCode (Gc c + 4 * (c + 4) + 2)).bind decodeInstruction = some (.base (.BNE .x5 .x8 8)) ∧
+    ∃ off, (fastCode (Gc c + 4 * (c + 4) + 3)).bind decodeInstruction = some (.base (.JAL .x0 off)) ∧
+      BitVec.ofNat 64 (4096 + 4 * (Gc c + 4 * (c + 4) + 3)) + signExtend21 off = BitVec.ofNat 64 (4096 + 4 * 2342) := by
+  interval_cases c <;>
+    exact ⟨fun i hi => by interval_cases i <;> exact ⟨by decide, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, _, rfl, by decide⟩
+
+theorem run_cellsU (A Δ N : Nat) (hN : N ≤ 6) (hNΔ : N ≤ Δ) (hΔ : 1 ≤ Δ) (hA : A + Δ + N ≤ 288) :
+    ∀ (cnt c0 : Nat) (s : State), c0 + cnt = N → 0 < cnt →
+      s.pc = BitVec.ofNat 64 (4096 + 4 * Gc c0) →
+      s.getReg .x5 = workSlot (A + c0) → s.getReg .x6 = workSlot (A + Δ + c0) →
+      s.getReg .x8 = workSlot (A + N) → s.getReg .x9 = 4096#64 →
+      ∃ f, Runs Program.image s f (cellRun c0 cnt) (cellRun c0 cnt) ∧
+        f.pc = BitVec.ofNat 64 (4096 + 4 * 2342) ∧
+        (∀ reg, reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x10 → reg ≠ .x11 → f.getReg reg = s.getReg reg) ∧
+        (∀ c, c0 ≤ c → c < N → Swapped s f (A + c) (A + Δ + c) (c + 4)) ∧
+        (∀ address, (∀ c, c0 ≤ c → c < N → ∀ i < c + 4, address ≠ wordAddress (workSlot (A + c)) (8 * i) ∧
+            address ≠ wordAddress (workSlot (A + Δ + c)) (8 * i)) → f.getMem address = s.getMem address) := by
+  intro cnt
+  induction cnt with
+  | zero => intro c0 s h0 h; omega
+  | succ cnt ih =>
+    intro c0 s total _ pc r5 r6 r8 r9
+    have hc0 : c0 ≤ 5 := by omega
+    obtain ⟨dec, dA, dB, dC, off, dJ, hJ⟩ := decU c0 hc0
+    have hG := Gc_le c0 hc0
+    obtain ⟨s1, run1, pc1, reg1, swap1, frame1⟩ :=
+      run_groups (Gc c0) (c0 + 4) (A + c0) (A + Δ + c0) (by omega) (by omega) (by omega) (by omega) (by omega)
+        dec s pc r5 r6 (c0 + 4) le_rfl
+    have runA := run_adv s1 (Gc c0 + 4 * (c0 + 4)) (by omega) pc1 dA dB
+    have fA := adv_fields s1
+    let s2 := adv s1
+    have x5' : s2.getReg .x5 = workSlot (A + (c0 + 1)) := by
+      rw [fA.2.1, reg1 .x5 (by decide) (by decide), r5, reg1 .x9 (by decide) (by decide), r9, workSlot_succ]; rfl
+    have x6' : s2.getReg .x6 = workSlot (A + Δ + (c0 + 1)) := by
+      rw [fA.2.2.1, reg1 .x6 (by decide) (by decide), r6, reg1 .x9 (by decide) (by decide), r9, workSlot_succ]; rfl
+    have x8' : s2.getReg .x8 = workSlot (A + N) := by
+      rw [fA.2.2.2.1 .x8 (by decide) (by decide), reg1 .x8 (by decide) (by decide), r8]
+    have pc2 : s2.pc = BitVec.ofNat 64 (4096 + 4 * (Gc c0 + 4 * (c0 + 4) + 2)) := by
+      rw [fA.1, pc1]; bv_omega
+    have reg2 : ∀ reg, reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x10 → reg ≠ .x11 → s2.getReg reg = s.getReg reg := by
+      intro reg a b c d; rw [fA.2.2.2.1 reg a b, reg1 reg c d]
+    have mem2 : ∀ address, s2.getMem address = s1.getMem address := fA.2.2.2.2
+    have cellNe : ∀ c c' i j, c < N → c' < N → i < 9 → j < 9 → (c ≠ c' ∨ i ≠ j) →
+        wordAddress (workSlot (A + c)) (8 * i) ≠ wordAddress (workSlot (A + c')) (8 * j) ∧
+        wordAddress (workSlot (A + Δ + c)) (8 * i) ≠ wordAddress (workSlot (A + Δ + c')) (8 * j) := by
+      intro c c' i j hc hc' hi hj h
+      exact ⟨slot_word_ne _ _ _ _ (by omega) (by omega) (by omega) (by omega) (by omega),
+        slot_word_ne _ _ _ _ (by omega) (by omega) (by omega) (by omega) (by omega)⟩
+    have crossNe : ∀ c c' i j, c < N → c' < N → i < 9 → j < 9 →
+        wordAddress (workSlot (A + c)) (8 * i) ≠ wordAddress (workSlot (A + Δ + c')) (8 * j) := by
+      intro c c' i j hc hc' hi hj
+      exact slot_word_ne _ _ _ _ (by omega) (by omega) (by omega) (by omega) (by omega)
+    by_cases last : cnt = 0
+    · subst last
+      have run3 := run_bne_fall s2 (Gc c0 + 4 * (c0 + 4) + 2) .x5 .x8 8 pc2 (by omega) dC (by
+        rw [x5', x8', show c0 + 1 = N by omega])
+      let s3 := s2.setPC (BitVec.ofNat 64 (4096 + 4 * (Gc c0 + 4 * (c0 + 4) + 2 + 1)))
+      have runJ := run_jal0' s3 (Gc c0 + 4 * (c0 + 4) + 3) off (by rw [pc_set]) (by omega) dJ
+      have run := ((run1.thenDo runA).thenDo run3).thenDo runJ
+      rw [show 4 * (c0 + 4) + 2 + 1 + 1 = cellRun c0 (0 + 1) by simp [cellRun]; ring] at run
+      refine ⟨_, run, ?_, ?_, ?_, ?_⟩
+      · rw [jal0_pc', pc_set, ← hJ]
+      · intro reg a b c d; rw [jal0_regs', reg_pc, reg2 reg a b c d]
+      · intro c h1 h2 i hi
+        have hc : c = c0 := by omega
+        subst hc
+        rw [jal0_mem', jal0_mem', mem_pc, mem_pc, mem2, mem2]; exact swap1 i hi
+      · intro address outside
+        rw [jal0_mem', mem_pc, mem2, frame1 address (fun i hi => outside c0 le_rfl (by omega) i hi)]
+    · have run3 := run_bne_taken s2 (Gc c0 + 4 * (c0 + 4) + 2) .x5 .x8 8 pc2 (by omega) dC (by
+        rw [x5', x8']; exact workSlot_ne _ _ (by omega) (by omega) (by omega))
+      let s3 := s2.setPC (s2.pc + signExtend13 8)
+      have pc3 : s3.pc = BitVec.ofNat 64 (4096 + 4 * Gc (c0 + 1)) := by
+        show s2.pc + _ = _
+        rw [pc2, Gc_succ, show signExtend13 (8 : BitVec 13) = 8#64 by decide]
+        bv_omega
+      obtain ⟨f, run4, pc4, reg4, swap4, frame4⟩ :=
+        ih (c0 + 1) s3 (by omega) (by omega) pc3 (by rw [reg_pc, x5']) (by rw [reg_pc, x6'])
+          (by rw [reg_pc, x8']) (by rw [reg_pc, reg2 .x9 (by decide) (by decide) (by decide) (by decide), r9])
+      have run := ((run1.thenDo runA).thenDo run3).thenDo run4
+      rw [show 4 * (c0 + 4) + 2 + 1 + cellRun (c0 + 1) cnt = cellRun c0 (cnt + 1) by simp [cellRun]; ring] at run
+      refine ⟨f, run, pc4, ?_, ?_, ?_⟩
+      · intro reg a b c d; rw [reg4 reg a b c d, reg_pc, reg2 reg a b c d]
+      · intro c h1 h2 i hi
+        by_cases e : c = c0
+        · subst e
+          obtain ⟨e1, e2⟩ := swap1 i hi
+          refine ⟨?_, ?_⟩
+          · rw [frame4 _ (fun c' h1' h2' j hj => ⟨(cellNe c c' i j h2 h2' (by omega) (by omega) (Or.inl (by omega))).1,
+              crossNe c c' i j h2 h2' (by omega) (by omega)⟩), mem_pc, mem2, e1]
+          · rw [frame4 _ (fun c' h1' h2' j hj => ⟨fun h => crossNe c' c j i h2' h2 (by omega) (by omega) h.symm,
+              (cellNe c c' i j h2 h2' (by omega) (by omega) (Or.inl (by omega))).2⟩), mem_pc, mem2, e2]
+        · obtain ⟨e1, e2⟩ := swap4 c (by omega) h2 i hi
+          refine ⟨?_, ?_⟩
+          · rw [e1, mem_pc, mem2, frame1 _ (fun j hj => ⟨fun h => crossNe c0 c j i (by omega) h2 (by omega) (by omega) h.symm,
+              (cellNe c c0 i j h2 (by omega) (by omega) (by omega) (Or.inl e)).2⟩)]
+          · rw [e2, mem_pc, mem2, frame1 _ (fun j hj => ⟨(cellNe c c0 i j h2 (by omega) (by omega) (by omega) (Or.inl e)).1,
+              crossNe c c0 i j h2 (by omega) (by omega) (by omega)⟩)]
+      · intro address outside
+        rw [frame4 address (fun c h1 h2 => outside c (by omega) h2), mem_pc, mem2,
+          frame1 address (fun i hi => outside c0 le_rfl (by omega) i hi)]
+
 /-! ### Moving a stored integer with its words -/
 
 theorem storesInt_move (s0 s1 : State) (X Y : Nat) (v : Int) (bits W : Nat)
@@ -435,11 +562,9 @@ theorem run_setupC (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 
   · intro i; fin_cases i <;> rfl
   · intro i; fin_cases i <;> rfl
 
-theorem decB : GroupsDecoded 2281 3 := by
+theorem decB : GroupsDecoded 2281 1 := by
   intro i hi; interval_cases i <;> exact ⟨by decide, rfl, rfl, rfl, rfl⟩
 
-theorem decC : GroupsDecoded 2303 9 := by
-  intro i hi; interval_cases i <;> exact ⟨by decide, rfl, rfl, rfl, rfl⟩
 
 /-! ### Exit (2342, 2343) -/
 
@@ -480,42 +605,54 @@ def PrefixCell (k slot : Nat) : Prop := ∃ c < k - 1, slot = 64 + 8 * (k - 1) +
 theorem run_middle (state : State) (n k : Nat) (positive : 0 < k) (hk : k < n) (hn : n ≤ 8)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 2273))
     (r20 : state.getReg .x20 = BitVec.ofNat 64 (k - 1)) (r18 : state.getReg .x18 = BitVec.ofNat 64 n) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 15 + 15 * n + 39 * (k - 1) ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 16 + 7 * n + 21 * (k - 1) + 2 * (k - 1) * (k - 2) ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 2342) ∧ Keep state finish ∧
-      (∀ c < n, Swapped state finish (8 * (k - 1) + c) (8 * (k - 1) + 8 + c) 3) ∧
-      (∀ c < k - 1, Swapped state finish (64 + 8 * (k - 1) + c) (64 + 8 * (k - 1) + 8 + c) 9) ∧
+      (∀ c < n, Swapped state finish (8 * (k - 1) + c) (8 * (k - 1) + 8 + c) 1) ∧
+      (∀ c < k - 1, Swapped state finish (64 + 8 * (k - 1) + c) (64 + 8 * (k - 1) + 8 + c) (c + 4)) ∧
       (∀ address,
-        (∀ c < n, ∀ i < 3, address ≠ wordAddress (workSlot (8 * (k - 1) + c)) (8 * i) ∧
+        (∀ c < n, ∀ i < 1, address ≠ wordAddress (workSlot (8 * (k - 1) + c)) (8 * i) ∧
           address ≠ wordAddress (workSlot (8 * (k - 1) + 8 + c)) (8 * i)) →
-        (∀ c < k - 1, ∀ i < 9, address ≠ wordAddress (workSlot (64 + 8 * (k - 1) + c)) (8 * i) ∧
+        (∀ c < k - 1, ∀ i < c + 4, address ≠ wordAddress (workSlot (64 + 8 * (k - 1) + c)) (8 * i) ∧
           address ≠ wordAddress (workSlot (64 + 8 * (k - 1) + 8 + c)) (8 * i)) →
         finish.getMem address = state.getMem address) := by
   have fB := setupB_fields state n k positive (by omega) hn pc r20 r18
   have runB := run_setupB state pc
   let s2 := setupB state
-  obtain ⟨s3, run3, pc3, reg3, swap3, frame3⟩ :=
-    run_cells 2281 3 (8 * (k - 1)) 8 n (by norm_num) hn (by norm_num) (by omega) (by norm_num) decB rfl rfl
-      (BitVec.ofInt 13 (-56)) rfl (by decide) n 0 s2 (by omega) (by omega) fB.1 fB.2.1 fB.2.2.1 fB.2.2.2.2.1
+  obtain ⟨s3a, run3a, pc3a, reg3a, swap3a, frame3a⟩ :=
+    run_cells 2281 1 (8 * (k - 1)) 8 n (by norm_num) hn (by norm_num) (by omega) (by norm_num) decB rfl rfl
+      (BitVec.ofInt 13 (-24)) rfl (by decide) n 0 s2 (by omega) (by omega) fB.1 fB.2.1 fB.2.2.1 fB.2.2.2.2.1
       fB.2.2.2.2.2.1
+  have pcb : (BitVec.ofNat 64 (4096 + 4 * (2281 + 4 * 1 + 3)) : BitVec 64) = BitVec.ofNat 64 (4096 + 4 * 2288) := rfl
+  rw [pcb] at pc3a
+  have runJ := run_jal0' s3a 2288 (BitVec.ofInt 21 32) pc3a (by decide) rfl
+  let s3 := execInstrBr s3a (.JAL .x0 (BitVec.ofInt 21 32))
+  have run3 : Runs Program.image s2 s3 _ _ := run3a.thenDo runJ
+  have pc3 : s3.pc = BitVec.ofNat 64 (4096 + 4 * 2296) := by rw [jal0_pc', pc3a]; decide
+  have reg3 : ∀ reg, reg ≠ .x5 → reg ≠ .x6 → reg ≠ .x10 → reg ≠ .x11 → s3.getReg reg = s2.getReg reg :=
+    fun reg a b c d => by rw [jal0_regs']; exact reg3a reg a b c d
+  have swap3 := swap3a
+  have frame3 : ∀ address, (∀ c, 0 ≤ c → c < n → ∀ i < 1, address ≠ wordAddress (workSlot (8 * (k - 1) + c)) (8 * i) ∧
+      address ≠ wordAddress (workSlot (8 * (k - 1) + 8 + c)) (8 * i)) → s3.getMem address = s2.getMem address :=
+    fun address h => by rw [jal0_mem']; exact frame3a address h
   have keep3 : Keep state s3 := by
     intro reg a b c d e f g; rw [reg3 reg a b f g, fB.2.2.2.2.2.2.2 reg a b c d e]
   have x20_3 : s3.getReg .x20 = BitVec.ofNat 64 (k - 1) := by
     rw [keep3 .x20 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r20]
   have x7_3 : s3.getReg .x7 = 32768#64 := by
     rw [reg3 .x7 (by decide) (by decide) (by decide) (by decide), fB.2.2.2.1]
-  have basisSwap : ∀ c < n, Swapped state s3 (8 * (k - 1) + c) (8 * (k - 1) + 8 + c) 3 := by
+  have basisSwap : ∀ c < n, Swapped state s3 (8 * (k - 1) + c) (8 * (k - 1) + 8 + c) 1 := by
     intro c hc i hi
     have := swap3 c (by omega) hc i hi
     rw [fB.2.2.2.2.2.2.1, fB.2.2.2.2.2.2.1] at this
+    show (execInstrBr s3a _).getMem _ = _ ∧ (execInstrBr s3a _).getMem _ = _
+    rw [jal0_mem', jal0_mem']
     exact this
   have basisFrame : ∀ address,
-      (∀ c < n, ∀ i < 3, address ≠ wordAddress (workSlot (8 * (k - 1) + c)) (8 * i) ∧
+      (∀ c < n, ∀ i < 1, address ≠ wordAddress (workSlot (8 * (k - 1) + c)) (8 * i) ∧
         address ≠ wordAddress (workSlot (8 * (k - 1) + 8 + c)) (8 * i)) →
       s3.getMem address = state.getMem address := by
     intro address h
     rw [frame3 address (fun c _ hc => h c hc), fB.2.2.2.2.2.2.1]
-  have pcb : (BitVec.ofNat 64 (4096 + 4 * (2281 + 4 * 3 + 3)) : BitVec 64) = BitVec.ofNat 64 (4096 + 4 * 2296) := rfl
-  rw [pcb] at pc3
   by_cases empty : k - 1 = 0
   · have run4 := run_beq_taken s3 2296 .x20 .x0 184 pc3 (by decide) rfl (by rw [x20_3, empty, reg_zero]; try rfl)
     have run := ((runB.thenDo run3).thenDo run4)
@@ -536,16 +673,21 @@ theorem run_middle (state : State) (n k : Nat) (positive : 0 < k) (hk : k < n) (
       (by rw [reg_pc, x7_3])
     have runC := run_setupC s4 (by rw [pc_set])
     let s5 := setupC s4
+    have runJC := run_jal0' s5 2303 (BitVec.ofInt 21 7496) fC.1 (by decide) rfl
+    let s5j := execInstrBr s5 (.JAL .x0 (BitVec.ofInt 21 7496))
     obtain ⟨s6, run6, pc6, reg6, swap6, frame6⟩ :=
-      run_cells 2303 9 (64 + 8 * (k - 1)) 8 (k - 1) (by norm_num) (by omega) (by norm_num) (by omega)
-        (by norm_num) decC rfl rfl (BitVec.ofInt 13 (-152)) rfl (by decide) (k - 1) 0 s5 (by omega)
-        (by omega) fC.1 fC.2.1 fC.2.2.1 fC.2.2.2.1
-        (by rw [fC.2.2.2.2.2 .x9 (by decide) (by decide) (by decide), reg_pc,
+      run_cellsU (64 + 8 * (k - 1)) 8 (k - 1) (by omega) (by omega) (by norm_num) (by omega) (k - 1) 0 s5j
+        (by omega) (by omega) (by rw [jal0_pc', fC.1]; decide)
+        (by rw [jal0_regs']; exact fC.2.1) (by rw [jal0_regs']; exact fC.2.2.1) (by rw [jal0_regs']; exact fC.2.2.2.1)
+        (by rw [jal0_regs', fC.2.2.2.2.2 .x9 (by decide) (by decide) (by decide), reg_pc,
           reg3 .x9 (by decide) (by decide) (by decide) (by decide), fB.2.2.2.2.2.1])
-    have run := ((((runB.thenDo run3).thenDo run4).thenDo runC).thenDo run6)
-    have mem46 : ∀ address, s5.getMem address = s3.getMem address := by
-      intro address; rw [fC.2.2.2.2.1, mem_pc]
-    have cross : ∀ c c' i j, c < n → c' < k - 1 → i < 3 → j < 9 →
+    have run := (((((runB.thenDo run3).thenDo run4).thenDo runC).thenDo runJC).thenDo run6)
+    have cr : cellRun 0 (k - 1) ≤ 1 + 19 * (k - 1) + 2 * (k - 1) * (k - 2) := by
+      have := cellRun_le (k - 1) (by omega) (by omega)
+      rwa [show k - 1 - 1 = k - 2 by omega] at this
+    have mem46 : ∀ address, s5j.getMem address = s3.getMem address := by
+      intro address; rw [jal0_mem', fC.2.2.2.2.1, mem_pc]
+    have cross : ∀ c c' i j, c < n → c' < k - 1 → i < 1 → j < c' + 4 →
         (wordAddress (workSlot (8 * (k - 1) + c)) (8 * i) ≠ wordAddress (workSlot (64 + 8 * (k - 1) + c')) (8 * j) ∧
          wordAddress (workSlot (8 * (k - 1) + c)) (8 * i) ≠ wordAddress (workSlot (64 + 8 * (k - 1) + 8 + c')) (8 * j)) ∧
         (wordAddress (workSlot (8 * (k - 1) + 8 + c)) (8 * i) ≠ wordAddress (workSlot (64 + 8 * (k - 1) + c')) (8 * j) ∧
@@ -556,7 +698,7 @@ theorem run_middle (state : State) (n k : Nat) (positive : 0 < k) (hk : k < n) (
     refine ⟨s6, _, run, by omega, ?_, ?_, ?_, ?_, ?_⟩
     · rw [pc6]
     · intro reg a b c d e f g
-      rw [reg6 reg a b f g, fC.2.2.2.2.2 reg a b d, reg_pc, keep3 reg a b c d e f g]
+      rw [reg6 reg a b f g, jal0_regs', fC.2.2.2.2.2 reg a b d, reg_pc, keep3 reg a b c d e f g]
     · intro c hc i hi
       obtain ⟨e1, e2⟩ := basisSwap c hc i hi
       refine ⟨?_, ?_⟩
@@ -586,9 +728,9 @@ theorem run_swap (state : State) (n k : Nat) (positive : 0 < k) (hk : k < n) (hn
     (topC botC : ℕ → ℤ)
     (storedC : ∀ c, c < k - 1 → StoresInt state (workSlot (64 + 8 * k + c)) (topC c) ∧
       StoresInt state (workSlot (64 + 8 * (k - 1) + c)) (botC c))
-    (smallC : ∀ c, c < k - 1 → (topC c).natAbs ≤ 2 ^ 210 ∧ (botC c).natAbs ≤ 2 ^ 210) :
+    (smallC : ∀ c, c < k - 1 → (topC c).natAbs ≤ 2 ^ (35 * c + 34) ∧ (botC c).natAbs ≤ 2 ^ (35 * c + 34)) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 18 + 15 * n + 39 * (k - 1) ∧
+      cycles ≤ 19 + 7 * n + 21 * (k - 1) + 2 * (k - 1) * (k - 2) ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 417) ∧
       MainSwapRows.Control finish n k (k - 1) ∧ MainSwapRows.MainExceptColumn state finish ∧
       (∀ c, c < n → finish.getMem (workSlot (8 * k + c)) = BitVec.ofInt 64 (botB c) ∧
@@ -626,18 +768,18 @@ theorem run_swap (state : State) (n k : Nat) (positive : 0 < k) (hk : k < n) (hn
     have e : 8 * k + c = 8 * (k - 1) + 8 + c := by omega
     refine ⟨?_, ?_⟩
     · rw [e]
-      exact shadow_move state f (8 * (k - 1) + c) _ (botB c) 3 (by norm_num) (storedB c hc).2
+      exact shadow_move state f (8 * (k - 1) + c) _ (botB c) 1 (by norm_num) (storedB c hc).2
         (fun i hi => by rw [memF, (swapB c hc i hi).2, mem1])
-    · refine shadow_move state f (8 * k + c) _ (topB c) 3 (by norm_num) (storedB c hc).1
+    · refine shadow_move state f (8 * k + c) _ (topB c) 1 (by norm_num) (storedB c hc).1
         (fun i hi => ?_)
       rw [memF, (swapB c hc i hi).1, mem1, ← e]
   · intro c hc
     have e : 64 + 8 * k + c = 64 + 8 * (k - 1) + 8 + c := by omega
     refine ⟨?_, ?_⟩
     · rw [e]
-      exact storesInt_move state f (64 + 8 * (k - 1) + c) _ (botC c) 210 9 (by norm_num) (storedC c hc).2
+      exact storesInt_move state f (64 + 8 * (k - 1) + c) _ (botC c) (35 * c + 34) (c + 4) (by omega) (storedC c hc).2
         (smallC c hc).2 (fun i hi => by rw [memF, (swapC c hc i hi).2, mem1])
-    · refine storesInt_move state f (64 + 8 * k + c) _ (topC c) 210 9 (by norm_num) (storedC c hc).1
+    · refine storesInt_move state f (64 + 8 * k + c) _ (topC c) (35 * c + 34) (c + 4) (by omega) (storedC c hc).1
         (smallC c hc).1 (fun i hi => ?_)
       rw [memF, (swapC c hc i hi).1, mem1, ← e]
   · intro slot inside hB hC offset ho

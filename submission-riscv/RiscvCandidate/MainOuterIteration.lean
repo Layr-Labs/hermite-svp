@@ -110,8 +110,8 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
             NativeSwap.values_basis reduced ⟨k.val-1,by omega⟩ ⟨c,hc⟩]
         exact rowBounds.1 ⟨k.val-1,by omega⟩ ⟨c,hc⟩
     have prefixSmall : ∀ c, c<k.val-1 →
-        ((NativeSwap.valuesOf reduced).coefficient k.val c).natAbs ≤ 2^210 ∧
-        ((NativeSwap.valuesOf reduced).coefficient (k.val-1) c).natAbs ≤ 2^210 := by
+        ((NativeSwap.valuesOf reduced).coefficient k.val c).natAbs ≤ 2^(35*c+34) ∧
+        ((NativeSwap.valuesOf reduced).coefficient (k.val-1) c).natAbs ≤ 2^(35*c+34) := by
       intro c hc
       have cn : c < n := by omega
       constructor
