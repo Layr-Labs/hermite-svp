@@ -21,11 +21,12 @@ theorem elimination_frame {n : Nat} {start finish : State} {registers : List Reg
 def eliminationCycleBudget (k : Nat) : Nat → Nat
   | 0 => 0
   | remaining + 1 =>
-    14039 + ((cellCycleBudget k+2) * remaining + 12) * remaining +
+    5 + (copyCallBudget (cellOperandBits k) + 18) + (copyCallBudget (cellOperandBits k) + 15) * (remaining + 1) +
+      ((cellCycleBudget k+2) * remaining + 12) * remaining +
       eliminationCycleBudget (k+1) remaining
 
 theorem eliminationCycleBudget_le {n : Nat} (bound : n ≤ 8) :
-    eliminationCycleBudget 0 n ≤ 601317 := by
+    eliminationCycleBudget 0 n ≤ 279171 := by
   interval_cases n <;> decide
 
 theorem run_suffix {n : Nat} (basis : Hex.Matrix Int n n) (nle : n ≤ 8)
@@ -51,7 +52,8 @@ theorem run_suffix {n : Nat} (basis : Hex.Matrix Int n n) (nle : n ≤ 8)
   | succ remaining induction =>
     intro state k total inside pc dimension pivot sp stored constants
     obtain ⟨s0,t0,run0,budget0,pc0,row0,basis0,gram0,columns0,effect0⟩ :=
-      run_record state basis k nle inside independent pc dimension pivot sp stored
+      run_record state basis k nle inside independent fits pc dimension pivot sp stored
+    rw [show n - k = remaining + 1 by omega] at budget0
     have dimension0 := (effect0.main .x18 (by simp [MainRegister]) (by decide)).trans dimension
     have pivot0 := (effect0.main .x19 (by simp [MainRegister]) (by decide)).trans pivot
     have sp0 := (effect0.main .x2 (by simp [MainRegister]) (by decide)).trans sp

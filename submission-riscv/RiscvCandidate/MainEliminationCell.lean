@@ -111,7 +111,8 @@ theorem run_cell (state : State) (k i j : Nat) (a b c d previous : Int)
     (reg_after effect0123 .x20 (by simp [MainRegister]) _ ireg)
     (reg_after effect0123 .x21 (by simp [MainRegister]) _ jreg)
     (gramSlot_index i j) (temporarySlot_work 3) result3.stored
-    (by omega) (by decide) (by omega)
+    (by omega) (by decide) (by omega) (cellNumeratorBits k)
+    ((Int.natAbs_ediv_le_natAbs _ _).trans (numerator_bound k a b c d ha hb hc hd))
     (reg_after effect0123 .x2 (by simp [MainRegister]) _ sp)
   refine ⟨finish,t0+t1+t2+t3+t4,c0+c1+t2+c3+t4,
     (((run0.thenDo run1).thenDo run2).thenDo run3).thenDo run4,by unfold cellCycleBudget; omega,

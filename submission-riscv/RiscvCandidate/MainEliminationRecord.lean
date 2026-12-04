@@ -45,12 +45,14 @@ theorem mem_recordWrites (n k index : Nat) :
 
 theorem run_record {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     (k : Nat) (nle : n≤8) (hk : k<n) (independent : basis.independent)
+    (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
     (pc : state.pc = BitVec.ofNat 64 (4096+4*82))
     (dimension : state.getReg .x18 = BitVec.ofNat 64 n)
     (pivot : state.getReg .x19 = BitVec.ofNat 64 k)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop)
     (stored : EliminationStored state basis k) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤14034 ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧
+      steps≤(copyCallBudget (cellOperandBits k) + 18) + (copyCallBudget (cellOperandBits k) + 15)*(n-k) ∧
       finish.pc = BitVec.ofNat 64 (4096+4*113) ∧
       finish.getReg .x20 = BitVec.ofNat 64 n ∧
       BasisStored finish basis ∧ GramStored finish (currentMatrix basis k) ∧
@@ -60,6 +62,8 @@ theorem run_record {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
   have positive : 0<value := elimination_pivot_positive basis independent ⟨k,hk⟩
   obtain ⟨s0,t0,run0,budget0,pc0,i0,e0,frame0⟩ :=
     run_pivot state k value (by omega) pc pivot sp (stored.gram ⟨k,hk⟩ ⟨k,hk⟩) positive
+      (cellOperandBits k) (elimination_trailing_bound nle basis fits independent k hk ⟨k,hk⟩ ⟨k,hk⟩
+        (Nat.le_refl _) (Nat.le_refl _))
   have source : ∀ i : Fin n, StoresInt s0 (gramSlot i.val k)
       (currentValues basis k i ⟨k,hk⟩) := by
     intro i
@@ -72,6 +76,8 @@ theorem run_record {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
       ((frame0.main .x18 (by simp [MainRegister]) (by decide)).trans dimension)
       ((frame0.main .x19 (by simp [MainRegister]) (by decide)).trans pivot) i0
       ((frame0.main .x2 (by simp [MainRegister]) (by decide)).trans sp) source
+      (cellOperandBits k) (fun i hi => elimination_trailing_bound nle basis fits independent k hk i ⟨k,hk⟩
+        hi (Nat.le_refl _))
   have effect : LoopEffect state finish [.x20] (recordWrites n k) := by
     apply (frame0.trans frame1).weaken
     · intro reg member; simpa using member

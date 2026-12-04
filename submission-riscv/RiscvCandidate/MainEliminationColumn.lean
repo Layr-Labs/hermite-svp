@@ -21,7 +21,7 @@ theorem mem_columnWrites (n k first index : Nat) :
     exact ⟨i, ⟨inside,after⟩, equal.symm⟩
 
 theorem run_columnSuffix {n : Nat} (k remaining : Nat) (values : Fin n → Int)
-    (nle : n ≤ 8) (hk : k < n) :
+    (nle : n ≤ 8) (hk : k < n) (V : Nat) (bound : ∀ i : Fin n, k ≤ i.val → (values i).natAbs ≤ 2^V) :
     ∀ (state : State) (first : Nat), first + remaining = n → k ≤ first →
       state.pc = BitVec.ofNat 64 (4096 + 4 * if first < n then 100 else 113) →
       state.getReg .x18 = BitVec.ofNat 64 n →
@@ -29,7 +29,7 @@ theorem run_columnSuffix {n : Nat} (k remaining : Nat) (values : Fin n → Int)
       state.getReg .x20 = BitVec.ofNat 64 first →
       state.getReg .x2 = BitVec.ofNat 64 Program.stackTop →
       (∀ i : Fin n, StoresInt state (gramSlot i.val k) (values i)) →
-      ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 1559*remaining ∧
+      ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ (copyCallBudget V + 15)*remaining ∧
         finish.pc = BitVec.ofNat 64 (4096 + 4 * 113) ∧ finish.getReg .x20 = BitVec.ofNat 64 n ∧
         (∀ i : Fin n, first ≤ i.val → StoresInt finish (coefficientSlot i.val k) (values i)) ∧
         LoopEffect state finish [.x20] (columnWrites n k first) := by
@@ -54,7 +54,7 @@ theorem run_columnSuffix {n : Nat} (k remaining : Nat) (values : Fin n → Int)
         (64+8*first+k) (128+8*first+k) (values ⟨first,inside⟩)
         rfl (by decide) currentPC kreg ireg (by simp)
         (by exact coefficientSlot_work first k) (by exact gramSlot_work first k)
-        currentStored (by omega) (by omega) (by omega) sp
+        currentStored (by omega) (by omega) (by omega) V (bound ⟨first,inside⟩ after) sp
     have copyDim := (copyResult.effect.main .x18 (by simp [MainRegister])).trans dimension
     have copyK := (copyResult.effect.main .x19 (by simp [MainRegister])).trans kreg
     have copyI := (copyResult.effect.main .x20 (by simp [MainRegister])).trans ireg
@@ -79,7 +79,7 @@ theorem run_columnSuffix {n : Nat} (k remaining : Nat) (values : Fin n → Int)
       induction (tailEnd .coefficient copied) (first+1) (by omega) (by omega)
         tailFields.1 nextDim nextK tailFields.2.1 nextSP nextColumn
     refine ⟨finish, copySteps + 2 + laterSteps, (copyRun.thenDo tailRun).thenDo laterRun,
-      by omega, finishPC, finishI, ?_, ?_⟩
+      by rw [Nat.mul_succ]; omega, finishPC, finishI, ?_, ?_⟩
     · intro i inSuffix
       by_cases current : i.val = first
       · have same : i = ⟨first,inside⟩ := Fin.ext current
@@ -108,15 +108,16 @@ theorem run_column {n : Nat} (state : State) (k : Nat) (values : Fin n → Int)
     (kreg : state.getReg .x19 = BitVec.ofNat 64 k)
     (ireg : state.getReg .x20 = BitVec.ofNat 64 k)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop)
-    (column : ∀ i : Fin n, StoresInt state (gramSlot i.val k) (values i)) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 12472 ∧
+    (column : ∀ i : Fin n, StoresInt state (gramSlot i.val k) (values i))
+    (V : Nat) (bound : ∀ i : Fin n, k ≤ i.val → (values i).natAbs ≤ 2^V) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ (copyCallBudget V + 15)*(n-k) ∧
       finish.pc = BitVec.ofNat 64 (4096+4*113) ∧ finish.getReg .x20 = BitVec.ofNat 64 n ∧
       (∀ i : Fin n, k ≤ i.val → StoresInt finish (coefficientSlot i.val k) (values i)) ∧
       LoopEffect state finish [.x20] (columnWrites n k k) := by
   obtain ⟨finish, steps, run, budget, result⟩ :=
-    run_columnSuffix k (n-k) values nle hk state k (by omega) (Nat.le_refl _)
+    run_columnSuffix k (n-k) values nle hk V bound state k (by omega) (Nat.le_refl _)
       (by simpa [hk] using pc) dimension kreg ireg sp column
-  exact ⟨finish,steps,run,by omega,result⟩
+  exact ⟨finish,steps,run,budget,result⟩
 
 end Elimination
 end HermiteSVP.RiscvCandidate.MainExecution

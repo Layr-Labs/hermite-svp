@@ -41,8 +41,9 @@ theorem run_pivot (state : State) (k : Nat) (value : Int) (hk : k < 8)
     (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 82))
     (kreg : state.getReg .x19 = BitVec.ofNat 64 k)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop)
-    (stored : StoresInt state (gramSlot k k) value) (positive : 0 < value) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 1562 ∧
+    (stored : StoresInt state (gramSlot k k) value) (positive : 0 < value)
+    (V : Nat) (bound : value.natAbs ≤ 2^V) :
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ copyCallBudget V + 18 ∧
       finish.pc = BitVec.ofNat 64 (4096 + 4 * 100) ∧
       finish.getReg .x20 = BitVec.ofNat 64 k ∧
       StoresInt finish (determinantSlot (k+1)) value ∧
@@ -59,8 +60,8 @@ theorem run_pivot (state : State) (k : Nat) (value : Int) (hk : k < 8)
   have inputStored : StoresInt (setupEnd .pivot state) (workSlot (128+8*k+k)) value := by
     simpa only [gramSlot_work] using setupEnd_stored .pivot state _ _ stored
   obtain ⟨copied, copySteps, copyRun, copyBudget, copyResult⟩ :=
-    run_workCopy (setupEnd .pivot state) (192+(k+1)) (128+8*k+k) value
-      (setupEnd_pc .pivot state pc) dest source inputStored (by omega) (by omega) (by omega) prepSP
+    run_workCopyBounded (setupEnd .pivot state) (192+(k+1)) (128+8*k+k) value V
+      (setupEnd_pc .pivot state pc) dest source inputStored (by omega) (by omega) (by omega) bound prepSP
   have copyPC : copied.pc = BitVec.ofNat 64 (4096+4*92) :=
     copyResult.pc.trans (setupEnd_return_mask .pivot state pc)
   have copyCounter : copied.getReg .x20 = BitVec.ofNat 64 (k+1) := by

@@ -23,7 +23,7 @@ theorem run_begin {n : Nat} (state : State) (basis : Hex.Matrix Int n n) (nle : 
     (basisStored : BasisStored state basis)
     (gramStored : GramStored state (Hex.Matrix.gramMatrix basis))
     (constants : ProgramConstants state) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 1558 ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps ≤ 28 ∧
       finish.pc = BitVec.ofNat 64 (4096+4*82) ∧
       finish.getReg .x18 = BitVec.ofNat 64 n ∧ finish.getReg .x19 = 0#64 ∧
       finish.getReg .x2 = BitVec.ofNat 64 Program.stackTop ∧
@@ -35,12 +35,12 @@ theorem run_begin {n : Nat} (state : State) (basis : Hex.Matrix Int n n) (nle : 
     run_copyStage .firstDet state (state.getReg .x19).toNat (state.getReg .x20).toNat
       (state.getReg .x21).toNat 192 282 1 rfl (by decide) pc (by simp) (by simp) (by simp)
       (determinantSlot_work 0) (temporarySlot_work 26) one
-      (by decide) (by decide) (by decide) sp
+      (by decide) (by decide) (by decide) 0 (by decide) sp
   have control := run_outerBlock .begin copied result.pc
   have fields := outerBegin_fields copied result.pc
   have effect : LoopEffect state (outerEnd .begin copied) [.x19] [192] := by
     simpa [outerRegisters] using result.effect.loop.trans (outerEnd_effect .begin copied)
-  refine ⟨outerEnd .begin copied,steps+1,copyRun.thenDo control,by omega,fields.1,
+  refine ⟨outerEnd .begin copied,steps+1,copyRun.thenDo control,by unfold copyCallBudget at budget; omega,fields.1,
     (effect.main .x18 (by simp [MainRegister]) (by decide)).trans dimension,fields.2,
     (effect.main .x2 (by simp [MainRegister]) (by decide)).trans sp,?_,
     constants_frame effect constants (by intro i; simp; have hi:=i.isLt; omega),effect⟩

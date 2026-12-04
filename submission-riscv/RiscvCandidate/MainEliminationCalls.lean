@@ -51,17 +51,18 @@ theorem run_copyStage (stage : Stage) (state : State) (k i j dest source : Nat) 
     (sourceEq : leftAddress stage state k i j=workSlot source)
     (stored : StoresInt state (workSlot source) value)
     (hd : dest<288) (hs : source<288) (apart : source≠dest)
+    (valueBits : Nat) (valueBound : value.natAbs ≤ 2^valueBits)
     (sp : state.getReg .x2=BitVec.ofNat 64 Program.stackTop) :
-    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤1557 ∧
+    ∃ finish steps, Runs Program.image state finish steps steps ∧ steps≤copyCallBudget valueBits + 13 ∧
       StageCallResult stage state finish dest value [dest] := by
   have args:=setupEnd_arguments stage state k i j kreg ireg jreg
   have prep:=setupEnd_effect stage state notPivot
   have preSp : (setupEnd stage state).getReg .x2=BitVec.ofNat 64 Program.stackTop :=
     (prep.main .x2 (Or.inl rfl)).trans sp
-  obtain ⟨finish,steps,run,cost,result⟩:=run_workCopy (setupEnd stage state) dest source value
-    (by simpa only [copy] using setupEnd_pc stage state pc)
+  obtain ⟨finish,steps,run,cost,result⟩:=run_workCopyBounded (setupEnd stage state) dest source value
+    valueBits (by simpa only [copy] using setupEnd_pc stage state pc)
     (args.1.trans destEq) (args.2.1.trans sourceEq)
-    (setupEnd_stored stage state _ _ stored) hd hs apart preSp
+    (setupEnd_stored stage state _ _ stored) hd hs apart valueBound preSp
   refine ⟨finish,(setupInstructions stage).length+steps,(run_setup stage state pc).thenDo run,?_,
     ⟨result.stored,result.pc.trans (setupEnd_return_mask stage state pc),?_⟩⟩
   · have size : (setupInstructions stage).length≤13 := by cases stage <;> decide
@@ -80,7 +81,7 @@ def subStageBudget (k : Nat) : Nat := addSubCallBudget (cellProductBits k) + 13
 def divStageBudget (k : Nat) : Nat :=
   ProgramDiv.divisionCallBudget (cellNumeratorBits k) (cellDivisorBits k) + 13
 def cellCycleBudget (k : Nat) : Nat :=
-  2 * mulStageBudget k + subStageBudget k + divStageBudget k + 1557
+  2 * mulStageBudget k + subStageBudget k + divStageBudget k + (copyCallBudget (cellNumeratorBits k) + 13)
 
 theorem run_mulStage (stage : Stage) (state : State)
     (k i j dest lhs rhs : Nat) (left right : Int)
