@@ -57,10 +57,9 @@ theorem coefPrefixCost_ge (j : Nat) (positive : j ≠ 0) : 55 ≤ coefPrefixCost
   obtain ⟨i, rfl⟩ := Nat.exists_eq_succ_of_ne_zero positive
   rw [coefPrefixCost]; omega
 
-/-- After the pivot fold: the basis row from 1988 (`16 + 11·n ≤ 104`), then for column 0 the branch
-and the jump to the column exit, otherwise the branch, the jump and the 13-cycle `APP` append of
-the pending term (the lower coefficients of row `k` are caught up lazily). -/
-def reductionRowTailBudget (column : Nat) : Nat := 104 + (if column = 0 then 2 else 15)
+/-- After the pivot fold: decode `q` (1988..1993), jump to `APP` and append the pending term
+`(-q, j)` (13 cycles). The basis row of `k` is updated lazily at the end of the sweep. -/
+def reductionRowTailBudget (_column : Nat) : Nat := 20
 
 /-- The fused pivot update `ν[k][j] -= q·d_index` run after a nonzero nearest quotient
 (`PivotFoldRun.lean`): `29 + 16·L` cycles for a divisor of `L ≤ ⌊35·index/32⌋ + 1` limbs. -/
@@ -96,11 +95,18 @@ theorem lazyNoopEntry_le (rank column : Nat) : lazyNoopEntry rank column ≤ laz
 def pricedLazyEntry (rank column : Nat) (skip : Bool) : Nat :=
   if skip then lazyNoopEntry rank column else lazyEntryBudget rank column
 
-/-- One column: entry, the column from 2194 to the tail at 288 and the 3-cycle tail. -/
+/-- The lazy basis flush (`LazyBasis.run_basisFlush`, from word 242): `42 + 60·R` cycles for
+`R` pending terms. Each reducing column pays its term (`60`), the last column the fixed part. -/
+def flushTermBudget : Nat := 60
+def flushFixedBudget (column : Nat) : Nat := if column = 0 then 42 else 0
+def flushNoopBudget (column : Nat) : Nat := if column = 0 then 5 else 0
+
+/-- One column: entry, the column from 2194 to the tail at 288, the 3-cycle tail, and its share
+of the basis flush. -/
 def reductionColumnCycleBudget (rank column : Nat) : Nat :=
   reductionDivisionBudget rank (column + 1) + reductionRowBudget column +
     reductionQuotientPrepBudget rank (column+1) + reductionProbeBudget rank (column+1) + 3 +
-    lazyEntryBudget rank column
+    lazyEntryBudget rank column + flushTermBudget + flushFixedBudget column
 
 def reductionSweepBudget (rank : Nat) : Nat → Nat
   | 0 => 0
@@ -110,7 +116,7 @@ def reductionNoopBudget (rank : Nat) : Nat → Nat
   | 0 => 0
   | count+1 => reductionNoopBudget rank count +
       (reductionProbeBudget rank (count+1) + reductionDivisionBudget rank (count+1) + 3 +
-        lazyNoopEntry rank count)
+        lazyNoopEntry rank count + flushNoopBudget count)
 
 theorem reductionNoopBudget_le (rank count : Nat) :
     reductionNoopBudget rank count ≤ reductionSweepBudget rank count := by
@@ -118,13 +124,13 @@ theorem reductionNoopBudget_le (rank count : Nat) :
   | zero => exact le_rfl
   | succ count earlier =>
     rw [reductionNoopBudget,reductionSweepBudget]
-    unfold reductionColumnCycleBudget
+    unfold reductionColumnCycleBudget flushNoopBudget flushFixedBudget flushTermBudget
     have := lazyNoopEntry_le rank count
-    omega
+    split <;> omega
 
 def pricedReductionColumn (rank column : Nat) (skip : Bool) : Nat :=
   if skip then reductionProbeBudget rank (column+1) + reductionDivisionBudget rank (column+1) + 3 +
-    lazyNoopEntry rank column
+    lazyNoopEntry rank column + flushNoopBudget column
   else reductionColumnCycleBudget rank column
 
 def pricedReductionSweep (rank count : Nat) (skip : Bool) : Nat :=

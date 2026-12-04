@@ -17,8 +17,8 @@ def minimumSwapDeterminant (k : Nat) : Nat → Nat
 
 /-- Largest number of contractions at index `k` from a Hadamard-bounded determinant. -/
 def swapCountBound (k : Nat) : Nat :=
-  if k ≤ 1 then 292 else if k = 2 then 385 else if k = 3 then 392 else if k = 4 then 334
-  else if k = 5 then 321 else if k = 6 then 343 else 236
+  if k ≤ 1 then 292 else if k = 2 then 385 else if k = 3 then 367 else if k = 4 then 334
+  else if k = 5 then 321 else if k = 6 then 343 else 252
 
 def swapAllowanceAt (k denBits : Nat) : Nat :=
   (reductionSweepBudget k k + lovaszSwapBudget k denBits + swapContinuationBudget 8 k denBits +

@@ -9,7 +9,7 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
 def columnTailInstructions (zero : Bool) : List Instr :=
-  [.BEQ .x20 .x0 12] ++ (if zero then [] else [.ADDI .x20 .x20 (-1),.JAL .x0 (-456)])
+  [.BEQ .x20 .x0 (-184)] ++ (if zero then [] else [.ADDI .x20 .x20 (-1),.JAL .x0 (-456)])
 def columnTail (state : State) (zero : Bool) : State :=
   (columnTailInstructions zero).foldl execInstrBr state
 
@@ -33,7 +33,7 @@ theorem run_columnTail (state : State) (zero : Bool)
 theorem columnTail_fields (state : State) (j : Nat)
     (pc : state.pc = BitVec.ofNat 64 (4096+4*288))
     (rj : state.getReg .x20 = BitVec.ofNat 64 j) (hj : j < 8) :
-    (columnTail state (decide (j=0))).pc = BitVec.ofNat 64 (4096+4*(if j=0 then 291 else 176)) ∧
+    (columnTail state (decide (j=0))).pc = BitVec.ofNat 64 (4096+4*(if j=0 then 242 else 176)) ∧
     (columnTail state (decide (j=0))).getReg .x20 = BitVec.ofNat 64 (j-1) ∧
     (∀ reg, reg ≠ .x20 → (columnTail state (decide (j=0))).getReg reg = state.getReg reg) ∧
     (∀ address, (columnTail state (decide (j=0))).getMem address = state.getMem address) := by

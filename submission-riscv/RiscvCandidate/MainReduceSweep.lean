@@ -1,6 +1,7 @@
 import RiscvCandidate.MainReduceColumn
 import RiscvCandidate.ReductionDividendBounds
 import RiscvCandidate.LazyRun
+import RiscvCandidate.LazyBasis
 
 /-! The complete descending-column loop, refined to native size reduction.
 
@@ -71,9 +72,13 @@ private theorem counter_zero (index : Nat) (inside : index < 8) :
 
 /-! ### The lazy invariant -/
 
-structure LazyStored {n : Nat} (state : State) (s : LLLState n n) (ν0 : ℕ → ℤ) (k : Fin n)
+structure LazyStored {n : Nat} (state : State) (s : LLLState n n) (ν0 b0 : ℕ → ℤ) (k : Fin n)
     (lo emin R : ℕ) (q : ℕ → ℤ) (jr : ℕ → Fin n) : Prop where
-  basis : ShadowStored state s.b
+  basis : ∀ i j : Fin n, i ≠ k →
+    state.getMem (basisSlot i.val j.val) = BitVec.ofInt 64 ((s.b.getRow i).get j)
+  basisLazy : ∀ c, c < n → state.getMem (workSlot (8 * k.val + c)) = BitVec.ofInt 64 (b0 c)
+  basisValue : ∀ c, c < n → rowValue s.b k c =
+    b0 c - ∑ r ∈ Finset.range R, q r * rowValue s.b (jr r) c
   determinants : DeterminantsStored state s
   exact : ∀ i j : Fin n, j.val ≤ i.val → (i ≠ k ∨ lo ≤ j.val) →
     StoresInt state (coefficientSlot i.val j.val) ((s.ν.getRow i).get j)
@@ -90,13 +95,15 @@ structure LazyStored {n : Nat} (state : State) (s : LLLState n n) (ν0 : ℕ →
   hR : R + emin ≤ k.val
   hν0 : ∀ col, col < lo → (ν0 col).natAbs ≤ 2 ^ (35 * col + 62)
 
-theorem LazyStored.memEq {n : Nat} {a b : State} {s : LLLState n n} {ν0 : ℕ → ℤ} {k : Fin n}
+theorem LazyStored.memEq {n : Nat} {a b : State} {s : LLLState n n} {ν0 b0 : ℕ → ℤ} {k : Fin n}
     {lo emin R : ℕ} {q : ℕ → ℤ} {jr : ℕ → Fin n}
-    (h : LazyStored a s ν0 k lo emin R q jr) (mem : ∀ x, b.getMem x = a.getMem x) :
-    LazyStored b s ν0 k lo emin R q jr := by
+    (h : LazyStored a s ν0 b0 k lo emin R q jr) (mem : ∀ x, b.getMem x = a.getMem x) :
+    LazyStored b s ν0 b0 k lo emin R q jr := by
   have fr : ∀ addr, SlotMemoryEq a b addr := fun _ _ _ => mem _
   exact {
-    basis := fun i j => (mem _).trans (h.basis i j)
+    basis := fun i j hi => (mem _).trans (h.basis i j hi)
+    basisLazy := fun c hc => (mem _).trans (h.basisLazy c hc)
+    basisValue := h.basisValue
     determinants := fun i => (h.determinants i).frame (fr _)
     exact := fun i j hle hor => (h.exact i j hle hor).frame (fr _)
     lazyStored := fun col hc => (h.lazyStored col hc).frame (fr _)
@@ -116,6 +123,28 @@ theorem rowValue_reduceOther {n : Nat} (s : LLLState n n) (j k : Fin n) (hjk : j
     · rw [column_noop s j k hjk reduce]
   · rfl
 
+theorem rowValueB_reduceOther {n : Nat} (s : LLLState n n) (j k : Fin n) (hjk : j.val < k.val)
+    (i : Fin n) (hi : i ≠ k) (col : ℕ) :
+    rowValue (s.sizeReduceColumn j k hjk).b i col = rowValue s.b i col := by
+  unfold rowValue
+  split
+  · by_cases reduce : columnReduces s j k
+    · rw [column_basis s j k hjk reduce, if_neg hi]
+    · rw [column_noop s j k hjk reduce]
+  · rfl
+
+theorem rowValueB_reduceSelf {n : Nat} (s : LLLState n n) (j k : Fin n) (hjk : j.val < k.val)
+    (reduce : columnReduces s j k) (col : ℕ) :
+    rowValue (s.sizeReduceColumn j k hjk).b k col =
+      rowValue s.b k col - columnQuotient s j k * rowValue s.b j col := by
+  unfold rowValue
+  split
+  · rw [column_basis s j k hjk reduce, if_pos rfl]
+  · simp
+
+theorem basis_slot_lt {n : Nat} (nle : n ≤ 8) (i j : Fin n) : 8 * i.val + j.val < 64 := by
+  have := i.isLt; have := j.isLt; omega
+
 private theorem quotient_abs {n : Nat} (s : LLLState n n) (j k : Fin n) (hjk : j.val < k.val)
     (bounds : ColumnBounds s j k) (kb : k.val < 8) : |columnQuotient s j k| ≤ 2 ^ 27 := by
   have b := bounds.quotient
@@ -126,16 +155,16 @@ private theorem quotient_abs {n : Nat} (s : LLLState n n) (j k : Fin n) (hjk : j
   rw [Int.abs_eq_natAbs]
   exact_mod_cast this
 
-/-- One column step on the invariant: after column `j ≥ 1` (pre-column region `lo = j`, pending
+/-- One column step on the invariant: after column `j` (pre-column region `lo = j`, pending
 sources above `j`), the exact region still starts at `j`, and a reducing column appends its term. -/
-theorem lazy_column {n : Nat} (start finish : State) (s : LLLState n n) (ν0 : ℕ → ℤ)
-    (j k : Fin n) (hjk : j.val < k.val) (nle : n ≤ 8) (jpos : j.val ≠ 0)
+theorem lazy_column {n : Nat} (start finish : State) (s : LLLState n n) (ν0 b0 : ℕ → ℤ)
+    (j k : Fin n) (hjk : j.val < k.val) (nle : n ≤ 8)
     (R : ℕ) (q : ℕ → ℤ) (jr : ℕ → Fin n)
-    (before : LazyStored start s ν0 k j.val (j.val+1) R q jr)
+    (before : LazyStored start s ν0 b0 k j.val (j.val+1) R q jr)
     (bounds : ColumnBounds s j k)
     (result : ReduceColumnResult start finish s j k hjk R) :
-    ∃ R' q' jr', LazyStored finish (s.sizeReduceColumn j k hjk) ν0 k j.val j.val R' q' jr' ∧
-      (¬columnReduces s j k → R' = R) := by
+    ∃ R' q' jr', LazyStored finish (s.sizeReduceColumn j k hjk) ν0 b0 k j.val j.val R' q' jr' ∧
+      (¬columnReduces s j k → R' = R) ∧ R' ≤ R + 1 := by
   have kb : k.val < 8 := by have := k.isLt; omega
   have hRk := before.hR
   have rowsSame : ∀ i : Fin n, i ≠ k → ∀ col,
@@ -184,14 +213,36 @@ theorem lazy_column {n : Nat} (start finish : State) (s : LLLState n n) (ν0 : �
       StoresInt finish (workSlot (64 + 8 * k.val + col)) (ν0 col) :=
     fun col hc => (before.lazyStored col (by omega)).frame (result.lower col hc)
   have jk : j ≠ k := fun e => by rw [e] at hjk; omega
+  have basisLazy : ∀ c, c < n → finish.getMem (workSlot (8 * k.val + c)) = BitVec.ofInt 64 (b0 c) :=
+    fun c hc => (shadow_of_frame (result.basisSame _ (by omega))).trans (before.basisLazy c hc)
+  have basisOther : ∀ i jj : Fin n, i ≠ k →
+      finish.getMem (basisSlot i.val jj.val) = BitVec.ofInt 64 (((s.sizeReduceColumn j k hjk).b.getRow i).get jj) := by
+    intro i jj hi
+    rw [← rowValue_fin, rowValueB_reduceOther s j k hjk i hi, rowValue_fin, basisSlot_work]
+    have := before.basis i jj hi
+    rw [basisSlot_work] at this
+    exact (shadow_of_frame (result.basisSame _ (basis_slot_lt nle i jj))).trans this
   by_cases reduce : columnReduces s j k
   · have lst : ∀ off, off < 4096 → finish.getMem (Lazy.listAddr off) =
         listAfter start j.val R (columnQuotient s j k) off := by
       intro off ho
       rw [result.list off ho, if_pos reduce]
     refine ⟨R+1, Function.update q R (columnQuotient s j k), Function.update jr R j,
-      ⟨result.basis, dets, exact, lazyStored, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by omega,
-        fun col hc => before.hν0 col (by omega)⟩, fun h => absurd reduce h⟩
+      ⟨basisOther, basisLazy, ?_, dets, exact, lazyStored, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by omega,
+        fun col hc => before.hν0 col (by omega)⟩, fun h => absurd reduce h, le_rfl⟩
+    · intro c hc
+      have hs : ∑ r ∈ Finset.range R, Function.update q R (columnQuotient s j k) r *
+            rowValue (s.sizeReduceColumn j k hjk).b (Function.update jr R j r) c =
+          ∑ r ∈ Finset.range R, q r * rowValue s.b (jr r) c := by
+        apply Finset.sum_congr rfl
+        intro r hr
+        have hr' := Finset.mem_range.mp hr
+        rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega),
+          rowValueB_reduceOther s j k hjk (jr r) (fun e => by have := (before.hj r hr').2; rw [e] at this; omega) c]
+      rw [Finset.sum_range_succ, hs, Function.update_self, Function.update_self,
+        rowValueB_reduceOther s j k hjk j jk c, rowValueB_reduceSelf s j k hjk reduce c,
+        before.basisValue c hc]
+      ring
     · intro col hc
       have hcn : col < n := by have := j.isLt; omega
       have kval : rowValue (s.sizeReduceColumn j k hjk).ν k col =
@@ -213,11 +264,11 @@ theorem lazy_column {n : Nat} (start finish : State) (s : LLLState n n) (ν0 : �
       ring
     · rw [← Lazy.listAddr_zero, lst 0 (by decide)]
       unfold listAfter
-      rw [if_neg jpos, if_neg (by omega), if_neg (by omega), if_pos rfl]
+      rw [if_neg (by omega), if_neg (by omega), if_pos rfl]
     · intro r hr
       rw [lst _ (by omega)]
       unfold listAfter
-      rw [if_neg jpos, if_neg (by omega)]
+      rw [if_neg (by omega)]
       rcases Nat.lt_or_ge r R with h | h
       · rw [if_neg (by omega), if_neg (by omega), Function.update_of_ne (by omega)]
         exact before.mq r h
@@ -227,7 +278,6 @@ theorem lazy_column {n : Nat} (start finish : State) (s : LLLState n n) (ν0 : �
     · intro r hr
       rw [lst _ (by omega)]
       unfold listAfter
-      rw [if_neg jpos]
       rcases Nat.lt_or_ge r R with h | h
       · rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), Function.update_of_ne (by omega)]
         exact before.mj r h
@@ -264,76 +314,84 @@ theorem lazy_column {n : Nat} (start finish : State) (s : LLLState n n) (ν0 : �
         start.getMem (Lazy.listAddr off) := by
       intro off ho
       rw [result.list off ho, if_neg reduce]
-    refine ⟨R, q, jr, ?_, fun _ => rfl⟩
-    have basis := result.basis
-    rw [e] at basis dets exact ⊢
-    exact ⟨basis, dets, exact, lazyStored, fun col hc => before.lazyValue col (by omega),
+    refine ⟨R, q, jr, ?_, fun _ => rfl, by omega⟩
+    rw [e] at basisOther dets exact ⊢
+    exact ⟨basisOther, basisLazy, before.basisValue, dets, exact, lazyStored,
+      fun col hc => before.lazyValue col (by omega),
       by rw [← Lazy.listAddr_zero, lst 0 (by decide), Lazy.listAddr_zero]; exact before.count,
       fun r hr => (lst _ (by have := before.hR; omega)).trans (before.mq r hr),
       fun r hr => (lst _ (by have := before.hR; omega)).trans (before.mj r hr),
       before.hq, fun r hr => by have := before.hj r hr; omega, before.hsrc, by omega,
       fun col hc => before.hν0 col (by omega)⟩
 
-/-- An empty pending region is the native representation. -/
-theorem LazyStored.native {n : Nat} {state : State} {s : LLLState n n} {ν0 : ℕ → ℤ} {k : Fin n}
-    {emin R : ℕ} {q : ℕ → ℤ} {jr : ℕ → Fin n}
-    (h : LazyStored state s ν0 k 0 emin R q jr) : NativeStored state s :=
-  ⟨h.basis, fun i j hle => h.exact i j hle (Or.inr (Nat.zero_le _)), h.determinants⟩
+theorem ofInt_sum (f : ℕ → ℤ) (R : ℕ) :
+    BitVec.ofInt 64 (∑ r ∈ Finset.range R, f r) = ∑ r ∈ Finset.range R, BitVec.ofInt 64 (f r) := by
+  induction R with
+  | zero => simp
+  | succ R ih => rw [Finset.sum_range_succ, Finset.sum_range_succ, BitVec.ofInt_add, ih]
 
-/-- After column 0 every coefficient is exact. -/
-theorem lazy_lastColumn {n : Nat} (start finish : State) (s : LLLState n n) (ν0 : ℕ → ℤ)
-    (j k : Fin n) (hjk : j.val < k.val) (nle : n ≤ 8) (jzero : j.val = 0)
-    (R : ℕ) (q : ℕ → ℤ) (jr : ℕ → Fin n)
-    (before : LazyStored start s ν0 k j.val (j.val+1) R q jr)
-    (result : ReduceColumnResult start finish s j k hjk R) :
-    NativeStored finish (s.sizeReduceColumn j k hjk) := by
+/-- The basis flush turns the lazy invariant with an empty pending coefficient region into the
+native representation. -/
+theorem lazy_flush {n : Nat} (st fin : State) (s : LLLState n n) (ν0 b0 : ℕ → ℤ) (k : Fin n)
+    (emin R : ℕ) (q : ℕ → ℤ) (jr : ℕ → Fin n) (nle : n ≤ 8)
+    (h : LazyStored st s ν0 b0 k 0 emin R q jr)
+    (value : ∀ c, c < 8 → fin.getMem (workSlot (8 * k.val + c)) =
+      Lazy.bfAcc st.getMem k.val (fun r => (jr r).val) R c)
+    (frame : ∀ x, (∀ c, c < 8 → x ≠ workSlot (8 * k.val + c)) → fin.getMem x = st.getMem x) :
+    NativeStored fin s := by
   have kb : k.val < 8 := by have := k.isLt; omega
-  refine ⟨result.basis, ?_, ?_⟩
-  · intro i jj hle
+  have slot : ∀ index, index < 288 → (∀ c, c < 8 → index ≠ 8 * k.val + c) →
+      SlotMemoryEq st fin (workSlot index) := by
+    intro index hi ne off ho
+    apply frame
+    intro c hc e
+    have := ExactDiv.slots_ne index (8 * k.val + c) off 0 hi (by omega) ho (by decide) (ne c hc)
+    rw [ExactDiv.wordAddress_zero] at this
+    exact this e
+  refine ⟨?_, ?_, ?_⟩
+  · intro i jj
     by_cases hi : i = k
-    · rw [hi] at hle ⊢
-      rcases Nat.eq_or_lt_of_le (Nat.zero_le jj.val) with e | lt
-      · have : jj = j := Fin.ext (by omega)
-        rw [this]
-        exact result.pivot
-      · have val : (((s.sizeReduceColumn j k hjk).ν.getRow k).get jj) = (s.ν.getRow k).get jj := by
-          by_cases reduce : columnReduces s j k
-          · rw [column_coefficients s j k hjk reduce, if_neg (by simp),
-              if_neg (fun e => by rw [e] at lt; omega), if_neg (by omega)]
-          · rw [column_noop s j k hjk reduce]
-        rw [val]
-        have st := before.exact k jj hle (Or.inr (by omega))
-        rw [coefficientSlot_work] at st ⊢
-        exact result.memory.frame (by have := jj.isLt; omega)
-          (columnOutside_coefficient k.val j.val k.val jj.val kb (by omega) kb (by have := jj.isLt; omega)
-            (Or.inr (by omega))) st
-    · have val : (((s.sizeReduceColumn j k hjk).ν.getRow i).get jj) = (s.ν.getRow i).get jj := by
-        have := rowValue_reduceOther s j k hjk i hi jj.val
-        simpa only [rowValue_fin] using this
-      rw [val]
-      have st := before.exact i jj hle (Or.inl hi)
-      rw [coefficientSlot_work] at st ⊢
-      exact result.memory.frame (by have := i.isLt; have := jj.isLt; omega)
-        (columnOutside_coefficient k.val j.val i.val jj.val kb (by omega)
-          (by have := i.isLt; omega) (by have := jj.isLt; omega)
-          (Or.inl (fun e => hi (Fin.ext e)))) st
+    · subst hi
+      rw [basisSlot_work, value jj.val (by have := jj.isLt; omega), ← rowValue_fin,
+        h.basisValue jj.val jj.isLt]
+      unfold Lazy.bfAcc
+      rw [h.basisLazy jj.val jj.isLt, sub_eq_add_neg, BitVec.ofInt_add, ← Finset.sum_neg_distrib,
+        ofInt_sum]
+      congr 1
+      apply Finset.sum_congr rfl
+      intro r hr
+      have hr' := Finset.mem_range.mp hr
+      have hjr := h.hj r hr'
+      have src := h.basis (jr r) jj (fun e => by rw [e] at hjr; omega)
+      rw [basisSlot_work, ← rowValue_fin] at src
+      rw [src, h.mq r hr', ← BitVec.ofInt_mul]
+      congr 1; ring
+    · rw [basisSlot_work]
+      have := h.basis i jj hi
+      rw [basisSlot_work] at this
+      refine (shadow_of_frame (slot _ (by have := basis_slot_lt nle i jj; omega) ?_)).trans this
+      intro c hc e
+      apply hi; apply Fin.ext
+      have := i.isLt; have := jj.isLt; omega
+  · intro i jj hle
+    have st' := h.exact i jj hle (Or.inr (Nat.zero_le _))
+    rw [coefficientSlot_work] at st' ⊢
+    exact st'.frame (slot _ (by have := i.isLt; have := jj.isLt; omega) (fun c hc => by omega))
   · intro i
-    rw [show (s.sizeReduceColumn j k hjk).d = s.d from column_determinants s j k hjk]
-    have st := before.determinants i
-    rw [determinantSlot_work] at st ⊢
-    exact result.memory.frame (by have := i.isLt; omega)
-      (columnOutside_determinant k.val j.val i.val kb (by omega) (by have := i.isLt; omega)) st
+    have st' := h.determinants i
+    rw [determinantSlot_work] at st' ⊢
+    exact st'.frame (slot _ (by have := i.isLt; omega) (fun c hc => by omega))
 
 /-- The catch-up of column `c` from word 176 to the probe at 2194. -/
-theorem run_lazyCatchup {n : Nat} (st : State) (s : LLLState n n) (ν0 : ℕ → ℤ) (k : Fin n)
+theorem run_lazyCatchup {n : Nat} (st : State) (s : LLLState n n) (ν0 b0 : ℕ → ℤ) (k : Fin n)
     (c R : ℕ) (q : ℕ → ℤ) (jr : ℕ → Fin n) (nle : n ≤ 8) (hc : c + 1 < k.val)
     (pc : st.pc = BitVec.ofNat 64 (4096 + 4 * 176))
     (r19 : st.getReg .x19 = BitVec.ofNat 64 k.val) (r20 : st.getReg .x20 = BitVec.ofNat 64 c)
-    (lazy : LazyStored st s ν0 k (c+1) (c+1) R q jr) :
+    (lazy : LazyStored st s ν0 b0 k (c+1) (c+1) R q jr) :
     ∃ fin steps cyc, Runs Program.image st fin steps cyc ∧
       cyc ≤ Lazy.catchupCost c R (lazySourceLimbs c) ∧
       fin.pc = BitVec.ofNat 64 (4096 + 4 * 2194) ∧
-      LazyStored fin s ν0 k c (c+1) R q jr ∧
+      LazyStored fin s ν0 b0 k c (c+1) R q jr ∧
       (∀ index, index < 288 → index ≠ 64 + 8 * k.val + c → SlotMemoryEq st fin (workSlot index)) ∧
       fin.getReg .x24 = BitVec.ofNat 64 (c + 1) ∧
       (∀ reg, SweepKept reg → reg ≠ .x24 → fin.getReg reg = st.getReg reg) := by
@@ -375,15 +433,18 @@ theorem run_lazyCatchup {n : Nat} (st : State) (s : LLLState n n) (ν0 : ℕ →
     fun off ho => frame 270 (by decide) (by omega) off ho
   refine ⟨fin, steps, cyc, run, cost, pcF, ?_, frame, x24, regs⟩
   refine {
-    basis := ?_, determinants := ?_, exact := ?_, lazyStored := ?_
+    basis := ?_, basisLazy := ?_, basisValue := lazy.basisValue, determinants := ?_, exact := ?_,
+    lazyStored := ?_
     lazyValue := fun col hc => lazy.lazyValue col (by omega), count := ?_, mq := ?_, mj := ?_
     hq := lazy.hq, hj := lazy.hj, hsrc := lazy.hsrc, hR := lazy.hR, hν0 := fun col hc => lazy.hν0 col (by omega) }
-  · intro i j
+  · intro i j hi
     rw [basisSlot_work]
-    have := lazy.basis i j
+    have := lazy.basis i j hi
     rw [basisSlot_work] at this
     exact (shadow_of_frame (frame _ (by have := i.isLt; have := j.isLt; omega)
       (by have := i.isLt; have := j.isLt; omega))).trans this
+  · intro c hc
+    exact (shadow_of_frame (frame _ (by omega) (by omega))).trans (lazy.basisLazy c hc)
   · intro i
     have st' := lazy.determinants i
     rw [determinantSlot_work] at st' ⊢
@@ -426,7 +487,7 @@ theorem catchupCost_le (k c R : ℕ) (hc : c + 1 < k) (hR : R + c + 1 ≤ k) :
     omega
 
 theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
-    (nle : n ≤ 8) (bounds : PrefixBounds initial k) (skip : Bool) (ν0 : ℕ → ℤ)
+    (nle : n ≤ 8) (bounds : PrefixBounds initial k) (skip : Bool) (ν0 b0 : ℕ → ℤ)
     (count : Nat) (state : State) (visited : List (Fin k.val))
     (R : ℕ) (q : ℕ → ℤ) (jr : ℕ → Fin n)
     (positive : 0 < count) (inside : count ≤ k.val) (budget : visited.length+count ≤ k.val)
@@ -435,12 +496,12 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
     (rk : state.getReg .x19 = BitVec.ofNat 64 k.val)
     (rj : state.getReg .x20 = BitVec.ofNat 64 (count-1))
     (rnext : state.getReg .x24 = BitVec.ofNat 64 count)
-    (before : LazyStored state (visited.foldl (reduceColumn k) initial) ν0 k (count-1) count R q jr)
+    (before : LazyStored state (visited.foldl (reduceColumn k) initial) ν0 b0 k (count-1) count R q jr)
     (already : skip = true → RowNoops (visited.foldl (reduceColumn k) initial) k ∧ R = 0)
     (oneStored : StoresInt state (workSlot 282) 1)
     (sp : state.getReg .x2 = BitVec.ofNat 64 Program.stackTop) :
     ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles + pricedLazyEntry k.val (count-1) skip ≤ pricedReductionSweep k.val count skip ∧
+      cycles + pricedLazyEntry k.val (count-1) skip ≤ pricedReductionSweep k.val count skip + 60 * R ∧
       ReduceSweepResult state finish
         (reductionFold k count inside (visited.foldl (reduceColumn k) initial)) k := by
   induction count generalizing state visited R q jr with
@@ -452,20 +513,21 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
     have countBound : count < 8 := by have := k.isLt; omega
     have kb : k.val < 8 := by have := k.isLt; omega
     have indexReg : state.getReg .x20 = BitVec.ofNat 64 count := by simpa using rj
-    have before' : LazyStored state native ν0 k j.val (j.val+1) R q jr := by simpa using before
+    have before' : LazyStored state native ν0 b0 k j.val (j.val+1) R q jr := by simpa using before
     have colBounds := bounds visited index (by change visited.length+count+1 ≤ k.val; omega)
     have view : LazyView state native j k :=
-      ⟨before'.basis, before'.exact k j (by have := index.isLt; simp only [j]; omega) (Or.inr le_rfl),
+      ⟨before'.exact k j (by have := index.isLt; simp only [j]; omega) (Or.inr le_rfl),
         before'.determinants⟩
     have hR8 : R < 8 := by have := before'.hR; omega
     obtain ⟨columnEnd,columnSteps,columnCycles,columnRun,columnCost,noopCost,columnResult⟩ :=
       run_reduceColumn state native j k index.isLt nle R hR8 pc rn rk indexReg rnext
-        view colBounds oneStored sp (fun _ => before'.count)
+        view colBounds oneStored sp before'.count
     change columnCycles ≤ reductionProbeBudget k.val (count+1) + reductionDivisionBudget k.val (count+1) +
       reductionRowBudget count + reductionQuotientPrepBudget k.val (count+1) at columnCost
     change ¬columnReduces native j k → columnCycles ≤ reductionProbeBudget k.val (count+1) +
       reductionDivisionBudget k.val (count+1) at noopCost
-    have columnPrice : columnCycles+3+pricedLazyEntry k.val count skip ≤
+    have columnPrice : columnCycles+3+pricedLazyEntry k.val count skip +
+        (if skip then flushNoopBudget count else flushTermBudget + flushFixedBudget count) ≤
         pricedReductionColumn k.val count skip := by
       cases skip with
       | false =>
@@ -476,6 +538,15 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
         have cheap := noopCost ((already rfl).1 j index.isLt)
         simp only [pricedReductionColumn,pricedLazyEntry,if_true]
         omega
+    obtain ⟨R', q', jr', lazyEnd, noopR, growR⟩ :=
+      lazy_column state columnEnd native ν0 b0 j k index.isLt nle R q jr before' colBounds columnResult
+    have skipR : skip = true → R = 0 ∧ R' = 0 := fun h =>
+      ⟨(already h).2, by rw [noopR ((already h).1 j index.isLt)]; exact (already h).2⟩
+    have bank : 60 * R' ≤ 60 * R +
+        (if skip then flushNoopBudget count else flushTermBudget + flushFixedBudget count) := by
+      cases skip with
+      | false => simp only [Bool.false_eq_true, if_false]; unfold flushTermBudget; omega
+      | true => have := skipR rfl; omega
     have columnCounter := (columnResult.registers .x20 (by simp [MainRegister])
       (by decide) (by decide)).trans indexReg
     let tailEnd := columnTail columnEnd (decide (count=0))
@@ -488,20 +559,47 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
       (columnResult.memory.widen (by omega)).trans (ColumnMemory.of_memory k.val 7 tailFields.2.2.2)
     by_cases empty : count = 0
     · subst count
-      refine ⟨tailEnd,columnSteps+1,columnCycles+1,?_,
-        by rw [pricedReductionSweep_succ]; simp only [Nat.add_sub_cancel] at columnPrice ⊢; omega,
-        ?_,?_,?_,tailRegs,tailMemory⟩
-      · simpa only [tailEnd,decide_true,ite_true] using columnRun.thenDo tailRun
-      · simpa only [tailEnd,decide_true,ite_true] using tailFields.1
+      have tailRun0 : Runs Program.image columnEnd tailEnd 1 1 := by
+        simpa only [tailEnd,decide_true,ite_true] using tailRun
+      have tailPc : tailEnd.pc = BitVec.ofNat 64 (4096+4*242) := by
+        simpa only [tailEnd,decide_true,ite_true] using tailFields.1
+      have lazyTail : LazyStored tailEnd (native.sizeReduceColumn j k index.isLt) ν0 b0 k 0 0 R' q' jr' :=
+        lazyEnd.memEq tailFields.2.2.2
+      have tailX19 := (tailRegs .x19 (by simp [MainRegister]) (by decide) (by decide) (by decide)).trans rk
+      obtain ⟨fin, fSteps, fCyc, fRun, fCost, fPc, fVal, fFrame, fRegs⟩ :=
+        Lazy.run_basisFlush tailEnd k.val R' (fun r => (jr' r).val) kb (by have := lazyTail.hR; omega)
+          tailPc tailX19 lazyTail.count (fun r _ => by have := (jr' r).isLt; omega) lazyTail.mj
+      have flushMemory : ColumnMemory tailEnd fin k.val 7 := by
+        intro idx hi outside off ho
+        apply fFrame
+        intro c hc e
+        have ne := outside.2.1 c hc
+        simp only [reduceRowWork, Bool.false_eq_true, ite_false, Nat.zero_add] at ne
+        have := ExactDiv.slots_ne idx (8 * k.val + c) off 0 hi (by omega) ho (by decide) ne
+        rw [ExactDiv.wordAddress_zero] at this
+        exact this e
+      have flushRegs : SweepRegisters tailEnd fin := fun reg h _ _ _ => fRegs reg h
+      have p0 : pricedReductionSweep k.val 0 skip = 0 := by cases skip <;> rfl
+      refine ⟨fin,columnSteps+1+fSteps,columnCycles+1+fCyc,(columnRun.thenDo tailRun0).thenDo fRun,
+        ?_, fPc, ?_, ?_, tailRegs.trans flushRegs, tailMemory.trans flushMemory⟩
+      · rw [pricedReductionSweep_succ, p0]
+        simp only [Nat.zero_add, Nat.sub_self]
+        unfold flushFixedBudget flushNoopBudget flushTermBudget at columnPrice bank
+        unfold Lazy.flushCost at fCost
+        cases skip with
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte] at columnPrice bank ⊢
+          split at fCost <;> omega
+        | true =>
+          have := skipR rfl
+          simp only [↓reduceIte] at columnPrice bank ⊢
+          rw [if_pos this.2] at fCost
+          omega
       · rw [reductionFold_succ]
-        have nat := lazy_lastColumn state columnEnd native ν0 j k index.isLt nle rfl R q jr before'
-          columnResult
-        have := nat.workFrame nle (fun index _ off _ => tailFields.2.2.2 _)
-        exact this
-      · simpa [tailEnd] using tailFields.2.1
-    · obtain ⟨R', q', jr', lazyEnd, noopR⟩ :=
-        lazy_column state columnEnd native ν0 j k index.isLt nle empty R q jr before' colBounds columnResult
-      have lazyTail : LazyStored tailEnd (native.sizeReduceColumn j k index.isLt) ν0 k
+        exact lazy_flush tailEnd fin _ ν0 b0 k 0 R' q' jr' nle lazyTail fVal fFrame
+      · rw [fRegs .x20 (by simp [MainRegister])]
+        simpa [tailEnd] using tailFields.2.1
+    · have lazyTail : LazyStored tailEnd (native.sizeReduceColumn j k index.isLt) ν0 b0 k
           (count-1+1) (count-1+1) R' q' jr' := by
         have e : count - 1 + 1 = count := by omega
         rw [e]
@@ -510,7 +608,7 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
         simpa only [tailEnd,empty,decide_false,ite_false] using tailFields.1
       have tailX19 := (tailRegs .x19 (by simp [MainRegister]) (by decide) (by decide) (by decide)).trans rk
       obtain ⟨cuEnd, cuSteps, cuCycles, cuRun, cuCost, cuPc, cuLazy, cuFrame, cuX24, cuRegs⟩ :=
-        run_lazyCatchup tailEnd (native.sizeReduceColumn j k index.isLt) ν0 k (count-1) R' q' jr' nle
+        run_lazyCatchup tailEnd (native.sizeReduceColumn j k index.isLt) ν0 b0 k (count-1) R' q' jr' nle
           (by omega) tailPc tailX19 tailFields.2.1 lazyTail
       have cuMemory : ColumnMemory tailEnd cuEnd k.val 7 := by
         intro idx hi outside
@@ -521,7 +619,7 @@ theorem run_reduceRemaining {n : Nat} (initial : LLLState n n) (k : Fin n)
       let nextVisited := visited ++ [index]
       have nextState : nextVisited.foldl (reduceColumn k) initial = reduceColumn k native index := by
         simp only [nextVisited,List.foldl_append,List.foldl_cons,List.foldl_nil,native]
-      have nextLazy : LazyStored cuEnd (nextVisited.foldl (reduceColumn k) initial) ν0 k
+      have nextLazy : LazyStored cuEnd (nextVisited.foldl (reduceColumn k) initial) ν0 b0 k
           (count-1) count R' q' jr' := by
         rw [nextState]
         have e : count - 1 + 1 = count := by omega
@@ -588,7 +686,7 @@ theorem lazy_start {n : Nat} (st fin : State) (s : LLLState n n) (k : Fin n) (kp
     (nle : n ≤ 8) (stored : NativeStored st s)
     (target : ∀ col, col < k.val - 1 → (rowValue s.ν k col).natAbs ≤ 2 ^ (35 * col + 62))
     (mem : ∀ address, fin.getMem address = if address = workSlot 270 then 0#64 else st.getMem address) :
-    LazyStored fin s (rowValue s.ν k) k (k.val - 1) k.val 0 (fun _ => 0) (fun _ => k) := by
+    LazyStored fin s (rowValue s.ν k) (rowValue s.b k) k (k.val - 1) k.val 0 (fun _ => 0) (fun _ => k) := by
   have kb : k.val < 8 := by have := k.isLt; omega
   have frame : ∀ index, index < 288 → index ≠ 270 → SlotMemoryEq st fin (workSlot index) := by
     intro index hi hne off ho
@@ -597,18 +695,23 @@ theorem lazy_start {n : Nat} (st fin : State) (s : LLLState n n) (k : Fin n) (kp
     unfold Lazy.listAddr
     exact (ExactDiv.slots_ne 270 index 0 off (by decide) hi (by decide) ho (Ne.symm hne)).symm
   refine {
-    basis := ?_, determinants := ?_, exact := ?_, lazyStored := ?_
+    basis := ?_, basisLazy := ?_, basisValue := fun c _ => by simp
+    determinants := ?_, exact := ?_, lazyStored := ?_
     lazyValue := fun col _ => by simp
     count := by rw [mem, if_pos rfl]
     mq := fun r hr => absurd hr (by omega), mj := fun r hr => absurd hr (by omega)
     hq := fun r hr => absurd hr (by omega), hj := fun r hr => absurd hr (by omega)
     hsrc := fun r hr => absurd hr (by omega), hR := by omega, hν0 := target }
-  · intro i j
+  · intro i j _
     rw [basisSlot_work]
     have := stored.basis i j
     rw [basisSlot_work] at this
     exact (shadow_of_frame (frame _ (by have := i.isLt; have := j.isLt; omega)
       (by have := i.isLt; have := j.isLt; omega))).trans this
+  · intro c hc
+    have := stored.basis k ⟨c, hc⟩
+    rw [basisSlot_work, ← rowValue_fin] at this
+    exact (shadow_of_frame (frame _ (by omega) (by omega))).trans this
   · intro i
     have st' := stored.determinants i
     rw [determinantSlot_work] at st' ⊢
@@ -663,7 +766,8 @@ theorem run_sizeReduce {n : Nat} (state : State) (basis : Hex.Matrix Int n n)
     entryRegs reg (by intro e; subst e; simp [MainRegister] at h) n20 n24
   obtain ⟨finish,steps,cycles,run,cost,result⟩ :=
     run_reduceRemaining (nativeOuter basis hn fuel).state k nle bounds
-      skip (rowValue (nativeOuter basis hn fuel).state.ν k) k.val entry [] 0 (fun _ => 0) (fun _ => k)
+      skip (rowValue (nativeOuter basis hn fuel).state.ν k) (rowValue (nativeOuter basis hn fuel).state.b k)
+      k.val entry [] 0 (fun _ => 0) (fun _ => k)
       kpos (by omega) (by simp)
       entryPc (by rw [entrySweep .x18 (by simp [MainRegister]) (by decide) (by decide) (by decide)]; exact rn)
       (by rw [entrySweep .x19 (by simp [MainRegister]) (by decide) (by decide) (by decide)]; exact rk)

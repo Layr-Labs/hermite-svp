@@ -192,13 +192,13 @@ theorem pivotPotential_swap {n m : Nat} (a b : LLLState n m) (k : Nat)
 
 /-- Per-index totals proved in `PivotChargeK1` .. `PivotChargeK7`. -/
 def chargeCap : Nat → Nat
-  | 1 => 874071 | 2 => 1825498 | 3 => 2542908 | 4 => 2473758
-  | 5 => 2601734 | 6 => 2875868 | 7 => 2023821 | _ => 0
+  | 1 => 878743 | 2 => 1816643 | 3 => 2362829 | 4 => 2440024
+  | 5 => 2556794 | 6 => 2814471 | 7 => 2106415 | _ => 0
 
 set_option maxHeartbeats 1200000 in
 theorem pivotPotential_initial {n : Nat} (nle : n ≤ 8) (basis : Hex.Matrix Int n n)
     (fits : EntriesFit riscvEntryBits (HexMatrixTheory.matrixEquiv basis))
-    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 15217658 := by
+    (independent : basis.independent) : pivotPotential (LLLState.ofBasis basis) ≤ 14975919 := by
   have stored (i : Fin 7) :
       pivotCharge (LLLState.ofBasis basis) i ≤ chargeSum (i.val + 1) (swapCountBound (i.val + 1)) := by
     unfold pivotCharge

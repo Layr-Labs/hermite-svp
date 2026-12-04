@@ -52,43 +52,6 @@ structure CoefRowInv (start cur : State) (k j count : Nat) (quotient : Int)
 theorem coefSlot_work (row col : Nat) : reduceRowSlot true row col = workSlot (64 + 8 * row + col) := by
   rw [reduceRowSlot_work]; simp [reduceRowWork]
 
-theorem coefRow_start (state : State) (k j : Nat) (quotient : Int) (source target : Nat → Int)
-    (positive : 0 < j) (hk : k < 8) (hj : j < 8)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 242))
-    (counter : state.getReg .x21 = 0#64)
-    (rk : state.getReg .x19 = BitVec.ofNat 64 k) (rj : state.getReg .x20 = BitVec.ofNat 64 j)
-    (r16 : state.getReg .x16 = BitVec.ofInt 64 quotient)
-    (qStored : StoresInt state (temporarySlot 16) quotient)
-    (sourceStored : ∀ col, col < j → StoresInt state (reduceRowSlot true j col) (source col))
-    (targetStored : ∀ col, col < j → StoresInt state (reduceRowSlot true k col) (target col)) :
-    Runs Program.image state (cproEnd state) 7 7 ∧
-      CoefRowInv state (cproEnd state) k j 0 quotient source target := by
-  obtain ⟨pP, x10P, memP, x17P, x22P, regsP⟩ := cproEnd_fields state k j hk pc rk rj
-  have frame : ∀ index, index < 288 → SlotMemoryEq state (cproEnd state) (workSlot index) := by
-    intro index _ offset _
-    rw [memP]
-  have q272 : StoresInt state (workSlot 272) quotient := by
-    simpa only [temporarySlot_work] using qStored
-  refine ⟨run_cpro state pc, ?_⟩
-  refine ⟨by simpa only [positive, ite_true] using pP, ?_, by simpa using x10P,
-    by rw [regsP .x16 (by decide) (by decide) (by decide) (by decide), r16],
-    x17P, x22P, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [regsP .x21 (by decide) (by decide) (by decide) (by decide), counter]
-  · rw [temporarySlot_work]; exact q272.frame (frame 272 (by decide))
-  · intro col hc
-    rw [coefSlot_work]
-    exact (by simpa only [coefSlot_work] using sourceStored col hc : StoresInt state _ _).frame
-      (frame _ (by omega))
-  · intro col hc
-    rw [coefSlot_work]
-    simp only [Nat.not_lt_zero, ite_false]
-    exact (by simpa only [coefSlot_work] using targetStored col hc : StoresInt state _ _).frame
-      (frame _ (by omega))
-  · intro reg main _
-    apply regsP <;> rintro rfl <;> simp [MainRegister] at main
-  · intro index hi _ _ _
-    exact frame index hi
-
 theorem coefRow_step (start cur : State) (k j count : Nat) (quotient : Int) (source target : Nat → Int)
     (inv : CoefRowInv start cur k j count quotient source target)
     (before : count < j) (hj8 : j < 8) (hk : k < 8) (different : j ≠ k)
@@ -223,28 +186,6 @@ theorem coefRow_upto (start s0 : State) (k j : Nat) (quotient : Int) (source tar
       coefRow_step start cur k j count quotient source target inv (by omega) hj8 hk different rk rj
         qBound sourceBound targetBound
     exact ⟨fin, _, _, run.thenDo run2, by rw [coefPrefixCost]; omega, inv2⟩
-
-theorem run_coefRow (state : State) (k j : Nat) (quotient : Int) (source target : Nat → Int)
-    (positive : 0 < j) (hj8 : j < 8) (hk : k < 8) (different : j ≠ k)
-    (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 242))
-    (counter : state.getReg .x21 = 0#64)
-    (rk : state.getReg .x19 = BitVec.ofNat 64 k)
-    (rj : state.getReg .x20 = BitVec.ofNat 64 j)
-    (r16 : state.getReg .x16 = BitVec.ofInt 64 quotient)
-    (qStored : StoresInt state (temporarySlot 16) quotient)
-    (sourceStored : ∀ col, col < j → StoresInt state (reduceRowSlot true j col) (source col))
-    (targetStored : ∀ col, col < j → StoresInt state (reduceRowSlot true k col) (target col))
-    (qBound : quotient.natAbs ≤ 2^29)
-    (sourceBound : ∀ col, col < j → (source col).natAbs ≤ 2^coordinateSourceBits true col)
-    (targetBound : ∀ col, col < j → (target col).natAbs ≤ 2^coordinateUpdateBits true col) :
-    ∃ finish steps cycles, Runs Program.image state finish steps cycles ∧
-      cycles ≤ 7 + coefPrefixCost j ∧ CoefRowInv state finish k j j quotient source target := by
-  obtain ⟨run0, inv0⟩ := coefRow_start state k j quotient source target positive hk hj8 pc counter rk rj
-    r16 qStored sourceStored targetStored
-  obtain ⟨cur, steps, cycles, run, cost, inv⟩ :=
-    coefRow_upto state (cproEnd state) k j quotient source target hj8 hk different rk rj qBound
-      sourceBound targetBound inv0 j le_rfl
-  exact ⟨cur, _, _, run0.thenDo run, by omega, inv⟩
 
 /-- The column tail after the coefficient-row loop: the jump at 281 goes straight to 288 (the pivot
 coefficient was already updated by the fused block after the nearest quotient). -/

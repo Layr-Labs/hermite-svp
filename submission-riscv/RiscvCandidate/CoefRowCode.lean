@@ -61,18 +61,6 @@ theorem cproEnd_fields (state : State) (k j : Nat) (hk : k < 8)
     rowBase_word k hk, fun _ => trivial, by first | rfl | trivial, by first | rfl | trivial, ?_⟩
   intro reg h10 h15 h17 h22; cases reg <;> simp_all [reg_zero]
 
-set_option maxRecDepth 100000 in
-theorem run_cpro (state : State) (pc : state.pc = BitVec.ofNat 64 (4096 + 4 * 242)) :
-    Runs Program.image state (cproEnd state) 7 7 := by
-  apply run_path cproInstructions [242,243,244,245,246,247,248] state rfl
-  · intro i; fin_cases i <;> rfl
-  · intro i; fin_cases i <;>
-      simp [cproInstructions, execInstrBr, MachineState.setPC, MachineState.setReg, pc] <;>
-      first | bv_omega | (simp [signExtend21]; done) | rfl
-  · intro i; fin_cases i <;> decide
-  · intro i; fin_cases i <;> rfl
-  · intro i; fin_cases i <;> rfl
-
 theorem zjal_regs (state : State) (offset : BitVec 21) (reg : Reg) :
     (execInstrBr state (.JAL .x0 offset)).getReg reg = state.getReg reg := by
   cases reg <;> simp [execInstrBr, MachineState.setPC, MachineState.setReg, MachineState.getReg]
