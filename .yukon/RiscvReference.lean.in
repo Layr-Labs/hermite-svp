@@ -1,15 +1,15 @@
 import Challenge
 import RiscvArtifact
 
-/-! The verifier specializes only the marked cycle bound from validated claim.json.
-The `sorry` is a reference specification placeholder; candidate sorryAx is forbidden. -/
+/-! The verifier specializes the marked dimension from the selected track and the
+cycle bound from claim.json. The reference `sorry` specifies the required proof. -/
 namespace HermiteSVP.RiscvChallenge
 
 def image : Riscv.Image := RiscvArtifact.image
 
 def cycleBound : Nat := 1 -- yukon:cycle-bound
 
-theorem certificate : RiscvCertificate image cycleBound := by
+theorem certificate : RiscvDimensionCertificate 2 image cycleBound := by -- yukon:dimension
   sorry
 
 theorem image_matches_artifact : image = RiscvArtifact.image := by

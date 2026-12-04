@@ -5,6 +5,7 @@ artifact binding.
 """
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -20,7 +21,7 @@ import urllib.request
 import uuid
 
 from artifact import load_artifact, read_regular_file, reject_json_constant, unique_json_object
-from tracks import RISCV, TRACKS, get_track
+from tracks import DOCKER_TRACK, Track, get_track
 
 ROOT = Path(__file__).resolve().parent.parent
 JUDGE_VERSION = "4.36.0"
@@ -32,7 +33,7 @@ FIXED_FILES = (
     ".yukon/tracks.py",
     "lean-toolchain", "lakefile.toml", "lake-manifest.json",
     "benchmark.json", "LICENSE", "THIRD_PARTY_NOTICES.md",
-    ".yukon/setup.sh", ".yukon/run.sh", RISCV.template, RISCV.comparator,
+    ".yukon/setup.sh", ".yukon/run.sh", Track.template, Track.comparator,
 )
 TIMEOUT = 900
 MAX_CYCLE_BOUND = 2**48
@@ -40,7 +41,7 @@ MAX_SUBMISSION_BYTES = 32 * 1024 * 1024
 MAX_SOURCE_FILES = 1000
 
 
-def read_claim(path, track="riscv"):
+def read_claim(path, track):
     """Validate the exact cycle bound used in the reference theorem."""
     content = read_regular_file(path, 4096)
     claim = json.loads(content, object_pairs_hook=unique_json_object,
@@ -54,16 +55,20 @@ def read_claim(path, track="riscv"):
     return claim
 
 
-def specialize_reference(template, claim, track="riscv"):
-    """Change only the marked cycle bound in the trusted reference."""
-    get_track(track)
-    pattern = r"(?m)^(def cycleBound : (?:Nat|ℕ) := )[0-9]+( -- yukon:cycle-bound)$"
-    result, count = re.subn(
-        pattern, lambda match: f"{match[1]}{claim['cycles']}{match[2]}", template,
+def specialize_reference(template, claim, track):
+    """Bind the literal dimension to the track selector and cycles to the validated claim."""
+    selected = get_track(track)
+    markers = (
+        (r"(?m)^(theorem certificate : RiscvDimensionCertificate )[0-9]+"
+         r"( image cycleBound := by -- yukon:dimension)$", selected.dimension, "dimension"),
+        (r"(?m)^(def cycleBound : (?:Nat|ℕ) := )[0-9]+( -- yukon:cycle-bound)$",
+         claim["cycles"], "cycle-bound"),
     )
-    if count != 1:
-        raise ValueError("The trusted template must contain exactly one cycle-bound marker.")
-    return result
+    for pattern, value, name in markers:
+        template, count = re.subn(pattern, lambda match: f"{match[1]}{value}{match[2]}", template)
+        if count != 1:
+            raise ValueError(f"The trusted template must contain exactly one {name} marker.")
+    return template
 
 
 def file_sha256(path):
@@ -74,7 +79,7 @@ def file_sha256(path):
     return digest.hexdigest()
 
 
-def source_files(surface, require_main=False, track="riscv"):
+def source_files(surface, require_main=False, track=None):
     """Snapshot regular Lean files, the two input manifests, and an optional README."""
     surface = Path(surface)
     if surface.is_symlink() or not surface.is_dir():
@@ -111,16 +116,19 @@ def source_files(surface, require_main=False, track="riscv"):
 
 def fixed_files():
     return ([ROOT / name for name in FIXED_FILES]
-            + source_files(ROOT / "theorem") + source_files(ROOT / "tests"))
+            + source_files(ROOT / "theorem") + source_files(ROOT / "tests")
+            + source_files(ROOT / "incumbent/RiscvCandidate"))
 
 
-def check_submission(track="riscv"):
+def check_submission(track):
     """Validate the selected source tree and data before starting any sandbox."""
     selected = get_track(track)
     source = ROOT / selected.source
+    if source.parent.is_symlink():
+        raise ValueError(f"Expected a real source directory: {source.parent}")
     source_files(source, require_main=True, track=track)
     read_claim(source / "claim.json", track)
-    delivered = load_artifact(source / "programs.json", track)
+    delivered = load_artifact(source / "programs.json")
     return {"track": track, "submission_valid": True, "program_sha256": delivered.digest}
 
 
@@ -165,12 +173,17 @@ def install_judge():
         if file_sha256(archive) != JUDGE_SHA256:
             raise RuntimeError("Comparator toolchain checksum mismatch.")
         subprocess.run(["tar", "--zstd", "-xf", str(archive), "-C", temporary], check=True)
-        os.replace(Path(temporary) / JUDGE.name, JUDGE)
+        try:
+            os.replace(Path(temporary) / JUDGE.name, JUDGE)
+        except OSError as error:
+            # Another dimension can finish installing the same pinned toolchain first.
+            if error.errno not in (errno.EEXIST, errno.ENOTEMPTY) or not (JUDGE / "bin/lake").is_file():
+                raise
 
 
-def container(image, command, source=None, reference=None, artifact=None, build=None,
-              writable_build=False, stdout=None, track="riscv"):
-    selected = get_track(track)
+def container(image, command, *, track, source=None, reference=None, artifact=None, build=None,
+              writable_build=False, stdout=None):
+    get_track(track)
     name = f"hermite-verifier-{uuid.uuid4().hex}"
     args = [
         "docker", "run", "--name", name, "--rm", "--platform=linux/amd64",
@@ -181,12 +194,12 @@ def container(image, command, source=None, reference=None, artifact=None, build=
         "--env=LEAN_ABORT_ON_PANIC=1", "--env=XDG_CACHE_HOME=/tmp/cache",
     ]
     if source is not None:
-        args += ["--mount", f"type=bind,src={source},dst=/workspace/{selected.source},readonly"]
+        args += ["--mount", f"type=bind,src={source},dst=/workspace/{DOCKER_TRACK.source},readonly"]
     if reference is not None:
         args += ["--mount",
-                 f"type=bind,src={reference},dst=/workspace/{selected.reference_generated},readonly"]
+                 f"type=bind,src={reference},dst=/workspace/{DOCKER_TRACK.reference_generated},readonly"]
     if artifact is not None:
-        args += ["--mount", f"type=bind,src={artifact},dst=/workspace/{selected.generated},readonly"]
+        args += ["--mount", f"type=bind,src={artifact},dst=/workspace/{DOCKER_TRACK.generated},readonly"]
     if build is not None:
         suffix = "" if writable_build else ",readonly"
         args += ["--mount", f"type=bind,src={build},dst=/workspace/.lake/build{suffix}"]
@@ -198,9 +211,12 @@ def container(image, command, source=None, reference=None, artifact=None, build=
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
 
 
-def setup(track="riscv"):
+def setup(track):
     selected = get_track(track)
-    check_submission(track)
+    source = ROOT / selected.source
+    if source.parent.is_symlink() or source.is_symlink():
+        raise ValueError(f"Expected a real source directory: {source}")
+    source.mkdir(parents=True, exist_ok=True)
     prerequisites()
     state_path = ROOT / selected.state / "image.json"
     state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -222,9 +238,9 @@ def setup(track="riscv"):
                           "+Mathlib:olean", "+Challenge:olean",
                           "+ContractTests:olean", "+RiscvMachineTests:olean",
                           f"+{selected.reference}:olean"], track=track)
-        state_path.write_text(json.dumps({
+        write_json_atomic(state_path, {
             "track": track, "image": image, "fingerprint": fingerprint(),
-        }) + "\n")
+        })
 
 
 def write_json_atomic(path, value):
@@ -235,12 +251,12 @@ def write_json_atomic(path, value):
     os.replace(output.name, path)
 
 
-def verify(track="riscv"):
+def verify(track):
     selected = get_track(track)
     # A failed new attempt must never leave a previous acceptance or score.
     success_path = ROOT / selected.state / "accepted.json"
     success_path.unlink(missing_ok=True)
-    (ROOT / selected.state / "score.json").unlink(missing_ok=True)
+    (ROOT / selected.score).unlink(missing_ok=True)
     check_submission(track)
     prerequisites()
     state = json.loads((ROOT / selected.state / "image.json").read_text())
@@ -255,7 +271,7 @@ def verify(track="riscv"):
     with tempfile.TemporaryDirectory(prefix="hermite-submission-") as temporary:
         directory = Path(temporary)
         directory.chmod(0o755)
-        source = directory / selected.source
+        source = directory / "candidate"
         shutil.copytree(ROOT / selected.source, source, symlinks=True)
         sources = source_files(source, require_main=True, track=track)
         source_digest = hashlib.sha256()
@@ -266,8 +282,8 @@ def verify(track="riscv"):
         for path, _, _ in os.walk(source):
             Path(path).chmod(0o755)
         claim = read_claim(source / "claim.json", track)
-        delivered = load_artifact(source / "programs.json", track)
-        artifact_source = delivered.lean_source()
+        delivered = load_artifact(source / "programs.json")
+        artifact_source = delivered.lean_source(selected.name)
         artifact = directory / "artifact"
         artifact.mkdir()
         (artifact / f"{selected.artifact}.lean").write_text(artifact_source, encoding="utf-8")
@@ -308,7 +324,7 @@ def verify(track="riscv"):
             cwd=judge_workdir, env=judge_environment(), check=True, timeout=TIMEOUT,
         )
         result = {
-            "accepted": True, "track": track, "bound": claim,
+            "accepted": True, "track": track, "dimension": selected.dimension, "bound": claim,
             "source_sha256": source_digest.hexdigest(),
             "program_sha256": delivered.digest,
             "program_bytes": delivered.byte_size,
@@ -323,7 +339,7 @@ def verify(track="riscv"):
         return result
 
 
-def benchmark(track="riscv"):
+def benchmark(track):
     """Score only a fresh verification, never a saved acceptance receipt."""
     selected = get_track(track)
     receipt = verify(track)
@@ -332,6 +348,7 @@ def benchmark(track="riscv"):
         "metrics": {
             "correct": True,
             "track": track,
+            "dimension": selected.dimension,
             "certifiedCycles": receipt["bound"]["cycles"],
             "programBytes": receipt["program_bytes"],
             "program_sha256": receipt["program_sha256"],
@@ -343,7 +360,7 @@ def benchmark(track="riscv"):
             "verification": "Lean Comparator: track certificate and delivered-program equality",
         },
     }
-    write_json_atomic(ROOT / selected.state / "score.json", payload)
+    write_json_atomic(ROOT / selected.score, payload)
     return payload
 
 
@@ -351,7 +368,7 @@ if __name__ == "__main__":
     try:
         parser = argparse.ArgumentParser()
         parser.add_argument("action", choices=("setup", "verify", "benchmark", "check-submission"))
-        parser.add_argument("--track", choices=TRACKS, default=RISCV.name)
+        parser.add_argument("--track", required=True, metavar="dim-N")
         args = parser.parse_args()
         action = {"setup": setup, "verify": verify, "benchmark": benchmark,
                   "check-submission": check_submission}[args.action]

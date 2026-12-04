@@ -3,7 +3,7 @@ import RiscvCandidate.Program
 /-!
 Replay representative inputs through the protected executor:
 
-  lake env lean --run submission-riscv/RiscvCandidate/ProgramSmoke.lean
+  lake env lean --run incumbent/RiscvCandidate/ProgramSmoke.lean
 
 These are executable regression checks, not the universal submission proof.
 The program's successful runs must still receive a complete refinement and

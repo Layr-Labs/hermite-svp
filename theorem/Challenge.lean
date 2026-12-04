@@ -7,10 +7,11 @@ import Mathlib.Tactic
 /-!
 # Worst-case Hermite-SVP on RV64IM
 
-One fixed program must return a nonzero vector in the input lattice with
-Euclidean length at most `sqrt n * |det B|^(1/n)` on every `RiscvInput`.
-`ShortVector` specifies the output and `RiscvCertificate` requires a proof of
-correctness within the claimed worst-case cycle bound. Lower scores are better.
+Each dimension `n` from 2 through 1024 has a separate track. One program for
+that track must return a nonzero lattice vector of Euclidean length at most
+`sqrt n * |det B|^(1/n)` for every full-rank integer input basis of dimension `n`
+whose entries have magnitude below `2^16`. `RiscvDimensionCertificate` checks
+this guarantee and the worst-case cycle bound. Lower scores are better.
 
 This file specifies input encoding, initial state, and output decoding for
 the executor in `RiscvMachine.lean`. The lemma `lengthBound_iff` relates the
@@ -22,7 +23,7 @@ namespace HermiteSVP
 /-! ## Lattice requirement -/
 
 /-- An `n × n` integer matrix. Its columns generate the input lattice.
-`RiscvInput` requires a nonzero determinant to enforce full rank. -/
+`RiscvDimensionInput` requires a nonzero determinant to enforce full rank. -/
 abbrev Basis (n : Nat) := Matrix (Fin n) (Fin n) Int
 
 /-- The `n` signed ambient coordinates of a lattice vector. -/
@@ -55,17 +56,26 @@ def EntriesFit {n : Nat} (bits : Nat) (basis : Basis n) : Prop :=
 
 /-! ## RISC-V program and cycle bound
 
-The input family includes dimensions 1 through 8 and entry magnitudes below
-`2^16`. The cycle count includes the successful HALT.
+The track dimension is fixed when checking a submission. The cycle count includes
+the successful HALT. The original dimensions 1 through 8 form the domain of the
+reference program's existing proof.
 
 ### Valid inputs
 -/
 
+/-- Maximum dimension covered by the existing reference certificate. -/
 def riscvMaxDimension : Nat := 8
 def riscvEntryBits : Nat := 16
 def riscvMaxCycles : Nat := 2 ^ 48
 
-/-- Full-rank bases in dimensions 1 through 8, with every entry's
+/-- Dimensions with individual challenge tracks. -/
+def SupportedDimension (n : Nat) : Prop := 2 ≤ n ∧ n ≤ 1024
+
+/-- The entire input family at the selected dimension. -/
+def RiscvDimensionInput {n : Nat} (basis : Basis n) : Prop :=
+  basis.det ≠ 0 ∧ EntriesFit riscvEntryBits basis
+
+/-- Reference program domain: full-rank bases in dimensions 1 through 8, with every entry's
 absolute value below `2^16`. Zero and negative entries are allowed. -/
 def RiscvInput {n : Nat} (basis : Basis n) : Prop :=
   0 < n ∧
@@ -98,14 +108,30 @@ def riscvInputWords {n : Nat} (basis : Basis n) : List (BitVec 64) :=
 def riscvInputByte {n : Nat} (basis : Basis n) (offset : Nat) : BitVec 8 :=
   ((riscvInputWords basis)[offset / 8]?.getD 0).extractLsb' (8 * (offset % 8)) 8
 
+/-- Read a word by its row-major coordinates, without materializing the matrix as a list. -/
+def riscvIndexedInputWord {n : Nat} (basis : Basis n) : Nat → BitVec 64
+  | 0 => BitVec.ofNat 64 n
+  | k + 1 =>
+    if h : k / n < n ∧ k % n < n then
+      BitVec.ofInt 64 (basis ⟨k / n, h.1⟩ ⟨k % n, h.2⟩)
+    else 0
+
+/-- The one-based row-major payload holds exactly the signed encoding of each entry. -/
+theorem riscvIndexedInputWord_entry {n : Nat} (basis : Basis n) (i j : Fin n) :
+    riscvIndexedInputWord basis (n * i.val + j.val + 1) = BitVec.ofInt 64 (basis i j) := by
+  have hn : 0 < n := Nat.zero_lt_of_lt i.isLt
+  simp [riscvIndexedInputWord, Nat.mul_add_div hn, Nat.div_eq_of_lt j.isLt,
+    Nat.mod_eq_of_lt j.isLt, i.isLt, j.isLt]
+
 /-- Fresh zeroed memory, with only literal input and the submitted constant data
 loaded. The fixed executor fetches instructions from the immutable image.
 Registers: sp = data base, a0 = input base, a1 = output base, a2 = dimension.
 PC starts at 0x1000. No determinant, short vector, or auxiliary advice is loaded. -/
-def riscvInitial {n : Nat} (image : Riscv.Image) (basis : Basis n) : Riscv.State :=
+private abbrev riscvInitialWith {n : Nat} (image : Riscv.Image) (inputByte : Nat → BitVec 8)
+    (outputBase : Nat) : Riscv.State :=
   let byteAt := fun address =>
     if riscvInputBase ≤ address ∧ address < riscvInputBase + 8 * (1 + n * n) then
-      riscvInputByte basis (address - riscvInputBase)
+      inputByte (address - riscvInputBase)
     else if Riscv.dataBase image ≤ address then
       image.data[address - Riscv.dataBase image]?.getD 0
     else 0
@@ -114,16 +140,92 @@ def riscvInitial {n : Nat} (image : Riscv.Image) (basis : Basis n) : Riscv.State
       (byteAt (address.toNat + j)).toNat * 2 ^ (8 * j)) }
   let state := state.setReg .x2 (BitVec.ofNat 64 (Riscv.dataBase image))
   let state := state.setReg .x10 (BitVec.ofNat 64 riscvInputBase)
-  let state := state.setReg .x11 (BitVec.ofNat 64 riscvOutputBase)
+  let state := state.setReg .x11 (BitVec.ofNat 64 outputBase)
   state.setReg .x12 (BitVec.ofNat 64 n)
 
-/-- Decode exactly `n` signed ambient coordinates from the fixed output buffer.
+/-- Initial state for the original reference ABI. -/
+def riscvInitial {n : Nat} (image : Riscv.Image) (basis : Basis n) : Riscv.State :=
+  riscvInitialWith (n := n) image (riscvInputByte basis) riscvOutputBase
+
+/-- Decode exactly `n` signed ambient coordinates from the specified output buffer.
 Reading eight bytes only interprets the written bits as a two's-complement word.
 No lattice computation or vector selection is performed by this decoder. -/
-def riscvOutput {n : Nat} (state : Riscv.State) : Vector n :=
-  fun i => (Riscv.readBuffer state (riscvOutputBase + 8 * i.val) 8).toInt
+def riscvOutputAt {n : Nat} (outputBase : Nat) (state : Riscv.State) : Vector n :=
+  fun i => (Riscv.readBuffer state (outputBase + 8 * i.val) 8).toInt
 
-/-! ### Correctness and cycle score -/
+/-- Output decoder for the original reference ABI. -/
+abbrev riscvOutput {n : Nat} (state : Riscv.State) : Vector n :=
+  riscvOutputAt riscvOutputBase state
+
+/-! ### Dimension tracks -/
+
+/-- The first seven tracks preserve the reference ABI. At larger dimensions
+0x1000000 leaves room for the dimension word and up to 1024² matrix entries. -/
+def riscvDimensionOutputBase (n : Nat) : Nat :=
+  if n ≤ riscvMaxDimension then riscvOutputBase else 0x1000000
+
+/-- Keep the reference input codec on dimensions through eight. Larger dimensions
+read each requested little-endian byte by directly indexing the input basis. -/
+def riscvDimensionInitial {n : Nat} (image : Riscv.Image) (basis : Basis n) : Riscv.State :=
+  if n ≤ riscvMaxDimension then riscvInitial image basis else
+    let inputByte := fun offset =>
+      (riscvIndexedInputWord basis (offset / 8)).extractLsb' (8 * (offset % 8)) 8
+    riscvInitialWith (n := n) image inputByte (riscvDimensionOutputBase n)
+
+/-- Sizes in bytes of the input and output buffers for one dimension. -/
+def riscvDimensionBuffers (n : Nat) : List (Nat × Nat) :=
+  [(riscvInputBase, 8 * (1 + n * n)), (riscvDimensionOutputBase n, 8 * n)]
+
+/-- Every image that fits in the program-size budget leaves room for aligned,
+disjoint input and output buffers at every supported dimension. -/
+theorem riscvDimensionBuffers_valid {n : Nat} (hn : n ≤ 1024) {image : Riscv.Image}
+    (hsize : image.byteSize < Riscv.MAX_PROGRAM_BYTES) : image.Valid (riscvDimensionBuffers n) := by
+  have hsq := Nat.mul_le_mul hn hn
+  have hdata : 0x1000000 + 8 * 1024 ≤ Riscv.dataBase image := by
+    unfold Riscv.Image.byteSize Riscv.MAX_PROGRAM_BYTES at hsize
+    unfold Riscv.dataBase Riscv.MEMORY_BYTES
+    omega
+  have hsep : riscvInputBase + 8 * (1 + n * n) ≤ riscvDimensionOutputBase n := by
+    by_cases hsmall : n ≤ riscvMaxDimension
+    · have hs := Nat.mul_le_mul hsmall hsmall
+      simp only [riscvDimensionOutputBase, if_pos hsmall, riscvInputBase, riscvOutputBase]
+      unfold riscvMaxDimension at hs
+      omega
+    · simp [riscvDimensionOutputBase, hsmall, riscvInputBase]
+      omega
+  have hout : riscvDimensionOutputBase n ≤ 0x1000000 := by
+    unfold riscvDimensionOutputBase
+    split <;> decide
+  refine ⟨hsize, ?_, ?_⟩
+  · intro buffer hbuf
+    simp [riscvDimensionBuffers] at hbuf
+    rcases hbuf with rfl | rfl
+    · refine ⟨by change riscvInputBase % 8 = 0; decide, ?_⟩
+      change riscvInputBase + 8 * (1 + n * n) ≤ _
+      omega
+    · refine ⟨?_, ?_⟩
+      · change riscvDimensionOutputBase n % 8 = 0
+        unfold riscvDimensionOutputBase
+        split <;> decide
+      · change riscvDimensionOutputBase n + 8 * n ≤ _
+        omega
+  · simp [riscvDimensionBuffers, Riscv.DisjointBuffers, hsep]
+
+/-- A track checks one immutable image on every eligible basis of exactly `n`
+dimensions. Execution fuel is the cycle claim. The successful HALT counts toward it. -/
+def RiscvDimensionSolvesWithin (n : Nat) (image : Riscv.Image) (cycleBound : Nat) : Prop :=
+  ∀ (basis : Basis n), RiscvDimensionInput basis →
+    let outputBase := riscvDimensionOutputBase n
+    let result := Riscv.execute image cycleBound (riscvDimensionInitial image basis)
+    result.exit = .success ∧ ShortVector basis (riscvOutputAt outputBase result.state) ∧
+      result.cycles ≤ cycleBound
+
+/-- The theorem verified for a track. The score is its positive worst-case cycle bound. -/
+def RiscvDimensionCertificate (n : Nat) (image : Riscv.Image) (cycleBound : Nat) : Prop :=
+  SupportedDimension n ∧ 0 < image.code.length ∧ image.Valid (riscvDimensionBuffers n) ∧
+    0 < cycleBound ∧ cycleBound ≤ riscvMaxCycles ∧ RiscvDimensionSolvesWithin n image cycleBound
+
+/-! ### Original reference certificate -/
 
 /-- For every valid input, return a qualifying vector within the claimed cycles.
 
@@ -139,7 +241,7 @@ def RiscvSolvesWithin (image : Riscv.Image) (cycleBound : Nat) : Prop :=
     ShortVector basis vector ∧ -- Returns a qualifying lattice vector.
     result.cycles ≤ cycleBound -- Meets the claimed runtime bound.
 
-/-- The complete RISC-V submission requirement: a valid nonempty program,
+/-- The original reference certificate for dimensions 1 through 8: a valid nonempty program,
 a positive cycle claim at most `2^48`, and correctness within that claim
 on every valid input. The cycle claim is the score; lower is better. -/
 def RiscvCertificate (image : Riscv.Image) (cycleBound : Nat) : Prop :=
@@ -148,6 +250,17 @@ def RiscvCertificate (image : Riscv.Image) (cycleBound : Nat) : Prop :=
   0 < cycleBound ∧
   cycleBound ≤ riscvMaxCycles ∧
   RiscvSolvesWithin image cycleBound
+
+/-- Specialize a verified reference certificate to any track in its proven range. -/
+theorem RiscvCertificate.forDimension {n : Nat} {image : Riscv.Image} {cycleBound : Nat}
+    (h : RiscvCertificate image cycleBound) (hmin : 2 ≤ n) (hmax : n ≤ riscvMaxDimension) :
+    RiscvDimensionCertificate n image cycleBound := by
+  obtain ⟨hcode, hvalid, hpos, hcap, hsolve⟩ := h
+  have hn : n ≤ 1024 := hmax.trans (by decide)
+  refine ⟨⟨hmin, hn⟩, hcode, riscvDimensionBuffers_valid hn hvalid.1, hpos, hcap, ?_⟩
+  intro basis hinput
+  simpa only [riscvDimensionOutputBase, riscvDimensionInitial, if_pos hmax, riscvOutput] using
+    hsolve n basis ⟨by omega, hmax, hinput.1, hinput.2⟩
 
 /-! ## Equivalence with the Euclidean length formula
 

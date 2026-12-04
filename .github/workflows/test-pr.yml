@@ -3,6 +3,12 @@ name: Test PR
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      track:
+        description: Dimension track to verify
+        required: false
+        default: dim-8
+        type: string
 
 permissions:
   contents: read
@@ -12,74 +18,71 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  changes:
+  scope:
     runs-on: blacksmith-16vcpu-ubuntu-2404
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
-      benchmark: ${{ steps.scope.outputs.benchmark }}
+      batches: ${{ steps.scope.outputs.batches }}
     steps:
       - name: Checkout exact candidate commit
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          # Fetch the base and head histories while checkout holds its read-only token.
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Determine whether Yukon already owns this run
+      - name: Test the track contracts and scoring workflow
+        run: python3 -m unittest discover -s .yukon -p 'test_*.py'
+
+      - name: Select changed dimensions
         id: scope
         env:
-          EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
-          REPOSITORY: ${{ github.repository }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          INPUT_TRACK: ${{ inputs.track }}
+        run: python3 .yukon/workflow_tracks.py pr
+
+  verify:
+    needs: scope
+    if: needs.scope.outputs.batches != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.batches) }}
+    runs-on: blacksmith-16vcpu-ubuntu-2404
+    timeout-minutes: 240
+    steps:
+      - name: Checkout exact candidate commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install runner dependencies and check Bubblewrap
+        run: bash .yukon/install-runner.sh
+
+      - name: Verify the selected candidate programs and proofs
+        env:
+          TRACKS: ${{ matrix.tracks }}
         run: |
           python3 - <<'PY'
           import os
-          import re
           import subprocess
 
-          def needs_benchmark(event, same_repository, branch, paths):
-              delegated = (
-                  event == "pull_request"
-                  and same_repository
-                  and branch.startswith("submissions/")
-                  and bool(paths)
-                  and all(path == b"submission-riscv" or path.startswith(b"submission-riscv/")
-                          for path in paths)
-              )
-              return not delegated
-
-          paths = []
-          if os.environ["EVENT_NAME"] == "pull_request":
-              base, head = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
-              if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base, head)):
-                  raise SystemExit("Expected exact base and head commit hashes.")
-              subprocess.run(["git", "cat-file", "-e", base + "^{commit}"], check=True)
-              subprocess.run(["git", "cat-file", "-e", head + "^{commit}"], check=True)
-              changed = subprocess.check_output([
-                  "git", "diff", "--no-ext-diff", "--no-textconv", "--no-renames",
-                  "--name-only", "-z", base, head, "--",
-              ])
-              paths = [path for path in changed.split(b"\0") if path]
-          run = needs_benchmark(
-              os.environ["EVENT_NAME"],
-              os.environ["HEAD_REPOSITORY"].casefold() == os.environ["REPOSITORY"].casefold(),
-              os.environ["HEAD_REF"], paths,
-          )
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write("benchmark=" + str(run).lower() + "\n")
-          if not run:
-              print("Submission-only branch: Yukon dispatches verification.")
-          else:
-              print("Running the full RISC-V benchmark.")
+          failed = []
+          for track in os.environ['TRACKS'].split(','):
+              print(f'::group::Verify {track}', flush=True)
+              try:
+                  subprocess.run(['python3', '.yukon/verify.py', 'check-submission', '--track', track], check=True)
+                  subprocess.run(['bash', '.yukon/setup.sh', '--track', track], check=True)
+                  subprocess.run(['bash', '.yukon/run.sh', '--track', track], check=True)
+              except subprocess.CalledProcessError:
+                  failed.append(track)
+              finally:
+                  print('::endgroup::', flush=True)
+          if failed:
+              raise SystemExit('Verification failed for ' + ', '.join(failed))
           PY
-
-  benchmark:
-    needs: changes
-    if: needs.changes.outputs.benchmark == 'true'
-    uses: ./.github/workflows/benchmark.yml
-    with:
-      ref: ${{ github.event.pull_request.head.sha || github.sha }}

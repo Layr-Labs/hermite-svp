@@ -2,10 +2,9 @@ name: Hermite-SVP RISC-V benchmark
 
 on:
   workflow_dispatch:
-  workflow_call:
     inputs:
-      ref:
-        description: Exact candidate commit to verify
+      track:
+        description: Dimension for a manual run (Yukon selects it from the ref)
         required: false
         type: string
 
@@ -13,54 +12,78 @@ permissions:
   contents: read
 
 jobs:
-  benchmark:
+  select:
     runs-on: blacksmith-16vcpu-ubuntu-2404
-    timeout-minutes: 60
+    timeout-minutes: 5
+    outputs:
+      track: ${{ steps.scope.outputs.track }}
+      empty: ${{ steps.baseline.outputs.empty }}
     steps:
-      - name: Checkout benchmark commit
+      - name: Checkout dispatched commit and parent
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ github.sha }}
+          fetch-depth: 2
           persist-credentials: false
 
-      - name: Test program binding, claim validation, and scoring
+      - name: Bind the run to its dimension
+        id: scope
+        env:
+          INPUT_TRACK: ${{ inputs.track }}
+        run: python3 .yukon/workflow_tracks.py dispatch
+
+      - name: Initialize an empty leaderboard on a pinned Yukon baseline
+        id: baseline
+        if: steps.scope.outputs.baseline == 'true'
+        env:
+          INPUT_TRACK: ${{ inputs.track }}
+        run: python3 .yukon/empty_baseline.py
+
+      - name: Upload unsolved baseline marker
+        if: steps.baseline.outputs.empty == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: hermite-svp-riscv-score
+          path: .yukon/${{ steps.scope.outputs.track }}/${{ steps.scope.outputs.track }}-score.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  benchmark:
+    needs: select
+    if: needs.select.outputs.empty != 'true'
+    runs-on: blacksmith-16vcpu-ubuntu-2404
+    timeout-minutes: 60
+    env:
+      TRACK: ${{ needs.select.outputs.track }}
+    steps:
+      - name: Checkout selected commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Test program binding, workflow routing and scoring
         run: python3 -m unittest discover -s .yukon -p 'test_*.py'
 
       - name: Benchmark submission preflight
-        run: python3 .yukon/verify.py check-submission
+        run: python3 .yukon/verify.py check-submission --track "$TRACK"
 
-      - name: Install runner dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bubblewrap zstd apparmor-profiles
-
-      - name: Check Bubblewrap sandbox
-        run: |
-          set -euo pipefail
-          check_sandbox() {
-            bwrap --ro-bind / / --unshare-all --die-with-parent \
-              --new-session -- /bin/true
-          }
-          # Some Ubuntu 24.04 hosts need this profile; Blacksmith may already
-          # support the sandbox without exposing an AppArmor control interface.
-          if ! check_sandbox; then
-            sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
-            check_sandbox
-          fi
+      - name: Install runner dependencies and check Bubblewrap
+        run: bash .yukon/install-runner.sh
 
       - name: Setup pinned Lean and Comparator
-        run: bash .yukon/setup.sh
+        run: bash .yukon/setup.sh --track "$TRACK"
 
       - name: Benchmark certified bound
-        run: bash .yukon/run.sh
+        run: bash .yukon/run.sh --track "$TRACK"
 
       - name: Prepare score artifact
         run: |
-          mkdir -p ".yukon/artifact/.yukon/riscv"
-          cp ".yukon/riscv/score.json" ".yukon/riscv/accepted.json" \
-            ".yukon/artifact/.yukon/riscv/"
+          mkdir -p ".yukon/artifact/.yukon/$TRACK"
+          cp ".yukon/$TRACK/$TRACK-score.json" ".yukon/$TRACK/accepted.json" ".yukon/artifact/.yukon/$TRACK/"
 
-      - name: Upload score
+      - name: Upload certified score and receipt
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: hermite-svp-riscv-score
