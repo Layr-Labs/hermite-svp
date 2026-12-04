@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   select:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-16vcpu-ubuntu-2404
     timeout-minutes: 5
     outputs:
       track: ${{ steps.scope.outputs.track }}
