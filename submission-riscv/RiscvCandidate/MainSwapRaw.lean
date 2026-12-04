@@ -37,6 +37,9 @@ theorem run_swap (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
         values.coefficient k (k-1)*values.coefficient r (k-1) ∧
       values.determinant k ∣ values.determinant (k+1)*values.coefficient r (k-1)-
         values.coefficient k (k-1)*values.coefficient r k)
+    (laterWideBounds : (values.determinant (k-1)).natAbs < 2^192 → (values.determinant (k+1)).natAbs < 2^192 →
+      (values.determinant k).natAbs < 2^128 → ∀ r, k < r → r < n →
+      (previousValue values k r).natAbs ≤ 2^179 ∧ (currentValue values k r).natAbs ≤ 2^179)
     (basisSmall : ∀ c, c<n →
       (values.basis k c).natAbs ≤ 2^19 ∧ (values.basis (k-1) c).natAbs ≤ 2^19)
     (prefixSmall : ∀ c, c<k-1 →
@@ -50,7 +53,7 @@ theorem run_swap (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
   obtain ⟨middle,steps,cycles,run,budget,middlePc,middleControl,main,output⟩ :=
     run_body state n k values denBits denBitsCap positiveIndex hk hn pc control dimension input numStored oneStored
       detBound pB nB pBcap nBcap pairCap previousWidth nextWidth numeratorBound denWidth pivotPositive coefficientBound pivotCoefficientBound pivotQuotientBound laterQuotientBounds
-      pivotDivisible numeratorNonzero laterDivisible
+      pivotDivisible numeratorNonzero laterDivisible laterWideBounds
       basisSmall prefixSmall
   have test : (middle.getReg .x19=1#64) ↔ decide (k=1)=true := by
     rw [middleControl.index,MainLovasz.one_word k (by omega)]

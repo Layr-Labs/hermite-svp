@@ -4,11 +4,11 @@ import RiscvCandidate.MainSolves
 
 namespace HermiteSVP.RiscvChallenge
 
-set_option maxRecDepth 10000
+set_option maxRecDepth 100000
 
 def image : Riscv.Image := RiscvArtifact.image
 
-def cycleBound : Nat := 14785992 -- yukon:cycle-bound
+def cycleBound : Nat := 14160090 -- yukon:cycle-bound
 
 theorem certificate : RiscvCertificate image cycleBound := by
   exact RiscvCandidate.certificate

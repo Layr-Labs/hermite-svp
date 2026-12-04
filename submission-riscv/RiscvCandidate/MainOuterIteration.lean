@@ -165,6 +165,36 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
       have := min_le_right (gramDetBits (k.val-1)) (Nat.size (previousDeterminant reduced k))
       have := min_le_right (gramDetBits (k.val+1)) (Nat.size (nextDeterminant reduced k))
       omega
+    have laterWide : ((NativeSwap.valuesOf reduced).determinant (k.val-1)).natAbs < 2^192 →
+        ((NativeSwap.valuesOf reduced).determinant (k.val+1)).natAbs < 2^192 →
+        ((NativeSwap.valuesOf reduced).determinant k.val).natAbs < 2^128 → ∀ r, k.val < r → r < n →
+        (MainSwap.previousValue (NativeSwap.valuesOf reduced) k.val r).natAbs ≤ 2^179 ∧
+        (MainSwap.currentValue (NativeSwap.valuesOf reduced) k.val r).natAbs ≤ 2^179 := by
+      intro hP hN hD r h1 h2
+      have eP : ((NativeSwap.valuesOf reduced).determinant (k.val-1)).natAbs = previousDeterminant reduced k := by
+        rw [NativeSwap.values_determinant reduced ⟨k.val-1, by omega⟩, Int.natAbs_natCast]; rfl
+      have eN : ((NativeSwap.valuesOf reduced).determinant (k.val+1)).natAbs = nextDeterminant reduced k := by
+        rw [NativeSwap.values_determinant reduced ⟨k.val+1, by omega⟩, Int.natAbs_natCast]; rfl
+      rw [eP] at hP; rw [eN] at hN
+      rw [denBound, Int.natAbs_natCast] at hD
+      have cP : position.state.d.get ⟨k.val-1,Nat.lt_succ_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) k.isLt)⟩ ≤
+          2 ^ 192 := by
+        have e : previousDeterminant reduced k =
+            position.state.d.get ⟨k.val-1,Nat.lt_succ_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) k.isLt)⟩ := by
+          simp only [previousDeterminant, reduced, LLLState.sizeReduce_d]
+        rw [← e]; exact le_of_lt hP
+      have cN : position.state.d.get ⟨k.val+1,Nat.succ_lt_succ k.isLt⟩ ≤ 2 ^ 192 := by
+        have e : nextDeterminant reduced k = position.state.d.get ⟨k.val+1,Nat.succ_lt_succ k.isLt⟩ := by
+          simp only [nextDeterminant, reduced, LLLState.sizeReduce_d]
+        rw [← e]; exact le_of_lt hN
+      have qb := outer_swap_quotient_caps basis hn nle fits independent processed running 128 (le_of_lt hD)
+        192 192 cP cN fails
+      have e1 : swapCoefficientBits k.val 128 192 192 (k.val-1) = 179 := by
+        unfold swapCoefficientBits swapDetBits; split_ifs <;> omega
+      have e2 : swapCoefficientBits k.val 128 192 192 k.val = 179 := by
+        unfold swapCoefficientBits swapDetBits; split_ifs <;> omega
+      have := qb.2.2 r h1 h2
+      rw [e1, e2] at this; exact this
     obtain ⟨finish,swapSteps,swapCycles,swapRun,swapCost,swapPc,swapIndex,swapRegs,swapOutput⟩ :=
       MainSwap.run_swap tested n k.val (NativeSwap.valuesOf reduced) denBits denRoom kpos k.isLt nle pc
         testResult.control testResult.dimension (NativeSwap.input_of_native tested reduced testResult.native)
@@ -173,7 +203,7 @@ theorem run_outerIteration {n : Nat} (state : State) (basis : Hex.Matrix Int n n
           exact testResult.numerator)
         (constants_one testResult.constants) determinantBound
         _ _ (min_le_left _ _) (min_le_left _ _) pairCap previousWidth nextWidth quotientBounds.1 denCap pivotPositive coefficientBound pivotCoefficientBound
-        quotientBounds.2.1 quotientBounds.2.2 divisible.1 numeratorNonzero divisible.2 basisSmall prefixSmall
+        quotientBounds.2.1 quotientBounds.2.2 divisible.1 numeratorNonzero divisible.2 laterWide basisSmall prefixSmall
     have next := nativeNext_swap position running fails
     have successor := nativeOuter_succ basis hn processed _ next
     have good := nativeOuter_good basis hn independent processed

@@ -46,7 +46,9 @@ theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int)
     (quotientBounds : ∀ i, i < n → k < i →
       ((previous*a i+B*b i)/den).natAbs ≤ 2^swapCoefficientBits k denBits pB nB (k-1) ∧
       ((next*b i-B*a i)/den).natAbs ≤ 2^swapCoefficientBits k denBits pB nB k)
-    (divisible : ∀ i, i < n → k < i → den ∣ previous*a i+B*b i ∧ den ∣ next*b i-B*a i) :
+    (divisible : ∀ i, i < n → k < i → den ∣ previous*a i+B*b i ∧ den ∣ next*b i-B*a i)
+    (wideBounds : previous.natAbs < 2^192 → next.natAbs < 2^192 → den.natAbs < 2^128 → ∀ i, i < n → k < i →
+      ((previous*a i+B*b i)/den).natAbs ≤ 2^179 ∧ ((next*b i-B*a i)/den).natAbs ≤ 2^179) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles + count ≤ swapLaterIterationBudget k denBits pB nB*count ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if k+1+count<n then 447 else 485)) ∧
       MainSwapRows.Control finish n k (k+1+count) ∧ (k+1+count<n → Pointers finish k (k+1+count)) ∧
@@ -73,6 +75,7 @@ theorem run_prefix (state : State) (n k count : Nat) (previous next B den : Int)
         pB nB pBcap nBcap pairCap previousBound nextBound BBound (aBound _ before later) (bBound _ before later) denBound positive
         (quotientBounds _ before later).1 (quotientBounds _ before later).2
         (divisible _ before later).1 (divisible _ before later).2
+        (fun h1 h2 h3 => wideBounds h1 h2 h3 _ before later)
     refine ⟨finish,steps+nextSteps,cycles+nextCycles,run.thenDo nextRun,by rw [Nat.mul_succ]; omega,?_,?_,
       fun _ => by simpa only [Nat.add_assoc] using nextPtr,
       main.trans nextMain,nextStable,?_,?_⟩
@@ -112,7 +115,9 @@ theorem run_loop (state : State) (n k j : Nat) (previous next B den : Int) (a b 
     (quotientBounds : ∀ i, i < n → k < i →
       ((previous*a i+B*b i)/den).natAbs ≤ 2^swapCoefficientBits k denBits pB nB (k-1) ∧
       ((next*b i-B*a i)/den).natAbs ≤ 2^swapCoefficientBits k denBits pB nB k)
-    (divisible : ∀ i, i < n → k < i → den ∣ previous*a i+B*b i ∧ den ∣ next*b i-B*a i) :
+    (divisible : ∀ i, i < n → k < i → den ∣ previous*a i+B*b i ∧ den ∣ next*b i-B*a i)
+    (wideBounds : previous.natAbs < 2^192 → next.natAbs < 2^192 → den.natAbs < 2^128 → ∀ i, i < n → k < i →
+      ((previous*a i+B*b i)/den).natAbs ≤ 2^179 ∧ ((next*b i-B*a i)/den).natAbs ≤ 2^179) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧
       cycles≤2+(if k+1<n then 13 else 0)+swapLaterIterationBudget k denBits pB nB*(n-(k+1)) ∧
       finish.pc=BitVec.ofNat 64 (4096+4*485) ∧
@@ -166,6 +171,7 @@ theorem run_loop (state : State) (n k j : Nat) (previous next B den : Int) (a b 
     run_prefix entered n k (n-(k+1)) previous next B den a b denBits denBitsCap positiveIndex hk hn
       (by omega) jPc jControl jPtr ((stable.frame fields.2.2.2).frame jMem) jStored
       pB nB pBcap nBcap pairCap previousBound nextBound BBound denBound positive aBound bBound quotientBounds divisible
+      wideBounds
   have total : k+1+(n-(k+1))=n := by omega
   rw [total] at finishPc finishControl finishStored memory
   refine ⟨finish,2+jSteps+steps,2+jCycles+cycles,(beginRun.thenDo jRun).thenDo run,by

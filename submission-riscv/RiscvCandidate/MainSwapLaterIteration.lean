@@ -51,7 +51,9 @@ theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : I
     (denBound : den.natAbs ≤ 2 ^ denBits) (positive : 0<den)
     (previousQuotientBound : ((previous*a+B*b)/den).natAbs ≤ 2^swapCoefficientBits k denBits pB nB (k-1))
     (currentQuotientBound : ((next*b-B*a)/den).natAbs ≤ 2^swapCoefficientBits k denBits pB nB k)
-    (previousDivisible : den ∣ previous*a+B*b) (currentDivisible : den ∣ next*b-B*a) :
+    (previousDivisible : den ∣ previous*a+B*b) (currentDivisible : den ∣ next*b-B*a)
+    (wideBound : previous.natAbs < 2^192 → next.natAbs < 2^192 → den.natAbs < 2^128 →
+      ((previous*a+B*b)/den).natAbs ≤ 2^179 ∧ ((next*b-B*a)/den).natAbs ≤ 2^179) :
     ∃ finish steps cycles,Runs Program.image state finish steps cycles ∧ cycles + 1 ≤ swapLaterIterationBudget k denBits pB nB ∧
       finish.pc=BitVec.ofNat 64 (4096+4*(if i+1<n then 447 else 485)) ∧
       MainSwapRows.Control finish n k (i+1) ∧ Pointers finish k (i+1) ∧ LaterExcept state finish ∧
@@ -63,7 +65,7 @@ theorem run_iteration (state : State) (n k i : Nat) (previous next B a b den : I
     run_row state n k i previous next B a b den denBits denBitsCap positiveIndex hk hi pc control ptr
       stable.previous stable.next stable.coefficient aStored bStored stable.denominator stable.prepared stable.one
       pB nB pBcap nBcap pairCap previousBound nextBound BBound aBound bBound denBound positive previousQuotientBound currentQuotientBound
-      previousDivisible currentDivisible
+      previousDivisible currentDivisible wideBound
   have fields := tailEnd_fields middle n i middlePc middleControl.column middleControl.dimension hi hn
   have main : LaterExcept middle (tailEnd middle) := fun reg kept =>
     fields.2.2.2.1 reg kept.2.1 kept.2.2.2.2.1 kept.2.2.2.2.2.1

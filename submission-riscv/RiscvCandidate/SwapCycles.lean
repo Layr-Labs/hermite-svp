@@ -69,10 +69,20 @@ def swapMid (k denBits P N : Nat) : Prop :=
 instance (k denBits P N : Nat) : Decidable (swapMid k denBits P N) := by
   unfold swapMid; infer_instance
 
+/-- The determinant operands and both coefficients fit in six limbs and `B`, `d_k` in four: the wide
+fused path applies. -/
+def swapWide (k denBits P N : Nat) : Prop :=
+  P < 192 ∧ N < 192 ∧ denBits < 128 ∧ swapCoefficientBits k denBits P N k < 192 ∧
+    swapCoefficientBits k denBits P N (k-1) < 192
+
+instance (k denBits P N : Nat) : Decidable (swapWide k denBits P N) := by
+  unfold swapWide; infer_instance
+
 def swapLaterIterationBudget (k denBits P N : Nat) : Nat :=
   if swapSmall k denBits P N then 246
   else if swapMid k denBits P N then 575
-  else max (swapLaterPreviousBudget k denBits P N + swapLaterCurrentBudget k denBits P N + 39) 707
+  else if swapWide k denBits P N then 982
+  else max (swapLaterPreviousBudget k denBits P N + swapLaterCurrentBudget k denBits P N + 52) 982
 
 theorem mul64Cycles_ge (l r : Nat) : 10 ≤ MulWide.mul64Cycles l r := by
   unfold MulWide.mul64Cycles MulWide.mwCycles; split_ifs <;> omega
@@ -133,8 +143,14 @@ theorem swapLaterIterationBudget_mono {k denBits P N P' N' : Nat} (hP : P ≤ P'
       unfold swapMid at m' ⊢; omega
     simp only [h, h', m, m', if_true, if_false]; exact le_refl _
   by_cases m : swapMid k denBits P N
-  · simp only [h, h', m, m', if_true, if_false]; omega
-  simp only [h, h', m, m', if_false]
+  · simp only [h, h', m, m', if_true, if_false]; split_ifs <;> omega
+  by_cases w' : swapWide k denBits P' N'
+  · have w : swapWide k denBits P N := by
+      unfold swapWide at w' ⊢; omega
+    simp only [h, h', m, m', w, w', if_true, if_false]; exact le_refl _
+  by_cases w : swapWide k denBits P N
+  · simp only [h, h', m, m', w, w', if_true, if_false]; omega
+  simp only [h, h', m, m', w, w', if_false]
   unfold swapLaterPreviousBudget swapLaterCurrentBudget
   have := swapProductBudget_mono hP c1
   have := swapProductBudget_mono (le_refl (denBits-1)) c0

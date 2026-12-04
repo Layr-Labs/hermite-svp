@@ -33,6 +33,9 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
         values.coefficient k (k-1)*values.coefficient r (k-1) ∧
       values.determinant k ∣ values.determinant (k+1)*values.coefficient r (k-1)-
         values.coefficient k (k-1)*values.coefficient r k)
+    (laterWideBounds : (values.determinant (k-1)).natAbs < 2^192 → (values.determinant (k+1)).natAbs < 2^192 →
+      (values.determinant k).natAbs < 2^128 → ∀ r, k < r → r < n →
+      (previousValue values k r).natAbs ≤ 2^179 ∧ (currentValue values k r).natAbs ≤ 2^179)
     (basisSmall : ∀ c, c<n →
       (values.basis k c).natAbs ≤ 2^19 ∧ (values.basis (k-1) c).natAbs ≤ 2^19)
     (prefixSmall : ∀ c, c<k-1 →
@@ -56,6 +59,7 @@ theorem run_body (state : State) (n k : Nat) (values : Values) (denBits : Nat) (
       (fun r hr lower => coefficientBound r hr lower (k-1) (by omega))
       (fun r hr lower => laterQuotientBounds r lower hr)
       (fun r hr lower => laterDivisible r lower hr)
+      (fun h1 h2 h3 r hr lower => laterWideBounds h1 h2 h3 r lower hr)
   refine ⟨finish,frontSteps+steps,frontCycles+cycles,frontRun.thenDo run,?_,finishPc,
     finishControl,(MainSwapLater.LaterExcept.of_column front.main).trans main,⟨?_,?_,?_,?_,?_,?_,?_⟩⟩
   · have split := Nat.mul_le_mul_right (n - (k + 1)) (swapLaterSplit_le pBcap nBcap pairCap)
