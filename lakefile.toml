@@ -37,22 +37,22 @@ roots = ["Challenge"]
 
 [[lean_lib]]
 name = "RiscvArtifact"
-srcDir = ".yukon/generated/dim-2"
+srcDir = ".yukon/generated"
 roots = ["RiscvArtifact"]
 
 [[lean_lib]]
 name = "RiscvReference"
-srcDir = ".yukon/reference-generated/dim-2"
+srcDir = ".yukon/reference-generated"
 roots = ["RiscvReference"]
 
 [[lean_lib]]
 name = "RiscvMain"
-srcDir = "submissions/dim-2"
+srcDir = "submission"
 roots = ["RiscvMain"]
 
 [[lean_lib]]
 name = "Submission"
-srcDir = "submissions/dim-2"
+srcDir = "submission"
 globs = ["Submission.+"]
 
 [[lean_lib]]

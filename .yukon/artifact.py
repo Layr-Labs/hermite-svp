@@ -11,8 +11,6 @@ import os
 from pathlib import Path
 import stat
 
-from tracks import get_track
-
 MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 MAX_PROGRAM_BYTES = 2**20
 
@@ -86,16 +84,14 @@ class RiscvArtifact:
     def byte_size(self):
         return 4 * len(self.code) + len(self.data)
 
-    def lean_source(self, track):
-        dimension = get_track(track).dimension
+    def lean_source(self):
         code_lines, code_root = packed_declarations(self.code, "code")
         data_lines, data_root = packed_declarations(self.data, "data")
         return "\n".join([
             "import Challenge", "",
-            "/-! Generated from the selected track and validated programs.json.",
+            "/-! Generated from the validated submission/programs.json.",
             "Code entries are exact 32-bit instruction words; data entries are bytes. -/",
             "namespace HermiteSVP.RiscvArtifact", "",
-            f"def dimension : Nat := {dimension}", "",
             *code_lines, *data_lines, "",
             "def image : HermiteSVP.Riscv.Image where",
             f"  code := {code_root}.map (BitVec.ofNat 32)",

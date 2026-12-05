@@ -3,12 +3,6 @@ name: Test PR
 on:
   pull_request:
   workflow_dispatch:
-    inputs:
-      track:
-        description: Dimension track to verify
-        required: false
-        default: dim-8
-        type: string
 
 permissions:
   contents: read
@@ -19,70 +13,25 @@ concurrency:
 
 jobs:
   scope:
+    # Yukon opens a PR before dispatching the official run for the same commit.
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'submissions/')
     runs-on: blacksmith-16vcpu-ubuntu-2404
     timeout-minutes: 10
     outputs:
-      batches: ${{ steps.scope.outputs.batches }}
+      delegated: ${{ steps.scope.outputs.delegated }}
     steps:
-      - name: Checkout exact candidate commit
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Test the track contracts and scoring workflow
-        run: python3 -m unittest discover -s .yukon -p 'test_*.py'
-
-      - name: Select changed dimensions
+      - name: Check whether the official Yukon run covers this PR
         id: scope
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          INPUT_TRACK: ${{ inputs.track }}
-        run: python3 .yukon/workflow_tracks.py pr
+        run: python3 .yukon/pr_scope.py
 
   verify:
     needs: scope
-    if: needs.scope.outputs.batches != '[]'
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix:
-        include: ${{ fromJSON(needs.scope.outputs.batches) }}
-    runs-on: blacksmith-16vcpu-ubuntu-2404
-    timeout-minutes: 240
-    steps:
-      - name: Checkout exact candidate commit
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-
-      - name: Install runner dependencies and check Bubblewrap
-        run: bash .yukon/install-runner.sh
-
-      - name: Verify the selected candidate programs and proofs
-        env:
-          TRACKS: ${{ matrix.tracks }}
-        run: |
-          python3 - <<'PY'
-          import os
-          import subprocess
-
-          failed = []
-          for track in os.environ['TRACKS'].split(','):
-              print(f'::group::Verify {track}', flush=True)
-              try:
-                  subprocess.run(['python3', '.yukon/verify.py', 'check-submission', '--track', track], check=True)
-                  subprocess.run(['bash', '.yukon/setup.sh', '--track', track], check=True)
-                  subprocess.run(['bash', '.yukon/run.sh', '--track', track], check=True)
-              except subprocess.CalledProcessError:
-                  failed.append(track)
-              finally:
-                  print('::endgroup::', flush=True)
-          if failed:
-              raise SystemExit('Verification failed for ' + ', '.join(failed))
-          PY
+    if: ${{ !cancelled() && (needs.scope.result == 'skipped' || needs.scope.outputs.delegated == 'false') }}
+    uses: ./.github/workflows/benchmark.yml
+    with:
+      require_receipt: true

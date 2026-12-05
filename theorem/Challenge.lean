@@ -7,11 +7,12 @@ import Mathlib.Tactic
 /-!
 # Worst-case Hermite-SVP on RV64IM
 
-Each dimension `n` from 2 through 1024 has a separate track. One program for
-that track must return a nonzero lattice vector of Euclidean length at most
-`sqrt n * |det B|^(1/n)` for every full-rank integer input basis of dimension `n`
-whose entries have magnitude below `2^16`. `RiscvDimensionCertificate` checks
-this guarantee and the worst-case cycle bound. Lower scores are better.
+A submission certifies one program for all dimensions `2 ≤ n ≤ maxDimension`,
+where `2 ≤ maxDimension ≤ 1024`. On every full-rank integer basis `B` in this
+range with entry magnitudes below `2^16`, the program must return a nonzero
+lattice vector of Euclidean length at most `sqrt n * |det B|^(1/n)` within
+the same worst-case cycle bound. `RiscvPrefixCertificate` checks both coordinates
+of the Pareto score. Larger maximum dimensions and smaller cycle bounds are better.
 
 This file specifies input encoding, initial state, and output decoding for
 the executor in `RiscvMachine.lean`. The lemma `lengthBound_iff` relates the
@@ -56,9 +57,8 @@ def EntriesFit {n : Nat} (bits : Nat) (basis : Basis n) : Prop :=
 
 /-! ## RISC-V program and cycle bound
 
-The track dimension is fixed when checking a submission. The cycle count includes
-the successful HALT. The original dimensions 1 through 8 form the domain of the
-reference program's existing proof.
+The cycle count includes the successful HALT. The original dimensions 1 through
+8 form the domain of the reference program's existing proof.
 
 ### Valid inputs
 -/
@@ -68,10 +68,10 @@ def riscvMaxDimension : Nat := 8
 def riscvEntryBits : Nat := 16
 def riscvMaxCycles : Nat := 2 ^ 48
 
-/-- Dimensions with individual challenge tracks. -/
+/-- Dimensions admitted by the challenge. -/
 def SupportedDimension (n : Nat) : Prop := 2 ≤ n ∧ n ≤ 1024
 
-/-- The entire input family at the selected dimension. -/
+/-- The entire input family at one dimension. -/
 def RiscvDimensionInput {n : Nat} (basis : Basis n) : Prop :=
   basis.det ≠ 0 ∧ EntriesFit riscvEntryBits basis
 
@@ -157,9 +157,9 @@ def riscvOutputAt {n : Nat} (outputBase : Nat) (state : Riscv.State) : Vector n 
 abbrev riscvOutput {n : Nat} (state : Riscv.State) : Vector n :=
   riscvOutputAt riscvOutputBase state
 
-/-! ### Dimension tracks -/
+/-! ### Memory layout by dimension -/
 
-/-- The first seven tracks preserve the reference ABI. At larger dimensions
+/-- Dimensions through eight use the reference ABI. At larger dimensions
 0x1000000 leaves room for the dimension word and up to 1024² matrix entries. -/
 def riscvDimensionOutputBase (n : Nat) : Nat :=
   if n ≤ riscvMaxDimension then riscvOutputBase else 0x1000000
@@ -211,7 +211,7 @@ theorem riscvDimensionBuffers_valid {n : Nat} (hn : n ≤ 1024) {image : Riscv.I
         omega
   · simp [riscvDimensionBuffers, Riscv.DisjointBuffers, hsep]
 
-/-- A track checks one immutable image on every eligible basis of exactly `n`
+/-- Check one immutable image on every eligible basis of exactly `n`
 dimensions. Execution fuel is the cycle claim. The successful HALT counts toward it. -/
 def RiscvDimensionSolvesWithin (n : Nat) (image : Riscv.Image) (cycleBound : Nat) : Prop :=
   ∀ (basis : Basis n), RiscvDimensionInput basis →
@@ -220,10 +220,16 @@ def RiscvDimensionSolvesWithin (n : Nat) (image : Riscv.Image) (cycleBound : Nat
     result.exit = .success ∧ ShortVector basis (riscvOutputAt outputBase result.state) ∧
       result.cycles ≤ cycleBound
 
-/-- The theorem verified for a track. The score is its positive worst-case cycle bound. -/
+/-- Image validity, bounded cycles, and correctness at one dimension. -/
 def RiscvDimensionCertificate (n : Nat) (image : Riscv.Image) (cycleBound : Nat) : Prop :=
   SupportedDimension n ∧ 0 < image.code.length ∧ image.Valid (riscvDimensionBuffers n) ∧
     0 < cycleBound ∧ cycleBound ≤ riscvMaxCycles ∧ RiscvDimensionSolvesWithin n image cycleBound
+
+/-- The scored theorem. The same delivered image and worst-case cycle bound
+must work in every dimension from two through the claimed maximum, inclusive. -/
+def RiscvPrefixCertificate (maxDimension : Nat) (image : Riscv.Image) (cycleBound : Nat) : Prop :=
+  SupportedDimension maxDimension ∧
+    ∀ n : Nat, 2 ≤ n → n ≤ maxDimension → RiscvDimensionCertificate n image cycleBound
 
 /-! ### Original reference certificate -/
 
@@ -243,7 +249,7 @@ def RiscvSolvesWithin (image : Riscv.Image) (cycleBound : Nat) : Prop :=
 
 /-- The original reference certificate for dimensions 1 through 8: a valid nonempty program,
 a positive cycle claim at most `2^48`, and correctness within that claim
-on every valid input. The cycle claim is the score; lower is better. -/
+on every valid input. -/
 def RiscvCertificate (image : Riscv.Image) (cycleBound : Nat) : Prop :=
   0 < image.code.length ∧
   image.Valid riscvBuffers ∧
@@ -251,7 +257,7 @@ def RiscvCertificate (image : Riscv.Image) (cycleBound : Nat) : Prop :=
   cycleBound ≤ riscvMaxCycles ∧
   RiscvSolvesWithin image cycleBound
 
-/-- Specialize a verified reference certificate to any track in its proven range. -/
+/-- Specialize the reference certificate to one dimension in its proven range. -/
 theorem RiscvCertificate.forDimension {n : Nat} {image : Riscv.Image} {cycleBound : Nat}
     (h : RiscvCertificate image cycleBound) (hmin : 2 ≤ n) (hmax : n ≤ riscvMaxDimension) :
     RiscvDimensionCertificate n image cycleBound := by

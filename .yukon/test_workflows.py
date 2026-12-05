@@ -1,111 +1,88 @@
-"""The manifest, production workflow and unsolved baseline use the same score contract."""
+"""Keep the single Pareto contract in sync with the official and PR workflows."""
 
 import json
-import os
 from pathlib import Path
-import subprocess
-import tempfile
 import unittest
+from unittest.mock import patch
 
-import empty_baseline
-import generate_manifest
-import verify
+from pr_scope import delegated_to_yukon
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_every_dimension_has_exactly_one_independent_manifest_entry(self):
-        text = (ROOT / 'benchmark.json').read_text()
-        self.assertEqual(text, generate_manifest.render())
-        manifest = json.loads(text)
-        self.assertEqual(manifest['schemaVersion'], 2)
-        self.assertEqual(len(manifest['tracks']), 1023)
-        names = [f'dim-{n}' for n in range(2, 1025)]
-        self.assertEqual([entry['name'] for entry in manifest['tracks']], names)
-        for entry, name in zip(manifest['tracks'], names):
-            with self.subTest(track=name):
-                self.assertEqual(entry['editablePaths'], [f'submissions/{name}'])
-                self.assertEqual(entry['scorePath'], f'.yukon/{name}/{name}-score.json')
-                self.assertEqual(entry['benchmarkCommand'], ['bash', '.yukon/run.sh', '--track', name])
-                self.assertEqual(entry['setupCommand'], ['bash', '.yukon/setup.sh', '--track', name])
-                self.assertEqual((entry['mode'], entry['direction']), ('scalar', '-'))
-                self.assertEqual(entry['runner']['workflow'], 'benchmark.yml')
-                self.assertEqual(entry['runner']['scoreArtifactName'], 'hermite-svp-riscv-score')
+    def test_manifest_runs_one_program_on_two_ordered_objectives(self):
+        manifest = json.loads((ROOT / 'benchmark.json').read_text())
+        self.assertEqual(manifest['schemaVersion'], 1)
+        self.assertNotIn('tracks', manifest)
+        self.assertEqual(manifest['mode'], 'pareto')
+        self.assertEqual(manifest['objectives'], [
+            {'name': 'maxDimension', 'direction': '+'},
+            {'name': 'cycles', 'direction': '-'},
+        ])
+        self.assertEqual(manifest['editablePaths'], ['submission'])
+        self.assertEqual(manifest['setupCommand'], ['bash', '.yukon/setup.sh'])
+        self.assertEqual(manifest['benchmarkCommand'], ['bash', '.yukon/run.sh'])
+        self.assertEqual(manifest['scorePath'], '.yukon/score.json')
 
-    def test_production_candidates_and_existing_baselines_require_fresh_verification(self):
+    def test_official_workflow_uploads_a_judgment_even_if_the_proof_is_rejected(self):
+        manifest = json.loads((ROOT / 'benchmark.json').read_text())
+        workflow = (ROOT / '.github/workflows' / manifest['runner']['workflow']).read_text()
+        self.assertIn('YUKON_EVALUATION: ${{ inputs.yukon_evaluation }}', workflow)
+        self.assertEqual(workflow.count('run: bash .yukon/run.sh'), 1)
+        self.assertIn('cp .yukon/score.json .yukon/artifact/.yukon/', workflow)
+        self.assertIn('if [ -f .yukon/accepted.json ]; then', workflow)
+        self.assertIn(f"name: {manifest['runner']['scoreArtifactName']}", workflow)
+        self.assertIn('include-hidden-files: true', workflow)
+        self.assertIn('if-no-files-found: error', workflow)
+        self.assertNotIn('check-submission', workflow)
+
+    def test_pr_runs_the_same_verifier_on_the_exact_head_and_requires_acceptance(self):
         workflow = (ROOT / '.github/workflows/benchmark.yml').read_text()
-        self.assertIn("if: steps.scope.outputs.baseline == 'true'", workflow)
-        self.assertIn("if: needs.select.outputs.empty != 'true'", workflow)
-        job = workflow.split('\n  benchmark:\n', 1)[1]
-        steps = job.split('    steps:\n')[1]
-        self.assertNotIn('if:', steps)
-        self.assertIn('ref: ${{ github.sha }}', steps)
-        self.assertIn('bash .yukon/run.sh --track "$TRACK"', steps)
-        self.assertIn('".yukon/$TRACK/$TRACK-score.json" ".yukon/$TRACK/accepted.json"', steps)
-        self.assertIn('name: hermite-svp-riscv-score', steps)
-        self.assertIn('include-hidden-files: true', steps)
-        self.assertIn('if-no-files-found: error', steps)
-        self.assertLess(steps.index('check-submission'), steps.index('bash .yukon/setup.sh'))
-
-    def test_pr_verifies_a_checkout_of_the_head_and_selected_tracks(self):
         pr = (ROOT / '.github/workflows/test-pr.yml').read_text()
         self.assertIn('  pull_request:\n  workflow_dispatch:', pr)
-        scope, verify = pr.split('\n  verify:\n', 1)
-        for job in (scope, verify):
-            self.assertIn('ref: ${{ github.event.pull_request.head.sha || github.sha }}', job)
-        self.assertIn('python3 .yukon/workflow_tracks.py pr', scope)
-        self.assertIn('batches: ${{ steps.scope.outputs.batches }}', scope)
-        self.assertIn("needs: scope\n    if: needs.scope.outputs.batches != '[]'", verify)
-        self.assertIn('include: ${{ fromJSON(needs.scope.outputs.batches) }}', verify)
-        self.assertIn('fail-fast: false', verify)
-        self.assertIn('max-parallel: 4', verify)
-        self.assertIn('TRACKS: ${{ matrix.tracks }}', verify)
-        self.assertIn("['bash', '.yukon/run.sh', '--track', track]", verify)
+        self.assertIn("needs.scope.result == 'skipped' || needs.scope.outputs.delegated == 'false'", pr)
+        self.assertIn('uses: ./.github/workflows/benchmark.yml', pr)
+        self.assertIn('require_receipt: true', pr)
+        self.assertIn('ref: ${{ github.event.pull_request.head.sha || github.sha }}', workflow)
+        self.assertIn('if: inputs.require_receipt\n        run: test -s .yukon/accepted.json', workflow)
+
+    def test_only_same_repo_bot_submission_prs_with_exclusively_editable_changes_delegate(self):
+        head = {'ref': 'submissions/123', 'sha': 'b' * 40, 'repo': {'full_name': 'org/bench'}}
+        event = {'repository': {'full_name': 'ORG/bench'},
+                 'pull_request': {'head': head, 'base': {'sha': 'a' * 40}, 'user': {'type': 'Bot'}}}
+        with patch('pr_scope.subprocess.check_output') as diff:
+            for changes, delegated in [
+                (b'submission/claim.json\0submission/RiscvMain.lean\0', True),
+                (b'submission/claim.json\0theorem/Challenge.lean\0', False),
+                (b'submission-old/file\0', False),
+                (b'', False),
+            ]:
+                with self.subTest(changes=changes):
+                    diff.return_value = changes
+                    self.assertEqual(delegated_to_yukon(event), delegated)
+            self.assertIn('--no-renames', diff.call_args.args[0])
+            self.assertIn('a' * 40 + '...' + 'b' * 40, diff.call_args.args[0])
+            for target, replacement in [
+                (head, {'repo': {'full_name': 'fork/bench'}}), (head, {'ref': 'feature'}),
+                (head, {'ref': 'submissions/nested/pr'}), (event['pull_request'], {'user': {'type': 'User'}}),
+            ]:
+                with self.subTest(replacement=replacement), patch.dict(target, replacement):
+                    diff.reset_mock()
+                    self.assertFalse(delegated_to_yukon(event))
+                    diff.assert_not_called()
 
     def test_docker_compiles_protected_contracts_without_candidate_files(self):
+        from verify import fixed_files
+
         docker = (ROOT / '.yukon/Dockerfile').read_text()
         for target in ('+ContractTests:olean', '+RiscvReference:olean', '+RiscvMachineTests:olean'):
             self.assertIn(target, docker)
         self.assertNotIn('COPY submission', docker)
-        fixed = set(verify.fixed_files())
-        for folder in ['incumbent', 'theorem', 'tests']:
+        fixed = set(fixed_files())
+        for folder in ('incumbent', 'theorem', 'tests'):
             self.assertTrue(set((ROOT / folder).rglob('*.lean')) <= fixed)
         self.assertIn(ROOT / '.yukon/RiscvReference.lean.in', fixed)
-
-    def test_empty_baseline_only_initializes_a_pinned_track_without_any_entry(self):
-        with tempfile.TemporaryDirectory() as directory:
-            # Existing, incomplete and absent entries in an actual pinned Git tree.
-            repo = Path(directory)
-            for dim in (2, 19):
-                path = repo / f'submissions/dim-{dim}/README.md'
-                path.parent.mkdir(parents=True)
-                path.write_text('partial entry')
-            def git(*args):
-                return subprocess.check_output(['git', '-C', directory, *args]).decode().strip()
-            git('init', '-q')
-            git('add', 'submissions')
-            git('-c', 'user.name=Test', '-c', 'user.email=test@example.com',
-                'commit', '--no-gpg-sign', '-qm', 'test')
-            head = git('rev-parse', 'HEAD')
-            previous = Path.cwd()
-            try:
-                os.chdir(directory)
-                for dim in (2, 8, 19):
-                    env = {'GITHUB_REF': f'refs/heads/yukon/baseline/{head}/dim-{dim}', 'GITHUB_SHA': head}
-                    self.assertFalse(empty_baseline.initialize(env))
-                env = {'GITHUB_REF': f'refs/heads/yukon/baseline/{head}/dim-1024', 'GITHUB_SHA': head}
-                self.assertTrue(empty_baseline.initialize(env))
-                score = json.loads(Path('.yukon/dim-1024/dim-1024-score.json').read_text())
-                self.assertEqual(score['score'], 2**48 + 1)
-                self.assertEqual(score['metrics']['status'], 'unsolved')
-                self.assertIs(score['metrics']['certified'], False)
-                self.assertFalse(Path('.yukon/dim-1024/accepted.json').exists())
-                with self.assertRaisesRegex(ValueError, 'baseline ref'):
-                    empty_baseline.initialize({'GITHUB_REF': 'refs/heads/main', 'GITHUB_SHA': head,
-                                               'INPUT_TRACK': 'dim-1024'})
-            finally:
-                os.chdir(previous)
 
 
 if __name__ == '__main__':
