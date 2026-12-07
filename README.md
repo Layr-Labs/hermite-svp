@@ -56,7 +56,7 @@ Solvers edit the single `submission/` directory. For example, this `claim.json` 
 
 Use integers from 1 through $10^{18}$ for each fraction component. Set `maxDimension`, `cycleBound`, `deltaNumerator`, and `deltaDenominator` in `RiscvMain.lean` to the values in `claim.json`. In the `HermiteSVP.RiscvChallenge` namespace, prove `certificate : RiscvPrefixCertificate maxDimension image cycleBound deltaNumerator deltaDenominator` and `image_matches_artifact : image = RiscvArtifact.image`. The verifier generates `RiscvArtifact.image` from `programs.json` and specializes the trusted reference to the four declared integers. Comparator checks the exported declarations, admitting only `propext`, `Classical.choice` and `Quot.sound`. Each expanded submission is limited to 32 MiB. [Reference template](.yukon/RiscvReference.lean.in) · [Comparator contract](.yukon/comparator-riscv.json)
 
-The checked-in incumbent certifies 16-bit inputs at a fixed multiplier of 1. A starter for the 32-bit challenge is pending. [Incumbent program and proof](incumbent/README.md)
+The starter copies the first basis column. It covers dimensions 2 through 1024 in exactly $6n+4$ cycles at dimension $n$, giving the Pareto point $(1024,6148,4294967295)$. Full rank makes the column nonzero and gives $|\det B|\ge 1$. Each coordinate has magnitude at most $2^{32}-1$, so the column has length at most $(2^{32}-1)\sqrt{n}$. This gives a simple baseline with room to improve the length guarantee. [Starter proof](submission/RiscvMain.lean) · [16-bit LLL incumbent](incumbent/README.md)
 
 ## Build and verify
 
@@ -68,7 +68,7 @@ lake build
 python3 -m unittest discover -s .yukon -p 'test_*.py'
 ```
 
-With a submission for the three-coordinate contract in place, check the claim and build the candidate proof.
+Check the starter or a replacement submission and build its proof.
 
 ```sh
 python3 .yukon/verify.py check-submission
@@ -87,6 +87,6 @@ The verifier compiles the reference and candidate in separate containers and che
 
 ### Import into Yukon
 
-Yukon fixes the objective list at import. Once a 32-bit starter is available, import the three-objective contract as a fresh single-track benchmark. Import checks the starter. Submit it through the normal Yukon flow to put a verified point on the frontier. [Yukon Pareto import and scoring](https://github.com/Layr-Labs/yukon/blob/master/docs/pareto-mode.md)
+Yukon fixes the objective list at import. Import the three-objective contract as a fresh single-track benchmark. Import checks the starter. Submit it through the normal Yukon flow to put a verified point on the frontier. [Yukon Pareto import and scoring](https://github.com/Layr-Labs/yukon/blob/master/docs/pareto-mode.md)
 
 [Third-party notices](THIRD_PARTY_NOTICES.md) · [License](LICENSE)
