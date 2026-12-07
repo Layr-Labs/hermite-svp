@@ -9,7 +9,7 @@ def image : Riscv.Image := RiscvArtifact.image
 
 def maxDimension : Nat := 1024
 
-def cycleBound : Nat := 6148
+def cycleBound : Nat := 5125
 
 def deltaNumerator : Nat := 4294967295
 
@@ -23,9 +23,9 @@ theorem certificate :
   refine ⟨supported, by decide, riscvDimensionBuffers_valid hmax (by decide),
     by decide, by decide, by decide, by decide, ?_⟩
   intro basis input
-  have enough : 6 * n + 4 ≤ cycleBound := by
+  have enough : 5 * n + 5 ≤ cycleBound := by
     change n ≤ 1024 at hmax
-    change 6 * n + 4 ≤ 6148
+    change 5 * n + 5 ≤ 5125
     omega
   obtain ⟨halted, output, cycles⟩ := FirstColumnCopy.run basis supported input enough
   refine ⟨halted, ?_, cycles.le.trans enough⟩
