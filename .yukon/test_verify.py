@@ -70,7 +70,7 @@ class ClaimTests(unittest.TestCase):
             with self.subTest(missing=field), self.assertRaises(ValueError):
                 self.read(json.dumps({name: value for name, value in CLAIM.items() if name != field}))
 
-    def test_trusted_reference_binds_all_coordinates(self):
+    def test_trusted_reference_binds_dimension_and_cycles(self):
         template = "def other : Nat := 1\n" + TEMPLATE
         claim = {**CLAIM, "deltaNumerator": 10**18 - 1, "deltaDenominator": 10**18}
         reference = verifier.specialize_reference(template, claim)

@@ -46,7 +46,7 @@ The equivalence is proved in `lengthBound_iff` at the end of this file. -/
 def LengthBound {n : Nat} (basis : Basis n) (vector : Vector n) : Prop :=
   squaredNorm vector ^ n ≤ (n : Int) ^ n * basis.det ^ 2
 
-/-- The original factor-one requirement used by the incumbent proof. -/
+/-- The factor-one requirement used by the incumbent proof. -/
 def ShortVector {n : Nat} (basis : Basis n) (vector : Vector n) : Prop :=
   vector ≠ 0 ∧                  -- Nonzero.
   InLattice basis vector ∧      -- Belongs to the input lattice.
@@ -83,7 +83,7 @@ The cycle count includes the successful HALT. The original dimensions 1 through
 
 /-- Maximum dimension covered by the existing reference certificate. -/
 def riscvMaxDimension : Nat := 8
-/-- Input width of the historical incumbent certificate. -/
+/-- Input width of the incumbent certificate. -/
 def riscvEntryBits : Nat := 16
 /-- Input width at every dimension of the scored challenge. -/
 def riscvDimensionEntryBits : Nat := 32

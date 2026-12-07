@@ -56,7 +56,7 @@ Solvers edit the single `submission/` directory. For example, this `claim.json` 
 
 Use integers from 1 through $10^{18}$ for each fraction component. Set `maxDimension`, `cycleBound`, `deltaNumerator`, and `deltaDenominator` in `RiscvMain.lean` to the values in `claim.json`. In the `HermiteSVP.RiscvChallenge` namespace, prove `certificate : RiscvPrefixCertificate maxDimension image cycleBound deltaNumerator deltaDenominator` and `image_matches_artifact : image = RiscvArtifact.image`. The verifier generates `RiscvArtifact.image` from `programs.json` and specializes the trusted reference to the four declared integers. Comparator checks the exported declarations, admitting only `propext`, `Classical.choice` and `Quot.sound`. Each expanded submission is limited to 32 MiB. [Reference template](.yukon/RiscvReference.lean.in) · [Comparator contract](.yukon/comparator-riscv.json)
 
-The checked-in incumbent certifies the previous 16-bit input family at a fixed multiplier of 1. A starter for the 32-bit challenge is pending. [Historical incumbent](incumbent/README.md)
+The checked-in incumbent certifies 16-bit inputs at a fixed multiplier of 1. A starter for the 32-bit challenge is pending. [Incumbent program and proof](incumbent/README.md)
 
 ## Build and verify
 
@@ -83,10 +83,10 @@ bash .yukon/setup.sh
 bash .yukon/run.sh
 ```
 
-The verifier compiles the reference and candidate in separate containers and checks their exported declarations. A verified proof produces `.yukon/accepted.json`. A full judgment reports `valid: true` and `[maxDimension, cycles, delta]` in `.yukon/score.json`. It records the exact fraction components in the metrics and rounds the numeric multiplier upward when necessary. Yukon evaluates each submitted program once. During the transition, Test PR checks that the exact historical starter receives the missing-fields rejection. A changed submission must earn an acceptance receipt. [Scoring workflow](.github/workflows/benchmark.yml) · [PR checks](.github/workflows/test-pr.yml)
+The verifier compiles the reference and candidate in separate containers and checks their exported declarations. A verified proof produces `.yukon/accepted.json`. A full judgment in `.yukon/score.json` reports `valid: true` and the score tuple `[maxDimension, cycles, delta]`. It records the exact fraction components in the metrics and rounds the numeric multiplier upward when necessary. Yukon runs the verifier once for a submission. Its submission-only PR delegates to that run. Ordinary PRs run the same verifier and require an acceptance receipt. [Scoring workflow](.github/workflows/benchmark.yml) · [PR checks](.github/workflows/test-pr.yml)
 
 ### Import into Yukon
 
-Once a 32-bit starter is available, import this contract as a fresh single-track Pareto benchmark with a new name (`--name <setter>/<new-name>`). Yukon fixes the objective list at import, so the published two-coordinate leaderboard and its 16-bit proofs belong to the earlier contract. Import checks the starter. Submit it through the normal Yukon flow to put a verified point on the new frontier. [Yukon Pareto import and scoring](https://github.com/Layr-Labs/yukon/blob/master/docs/pareto-mode.md)
+Yukon fixes the objective list at import. Once a 32-bit starter is available, import the three-objective contract as a fresh single-track benchmark. Import checks the starter. Submit it through the normal Yukon flow to put a verified point on the frontier. [Yukon Pareto import and scoring](https://github.com/Layr-Labs/yukon/blob/master/docs/pareto-mode.md)
 
 [Third-party notices](THIRD_PARTY_NOTICES.md) · [License](LICENSE)

@@ -10,7 +10,7 @@ on:
   workflow_call:
     inputs:
       require_receipt:
-        description: Check the proof verdict for Test PR
+        description: Fail the check unless the submitted proof was accepted
         required: true
         type: boolean
 
@@ -26,7 +26,6 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: ${{ inputs.require_receipt && '0' || '1' }}
           persist-credentials: false
 
       - name: Test program binding and Pareto scoring
@@ -38,7 +37,7 @@ jobs:
       - name: Set up pinned Lean and Comparator
         run: bash .yukon/setup.sh
 
-      - name: Verify the program and its dimension, cycle and length bounds
+      - name: Verify the program and its dimension and cycle bounds
         env:
           YUKON_EVALUATION: ${{ inputs.yukon_evaluation }}
         run: bash .yukon/run.sh
@@ -60,20 +59,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Check the expected proof verdict for Test PR
+      - name: Require an accepted proof for Test PR
         if: inputs.require_receipt
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
-        run: |
-          # The unchanged 16-bit starter is a negative fixture during the verifier migration.
-          legacy_tree=2485cab86674f1f76f14bdc3f9168a883506f5de
-          head_tree=$(git rev-parse 'HEAD:submission')
-          base_tree=$(git rev-parse "${BASE_SHA}:submission")
-          if [[ "$head_tree" == "$legacy_tree" && "$base_tree" == "$legacy_tree" ]]; then
-            test ! -e .yukon/accepted.json
-            jq -e '.valid == false and has("scores") and .scores == null and
-              .reason == "submission/claim.json must contain exactly maxDimension, cycles, deltaNumerator, deltaDenominator."' .yukon/score.json
-          else
-            test -s .yukon/accepted.json
-          fi
+        run: test -s .yukon/accepted.json
