@@ -1,6 +1,6 @@
 {
-  "maxDimension": 1024,
-  "cycles": 6148,
+  "maxDimension": 2,
+  "cycles": 7,
   "deltaNumerator": 4294967295,
   "deltaDenominator": 1
 }
