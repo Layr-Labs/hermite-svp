@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_manifest_runs_one_program_on_two_ordered_objectives(self):
+    def test_manifest_runs_one_program_on_three_ordered_objectives(self):
         manifest = json.loads((ROOT / 'benchmark.json').read_text())
         self.assertEqual(manifest['schemaVersion'], 1)
         self.assertNotIn('tracks', manifest)
@@ -19,6 +19,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(manifest['objectives'], [
             {'name': 'maxDimension', 'direction': '+'},
             {'name': 'cycles', 'direction': '-'},
+            {'name': 'delta', 'direction': '-'},
         ])
         self.assertEqual(manifest['editablePaths'], ['submission'])
         self.assertEqual(manifest['setupCommand'], ['bash', '.yukon/setup.sh'])

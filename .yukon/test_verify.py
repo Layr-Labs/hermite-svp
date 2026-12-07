@@ -1,6 +1,8 @@
 """Offline harness regressions; mocked processes do not replace kernel verification."""
 
+from fractions import Fraction
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -14,9 +16,12 @@ from artifact import placeholder_artifact
 
 TEMPLATE = ("def maxDimension : Nat := 2 -- yukon:max-dimension\n"
             "def cycleBound : Nat := 1 -- yukon:cycle-bound\n"
-            "theorem certificate : RiscvPrefixCertificate maxDimension image cycleBound := by\n")
+            "def deltaNumerator : Nat := 1 -- yukon:delta-numerator\n"
+            "def deltaDenominator : Nat := 1 -- yukon:delta-denominator\n"
+            "theorem certificate : RiscvPrefixCertificate maxDimension image cycleBound "
+            "deltaNumerator deltaDenominator := by\n")
 IMAGE = "sha256:" + "a" * 64
-CLAIM = {"maxDimension": 8, "cycles": 13835494}
+CLAIM = {"maxDimension": 8, "cycles": 13835494, "deltaNumerator": 4, "deltaDenominator": 3}
 
 
 def evaluation(scores=True, validity=True):
@@ -41,41 +46,65 @@ class ClaimTests(unittest.TestCase):
     def test_coordinates_are_exact_bounded_integers(self):
         for dimension in (2, 8, 1024):
             for cycles in (1, CLAIM["cycles"], 2**48):
-                claim = {"maxDimension": dimension, "cycles": cycles}
+                claim = {**CLAIM, "maxDimension": dimension, "cycles": cycles}
                 self.assertEqual(self.read(json.dumps(claim)), claim)
                 self.assertEqual(int(float(cycles)), cycles)
+        for numerator, denominator in ((1, 10**18), (10**18, 1), (10**18, 10**18), (4, 5)):
+            claim = {**CLAIM, "deltaNumerator": numerator, "deltaDenominator": denominator}
+            self.assertEqual(self.read(json.dumps(claim)), claim)
+        invalid_component = (0, -1, 10**18 + 1, True, 1.0, "1", None)
         for name, invalid in (("maxDimension", (1, 1025, True, 2.0, "2", None)),
-                              ("cycles", (0, -1, 2**48 + 1, True, 1.0, "1", None))):
+                              ("cycles", (0, -1, 2**48 + 1, True, 1.0, "1", None)),
+                              ("deltaNumerator", invalid_component), ("deltaDenominator", invalid_component)):
             for value in invalid:
                 with self.subTest(name=name, value=value), self.assertRaises(ValueError):
                     self.read(json.dumps({**CLAIM, name: value}))
 
     def test_rejects_ambiguous_or_invalid_claims(self):
-        for text in ('{"maxDimension":2,"cycles":1,"cycles":2}', '{"maxDimension":2,"cycles":NaN}',
-                     '{"maxDimension":2,"cycles":Infinity}', '{"cycles":1}', '{"maxDimension":2}',
-                     '{"maxDimension":2,"cycles":1,"score":0}', '[]', '{}', ' ' * 4097):
+        for text in (json.dumps({**CLAIM, "score": 0}), json.dumps(CLAIM)[:-1] + ', "deltaNumerator": 2}',
+                     json.dumps({**CLAIM, "cycles": math.nan}), json.dumps({**CLAIM, "cycles": math.inf}),
+                     '{"maxDimension":2,"cycles":1}', '[]', '{}', ' ' * 4097):
             with self.subTest(content=text[:60]), self.assertRaises(ValueError):
                 self.read(text)
+        for field in CLAIM:
+            with self.subTest(missing=field), self.assertRaises(ValueError):
+                self.read(json.dumps({name: value for name, value in CLAIM.items() if name != field}))
 
     def test_trusted_reference_binds_dimension_and_cycles(self):
         template = "def other : Nat := 1\n" + TEMPLATE
-        for dimension in (2, 8, 9, 512, 1024):
-            claim = {"maxDimension": dimension, "cycles": 1234567}
-            expected = template.replace(":= 2 --", f":= {dimension} --").replace(":= 1 --", ":= 1234567 --")
-            self.assertEqual(verifier.specialize_reference(template, claim), expected)
-        for invalid in (TEMPLATE * 2, TEMPLATE.replace("cycle-bound", "missing"),
-                        TEMPLATE.replace("-- yukon:max-dimension", "-- missing")):
-            with self.assertRaises(ValueError):
-                verifier.specialize_reference(invalid, CLAIM)
+        claim = {**CLAIM, "deltaNumerator": 10**18 - 1, "deltaDenominator": 10**18}
+        reference = verifier.specialize_reference(template, claim)
+        self.assertIn("def other : Nat := 1\n", reference)
+        for name, key, marker in (("maxDimension", "maxDimension", "max-dimension"),
+                                  ("cycleBound", "cycles", "cycle-bound"),
+                                  ("deltaNumerator", "deltaNumerator", "delta-numerator"),
+                                  ("deltaDenominator", "deltaDenominator", "delta-denominator")):
+            self.assertIn(f"def {name} : Nat := {claim[key]} -- yukon:{marker}\n", reference)
+            line = next(line for line in template.splitlines() if line.endswith(f"-- yukon:{marker}"))
+            for invalid in (template + line, template.replace(line, "")):
+                with self.subTest(marker=marker), self.assertRaises(ValueError):
+                    verifier.specialize_reference(invalid, claim)
 
     def test_reference_template_uses_the_protected_contract(self):
         template = (verifier.ROOT / verifier.TEMPLATE).read_text()
         self.assertIn("import Challenge", template)
         self.assertIn("import RiscvArtifact", template)
-        reference = verifier.specialize_reference(template, {"maxDimension": 1024, "cycles": 987})
-        self.assertIn("RiscvPrefixCertificate maxDimension image cycleBound", reference)
+        reference = verifier.specialize_reference(template, {**CLAIM, "maxDimension": 1024, "cycles": 987})
+        self.assertIn("RiscvPrefixCertificate maxDimension image cycleBound deltaNumerator deltaDenominator", reference)
         self.assertIn("def maxDimension : Nat := 1024 -- yukon:max-dimension", reference)
         self.assertIn("def cycleBound : Nat := 987 -- yukon:cycle-bound", reference)
+        self.assertIn("def deltaNumerator : Nat := 4 -- yukon:delta-numerator", reference)
+        self.assertIn("def deltaDenominator : Nat := 3 -- yukon:delta-denominator", reference)
+
+    def test_multiplier_score_rounds_up_to_the_closest_eligible_float(self):
+        for a, b in ((1, 1), (4, 8), (1, 3), (4, 5), (10**18, 1), (1, 10**18), (2**53 + 1, 2**53)):
+            with self.subTest(numerator=a, denominator=b):
+                claim = {**CLAIM, "deltaNumerator": a, "deltaDenominator": b}
+                dimension, cycles, upper = verifier.pareto_scores(claim)
+                self.assertEqual([dimension, cycles], [CLAIM["maxDimension"], CLAIM["cycles"]])
+                exact = Fraction(a, b)
+                self.assertGreaterEqual(Fraction.from_float(upper), exact)
+                self.assertLess(Fraction.from_float(math.nextafter(upper, -math.inf)), exact)
 
 
 class SurfaceTests(unittest.TestCase):
@@ -277,11 +306,15 @@ class AcceptanceTests(unittest.TestCase):
                     self.assertEqual("scores" in result, scores)
                     self.assertEqual("valid" in result, validity)
                     if scores:
-                        self.assertEqual(result["scores"], [CLAIM["maxDimension"], CLAIM["cycles"]])
+                        self.assertEqual(result["scores"], [
+                            CLAIM["maxDimension"], CLAIM["cycles"], math.nextafter(4 / 3, math.inf),
+                        ])
                     if validity:
                         self.assertIs(result["valid"], True)
                     self.assertEqual(result["metrics"]["maxDimension"], CLAIM["maxDimension"])
                     self.assertEqual(result["metrics"]["certifiedCycles"], CLAIM["cycles"])
+                    self.assertEqual(result["metrics"]["deltaNumerator"], str(CLAIM["deltaNumerator"]))
+                    self.assertEqual(result["metrics"]["deltaDenominator"], str(CLAIM["deltaDenominator"]))
                     self.assertEqual(result["metrics"]["programBytes"], receipt["program_bytes"])
                     self.assertEqual(result["metrics"]["program_sha256"], receipt["program_sha256"])
                     self.assertEqual(json.loads(score.read_text()), result)
@@ -303,7 +336,9 @@ class AcceptanceTests(unittest.TestCase):
     def test_candidate_errors_produce_invalidity_and_cannot_earn_score(self):
         for scores, validity in ((True, True), (True, False), (False, True)):
             for problem, stages in (({"missing": True}, []), ({"invalid_input": True}, []),
-                                    ({"comparator_error": "error: Illegal axiom detected: test"}, self.STAGES)):
+                                    ({"comparator_error": "error: Illegal axiom detected: test"}, self.STAGES),
+                                    ({"comparator_error": "error: Const does not match between challenge and target "
+                                                          "HermiteSVP.RiscvChallenge.deltaNumerator"}, self.STAGES)):
                 with self.subTest(problem=problem, scores=scores, validity=validity):
                     self.assertEqual(self.run_fixture(scores=scores, validity=validity, **problem), stages)
 

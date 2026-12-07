@@ -1,26 +1,27 @@
 # Hermite-SVP on RISC-V
 
-How far can one RISC-V program scale, and how many cycles can it guarantee? Submit an RV64IM program and a Lean proof for a pair of integers $(D,C)$. **The same program** must solve Hermite-SVP on every admitted input in **every dimension from 2 through $D$**, using at most $C$ modeled cycles per input. Yukon scores both coordinates on one Pareto frontier. [Lean challenge](theorem/Challenge.lean) · [Yukon manifest](benchmark.json)
+How short a lattice vector can one RISC-V program find, in how many dimensions, and at what cost? A submission certifies a triple $(D,C,\delta)$. **The same program** must meet its length multiplier $\delta$ and worst-case cycle bound $C$ on every admitted input in **every dimension from 2 through $D$**. Yukon scores all three coordinates on one Pareto frontier. [Lean challenge](theorem/Challenge.lean) · [Yukon manifest](benchmark.json)
 
 ## The Pareto frontier
 
 - **Maximize $D$**, the largest dimension through which the program is certified. Claims range from 2 to 1024, inclusive.
 - **Minimize $C$**, a uniform upper bound on the program's worst-case cycles across those dimensions. Claims range from 1 to $2^{48}$, inclusive.
+- **Minimize $\delta$**, the positive rational multiplier on the allowed output length. A factor of 1 gives the original length target, a factor of $4/5$ tightens it by 20%, and a factor of 2 doubles it.
 
-One score dominates another when it covers at least as many dimensions and uses at most as many cycles, with at least one strict improvement. The checked-in starter proves **$(8,13{,}835{,}494)$**. A proof of $(12,20{,}000{,}000)$ would trade a larger cycle budget for broader coverage. A proof of $(12,10{,}000{,}000)$ would dominate both. A program may branch on the input dimension, and its certificate may use different lemmas for different dimensions. [Starter proof](submission/RiscvMain.lean) · [Incumbent program and proof](incumbent/README.md)
+One score dominates another when it covers at least as many dimensions, uses at most as many cycles, and guarantees at least as short a vector, with at least one strict improvement. At the same $D$, a verified claim of $\delta=4/5$ in two million cycles and a claim of $\delta=1$ in one million cycles can coexist. A claim of $\delta=4/5$ in one million cycles would dominate both. A program may branch on the input dimension, and its certificate may use different lemmas for different dimensions.
 
 ## Lattice guarantee
 
-In dimension $n$, an input is a full-rank integer matrix $B\in\mathbb{Z}^{n\times n}$ with $|B_{ij}|<2^{16}$. Its columns generate the lattice $B\mathbb{Z}^n$, whose covolume is $|\det B|$. For every $2\le n\le D$ and every such basis, the program must halt successfully and write the signed integer ambient coordinates of a vector satisfying
+In dimension $n$, an input is a full-rank integer matrix $B\in\mathbb{Z}^{n\times n}$ with $|B_{ij}|<2^{32}$. Each basis entry can range from $-(2^{32}-1)$ to $2^{32}-1$, inclusive. Its columns generate the lattice $B\mathbb{Z}^n$, whose covolume is $|\det B|$. For every $2\le n\le D$ and every such basis, the program must halt successfully and write the signed integer ambient coordinates of a vector satisfying
 
 $$
-0\ne v\in B\mathbb{Z}^n,\qquad \lVert v\rVert_2\le\sqrt{n}\,|\det B|^{1/n}.
+0\ne v\in B\mathbb{Z}^n,\qquad \lVert v\rVert_2\le\delta\sqrt{n}\,|\det B|^{1/n}.
 $$
 
-The verifier expresses the length inequality exactly over integers. The theorem `lengthBound_iff` proves the equivalence.
+For $\delta=a/b$, the verifier checks this inequality exactly over integers. The Lean theorem `scaledLengthBound_iff` proves the equivalence.
 
 $$
-\left(\sum_{i=1}^n v_i^2\right)^n \le n^n(\det B)^2.
+b^{2n}\left(\sum_{i=1}^n v_i^2\right)^n \le a^{2n}n^n(\det B)^2.
 $$
 
 ## Machine and cycle budget
@@ -39,33 +40,40 @@ Words are little-endian and signed values use two’s complement. The judge read
 
 ## Make a submission
 
-Solvers edit the single `submission/` directory. The starter's complete `claim.json` is
+Solvers edit the single `submission/` directory. For example, this `claim.json` requests a factor of $4/5$ through dimension 8 with a two-million-cycle budget. It needs a proof for all admitted 32-bit-magnitude inputs.
 
 ```json
-{"maxDimension": 8, "cycles": 13835494}
+{"maxDimension": 8, "cycles": 2000000, "deltaNumerator": 4, "deltaDenominator": 5}
 ```
 
 | File | Contents |
 | --- | --- |
 | `programs.json` | A nonempty `code` array of unsigned 32-bit instruction encodings and a `data` array of unsigned bytes |
-| `claim.json` | The integer maximum dimension and cycle budget |
+| `claim.json` | The maximum dimension, cycle budget, and exact numerator and denominator of the length multiplier |
 | `RiscvMain.lean` | The certificate for dimensions 2 through `maxDimension` and the theorem binding the certified image to the delivered program |
 | `Submission/*.lean` | Optional proof helpers, including nested modules |
 | `README.md` | Optional submission notes |
 
-Set `maxDimension` and `cycleBound` in `RiscvMain.lean` to the integers in `claim.json`. Prove `RiscvPrefixCertificate maxDimension image cycleBound` and `image_matches_artifact` in the `HermiteSVP.RiscvChallenge` namespace. The verifier generates `RiscvArtifact.image` from the exact submitted `programs.json` and specializes the trusted reference to the two declared integers. Comparator checks the exported declarations, admitting only `propext`, `Classical.choice` and `Quot.sound`. Each expanded submission is limited to 32 MiB. [Starter claim](submission/claim.json) · [Comparator contract](.yukon/comparator-riscv.json)
+Use integers from 1 through $10^{18}$ for each fraction component. Set `maxDimension`, `cycleBound`, `deltaNumerator`, and `deltaDenominator` in `RiscvMain.lean` to the values in `claim.json`. In the `HermiteSVP.RiscvChallenge` namespace, prove `certificate : RiscvPrefixCertificate maxDimension image cycleBound deltaNumerator deltaDenominator` and `image_matches_artifact : image = RiscvArtifact.image`. The verifier generates `RiscvArtifact.image` from `programs.json` and specializes the trusted reference to the four declared integers. Comparator checks the exported declarations, admitting only `propext`, `Classical.choice` and `Quot.sound`. Each expanded submission is limited to 32 MiB. [Reference template](.yukon/RiscvReference.lean.in) · [Comparator contract](.yukon/comparator-riscv.json)
+
+The checked-in incumbent certifies 16-bit inputs at a fixed multiplier of 1. A starter for the 32-bit challenge is pending. [Incumbent program and proof](incumbent/README.md)
 
 ## Build and verify
 
-To build the protected contract and the candidate proof locally, run the following from the repository root.
+Build the protected contract and run its tests from the repository root.
 
 ```sh
 lake exe cache get
 lake build
+python3 -m unittest discover -s .yukon -p 'test_*.py'
+```
+
+With a submission for the three-coordinate contract in place, check the claim and build the candidate proof.
+
+```sh
 python3 .yukon/verify.py check-submission
 python3 .yukon/generate_artifact.py
 lake build +RiscvMain:olean
-python3 -m unittest discover -s .yukon -p 'test_*.py'
 ```
 
 Official verification requires Linux x86-64, Docker and Bubblewrap. From a Yukon checkout, run `yukon setup` and `yukon run`. In a plain Git checkout, run
@@ -75,10 +83,10 @@ bash .yukon/setup.sh
 bash .yukon/run.sh
 ```
 
-The verifier compiles the reference and candidate in separate containers and checks their exported declarations. A verified proof produces `.yukon/accepted.json`. A full judgment in `.yukon/score.json` reports `valid: true` and the score tuple `[maxDimension, cycles]`. Yukon runs the verifier once for a submission. Its submission-only PR delegates to that run. Ordinary PRs run the same verifier and require an acceptance receipt. [Scoring workflow](.github/workflows/benchmark.yml) · [PR checks](.github/workflows/test-pr.yml)
+The verifier compiles the reference and candidate in separate containers and checks their exported declarations. A verified proof produces `.yukon/accepted.json`. A full judgment in `.yukon/score.json` reports `valid: true` and the score tuple `[maxDimension, cycles, delta]`. It records the exact fraction components in the metrics and rounds the numeric multiplier upward when necessary. Yukon runs the verifier once for a submission. Its submission-only PR delegates to that run. Ordinary PRs run the same verifier and require an acceptance receipt. [Scoring workflow](.github/workflows/benchmark.yml) · [PR checks](.github/workflows/test-pr.yml)
 
 ### Import into Yukon
 
-Import this revision as a fresh, single-track Pareto benchmark named `hermite-svp-pareto`. Yukon fixes scoring mode and objectives at import. The earlier scalar dimension tracks have a different proof and score contract. Import runs one baseline check on the starter. To display $(8,13{,}835{,}494)$ on the frontier, submit the starter through the normal Yukon submission flow. [Yukon Pareto import and scoring](https://github.com/Layr-Labs/yukon/blob/master/docs/pareto-mode.md)
+Yukon fixes the objective list at import. Once a 32-bit starter is available, import the three-objective contract as a fresh single-track benchmark. Import checks the starter. Submit it through the normal Yukon flow to put a verified point on the frontier. [Yukon Pareto import and scoring](https://github.com/Layr-Labs/yukon/blob/master/docs/pareto-mode.md)
 
 [Third-party notices](THIRD_PARTY_NOTICES.md) · [License](LICENSE)
