@@ -34,6 +34,22 @@ example : ShortVector skew ![1, 1] := by
 example : ¬ LengthBound skew ![7, 6] := by
   norm_num [LengthBound, squaredNorm, skew, Matrix.det_fin_two, Fin.sum_univ_two]
 
+/-! On this lattice the unscaled radius is 4. Both fractional endpoints below
+are attained exactly. Tightening either multiplier must reject that vector. -/
+private def diagonalEight : Basis 2 := !![1, 0; 0, -8]
+
+example : ScaledLengthBound 3 4 diagonalEight ![3, 0] ∧
+    ¬ ScaledLengthBound 2 3 diagonalEight ![3, 0] := by
+  norm_num [ScaledLengthBound, squaredNorm, diagonalEight, Matrix.det_fin_two, Fin.sum_univ_two]
+
+example : ScaledLengthBound 3 2 diagonalEight ![6, 0] ∧
+    ¬ ScaledLengthBound 1 1 diagonalEight ![6, 0] := by
+  norm_num [ScaledLengthBound, squaredNorm, diagonalEight, Matrix.det_fin_two, Fin.sum_univ_two]
+
+example {n : Nat} (basis : Basis n) (vector : Vector n) :
+    ScaledLengthBound 1 1 basis vector ↔ LengthBound basis vector := by
+  simp [ScaledLengthBound, LengthBound]
+
 /-! Nonzeroness and lattice membership remain separate requirements; the
 integer length inequality alone accepts zero and some non-lattice vectors. -/
 
@@ -128,25 +144,37 @@ private theorem identity_input (n : Nat) : RiscvDimensionInput (1 : Basis n) := 
   intro i j
   by_cases hij : i = j
   · subst j
-    norm_num [riscvEntryBits]
-  · simp [hij, riscvEntryBits]
+    norm_num [riscvDimensionEntryBits]
+  · simp [hij, riscvDimensionEntryBits]
 
 example : SupportedDimension 2 ∧ SupportedDimension 1024 := by
   unfold SupportedDimension
   decide
 
 example (image : Riscv.Image) (cycles : Nat) :
-    ¬ RiscvDimensionCertificate 1 image cycles ∧ ¬ RiscvDimensionCertificate 1025 image cycles := by
+    ¬ RiscvDimensionCertificate 1 image cycles 1 1 ∧ ¬ RiscvDimensionCertificate 1025 image cycles 1 1 := by
   constructor <;> intro h <;> have := h.1 <;> unfold SupportedDimension at this <;> omega
 
 example : ¬ RiscvDimensionInput (0 : Basis 2) := by
   intro h
   simpa using h.1
 
-example : ¬ RiscvDimensionInput (!![65536, 0; 0, 1] : Basis 2) := by
-  intro h
-  have boundary := h.2 0 0
-  norm_num [riscvEntryBits] at boundary
+private def widthLimits : Basis 2 := !![-4294967295, 0; 0, 4294967295]
+
+private theorem widthLimits_admitted : RiscvDimensionInput widthLimits := by
+  refine ⟨by norm_num [widthLimits, Matrix.det_fin_two], ?_⟩
+  intro i j
+  fin_cases i <;> fin_cases j <;> norm_num [widthLimits, riscvDimensionEntryBits]
+
+example : ¬ RiscvDimensionInput (!![4294967296, 0; 0, 1] : Basis 2) ∧
+    ¬ RiscvDimensionInput (!![-4294967296, 0; 0, 1] : Basis 2) := by
+  constructor <;> intro h <;> have boundary := h.2 0 0 <;>
+    norm_num [riscvDimensionEntryBits] at boundary
+
+example :
+    let state := riscvDimensionInitial rvHaltImage widthLimits
+    (state.getMem 0x10008).toInt = -4294967295 ∧ (state.getMem 0x10020).toInt = 4294967295 := by
+  decide
 
 example : riscvDimensionOutputBase 8 = 0x20000 ∧ riscvDimensionOutputBase 9 = 0x1000000 ∧
     riscvDimensionBuffers 1024 = [(0x10000, 8388616), (0x1000000, 8192)] := by decide
@@ -159,12 +187,12 @@ example (basis : Basis 1024) :
 /-! Reverse signs at two different offsets of the largest matrix. Reading the header,
 first entry of row 1, last entry, and first word past the matrix checks the RV64 ABI. -/
 private def largeBasis : Basis 1024 := fun i j =>
-  if i = 1 ∧ j = 0 then -65535 else if i = 1023 ∧ j = 1023 then 65535 else 0
+  if i = 1 ∧ j = 0 then -4294967295 else if i = 1023 ∧ j = 1023 then 4294967295 else 0
 
 example :
     let state := riscvDimensionInitial rvHaltImage largeBasis
-    state.getMem 0x10000 = 1024 ∧ state.getMem 0x12008 = BitVec.ofInt 64 (-65535) ∧
-      state.getMem 0x810000 = 65535 ∧ state.getMem 0x810008 = 0 := by decide
+    state.getMem 0x10000 = 1024 ∧ (state.getMem 0x12008).toInt = -4294967295 ∧
+      (state.getMem 0x810000).toInt = 4294967295 ∧ state.getMem 0x810008 = 0 := by decide
 
 /-! Stores through the advertised pointer are decoded at both ends of a 1024-vector. -/
 example :
@@ -177,25 +205,40 @@ example (n : Nat) (hn : SupportedDimension n) :
     rvHaltImage.Valid (riscvDimensionBuffers n) :=
   riscvDimensionBuffers_valid hn.2 (by decide)
 
-private theorem haltImage_fails_dimension_two : ¬ RiscvDimensionCertificate 2 rvHaltImage 3 := by
+private theorem haltImage_fails_dimension_two (a b : Nat) : ¬ RiscvDimensionCertificate 2 rvHaltImage 3 a b := by
   intro h
-  have hnonzero := (h.2.2.2.2.2 1 (identity_input 2)).2.1.1
+  obtain ⟨_, _, _, _, _, _, _, solves⟩ := h
+  have hnonzero := (solves 1 (identity_input 2)).2.1.1
   apply hnonzero
   funext i
   fin_cases i <;> decide
 
 /-! Both endpoints must be covered, and an empty dimension range is ineligible. -/
 
-example {image : Riscv.Image} {cycles : Nat} (h : RiscvPrefixCertificate 1024 image cycles) :
-    RiscvDimensionCertificate 2 image cycles ∧ RiscvDimensionCertificate 1024 image cycles :=
+example {image : Riscv.Image} {cycles a b : Nat} (h : RiscvPrefixCertificate 1024 image cycles a b) :
+    RiscvDimensionCertificate 2 image cycles a b ∧ RiscvDimensionCertificate 1024 image cycles a b :=
   ⟨h.2 2 (by decide) (by decide), h.2 1024 (by decide) (by decide)⟩
 
-example (image : Riscv.Image) (cycles : Nat) :
-    ¬ RiscvPrefixCertificate 1 image cycles ∧ ¬ RiscvPrefixCertificate 1025 image cycles := by
+/-! The scored theorem constrains the decoded output at the submitted multiplier
+even on inputs at the new magnitude limit. -/
+example {image : Riscv.Image} {maxDimension cycles a b : Nat}
+    (h : RiscvPrefixCertificate maxDimension image cycles a b) :
+    let result := Riscv.execute image cycles (riscvDimensionInitial image widthLimits)
+    ScaledShortVector a b widthLimits (riscvOutputAt (riscvDimensionOutputBase 2) result.state) := by
+  obtain ⟨_, _, _, _, _, _, _, solves⟩ := h.2 2 (by decide) h.1.1
+  exact (solves widthLimits widthLimits_admitted).2.1
+
+example (image : Riscv.Image) (cycles a b : Nat) :
+    ¬ RiscvPrefixCertificate 1 image cycles a b ∧ ¬ RiscvPrefixCertificate 1025 image cycles a b := by
   constructor <;> intro h <;> have := h.1 <;> unfold SupportedDimension at this <;> omega
 
-example (maxDimension : Nat) : ¬ RiscvPrefixCertificate maxDimension rvHaltImage 3 := by
+example {maxDimension cycles a b : Nat} {image : Riscv.Image}
+    (h : RiscvPrefixCertificate maxDimension image cycles a b) : 0 < a ∧ 0 < b := by
+  obtain ⟨_, _, _, _, _, ha, hb, _⟩ := h.2 2 (by decide) h.1.1
+  exact ⟨ha, hb⟩
+
+example (maxDimension a b : Nat) : ¬ RiscvPrefixCertificate maxDimension rvHaltImage 3 a b := by
   intro h
-  exact haltImage_fails_dimension_two (h.2 2 (by decide) h.1.1)
+  exact haltImage_fails_dimension_two a b (h.2 2 (by decide) h.1.1)
 
 end HermiteSVP.Tests

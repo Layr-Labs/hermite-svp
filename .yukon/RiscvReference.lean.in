@@ -1,7 +1,7 @@
 import Challenge
 import RiscvArtifact
 
-/-! The verifier specializes both marked values from claim.json. The reference
+/-! The verifier specializes the four marked integers from claim.json. The reference
 `sorry` specifies the required proof. -/
 namespace HermiteSVP.RiscvChallenge
 
@@ -11,7 +11,11 @@ def maxDimension : Nat := 2 -- yukon:max-dimension
 
 def cycleBound : Nat := 1 -- yukon:cycle-bound
 
-theorem certificate : RiscvPrefixCertificate maxDimension image cycleBound := by
+def deltaNumerator : Nat := 1 -- yukon:delta-numerator
+
+def deltaDenominator : Nat := 1 -- yukon:delta-denominator
+
+theorem certificate : RiscvPrefixCertificate maxDimension image cycleBound deltaNumerator deltaDenominator := by
   sorry
 
 theorem image_matches_artifact : image = RiscvArtifact.image := by

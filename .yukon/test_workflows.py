@@ -1,7 +1,11 @@
 """Keep the single Pareto contract in sync with the official and PR workflows."""
 
 import json
+import os
 from pathlib import Path
+import subprocess
+import tempfile
+import textwrap
 import unittest
 from unittest.mock import patch
 
@@ -11,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_manifest_runs_one_program_on_two_ordered_objectives(self):
+    def test_manifest_runs_one_program_on_three_ordered_objectives(self):
         manifest = json.loads((ROOT / 'benchmark.json').read_text())
         self.assertEqual(manifest['schemaVersion'], 1)
         self.assertNotIn('tracks', manifest)
@@ -19,6 +23,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(manifest['objectives'], [
             {'name': 'maxDimension', 'direction': '+'},
             {'name': 'cycles', 'direction': '-'},
+            {'name': 'delta', 'direction': '-'},
         ])
         self.assertEqual(manifest['editablePaths'], ['submission'])
         self.assertEqual(manifest['setupCommand'], ['bash', '.yukon/setup.sh'])
@@ -37,7 +42,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('if-no-files-found: error', workflow)
         self.assertNotIn('check-submission', workflow)
 
-    def test_pr_runs_the_same_verifier_on_the_exact_head_and_requires_acceptance(self):
+    def test_pr_runs_the_same_verifier_on_the_exact_head_and_checks_its_verdict(self):
         workflow = (ROOT / '.github/workflows/benchmark.yml').read_text()
         pr = (ROOT / '.github/workflows/test-pr.yml').read_text()
         self.assertIn('  pull_request:\n  workflow_dispatch:', pr)
@@ -45,7 +50,48 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('uses: ./.github/workflows/benchmark.yml', pr)
         self.assertIn('require_receipt: true', pr)
         self.assertIn('ref: ${{ github.event.pull_request.head.sha || github.sha }}', workflow)
-        self.assertIn('if: inputs.require_receipt\n        run: test -s .yukon/accepted.json', workflow)
+        self.assertIn('if: inputs.require_receipt', workflow)
+        self.assertIn("fetch-depth: ${{ inputs.require_receipt && '0' || '1' }}", workflow)
+
+    def test_only_the_unchanged_historical_submission_can_pass_with_a_rejection(self):
+        workflow = (ROOT / '.github/workflows/benchmark.yml').read_text()
+        step = workflow.split('if: inputs.require_receipt', 1)[1]
+        script = textwrap.dedent(step.split('        run: |\n', 1)[1])
+        legacy = '2485cab86674f1f76f14bdc3f9168a883506f5de'
+        reason = ('submission/claim.json must contain exactly maxDimension, cycles, '
+                  'deltaNumerator, deltaDenominator.')
+        rejected = {'valid': False, 'scores': None, 'reason': reason}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result_dir = root / '.yukon'
+            result_dir.mkdir()
+            git = root / 'git'
+            git.write_text('#!/bin/sh\ncase "$2" in\n'
+                           '  HEAD:submission) echo "$HEAD_TREE";;\n'
+                           '  base:submission) echo "$BASE_TREE";;\n'
+                           '  *) exit 1;;\nesac\n')
+            git.chmod(0o755)
+            for base, head, score, accepted, passes in (
+                (legacy, legacy, rejected, False, True),
+                (legacy, legacy, {**rejected, 'reason': 'a different failure'}, False, False),
+                (legacy, legacy, {**rejected, 'scores': [2, 1, 1]}, False, False),
+                (legacy, legacy, rejected, True, False),
+                (legacy, 'new', rejected, False, False),
+                ('new', legacy, rejected, False, False),
+                (legacy, 'new', {'valid': True, 'scores': [2, 1, 1]}, True, True),
+            ):
+                with self.subTest(base=base, head=head, score=score, accepted=accepted):
+                    (result_dir / 'score.json').write_text(json.dumps(score))
+                    receipt = result_dir / 'accepted.json'
+                    if accepted:
+                        receipt.write_text('{"accepted":true}')
+                    else:
+                        receipt.unlink(missing_ok=True)
+                    env = {**os.environ, 'PATH': f"{root}{os.pathsep}{os.environ['PATH']}",
+                           'BASE_SHA': 'base', 'BASE_TREE': base, 'HEAD_TREE': head}
+                    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script],
+                                            cwd=root, env=env, capture_output=True)
+                    self.assertEqual(result.returncode == 0, passes, result.stderr)
 
     def test_only_same_repo_bot_submission_prs_with_exclusively_editable_changes_delegate(self):
         head = {'ref': 'submissions/123', 'sha': 'b' * 40, 'repo': {'full_name': 'org/bench'}}

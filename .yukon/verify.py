@@ -1,4 +1,4 @@
-"""Verify a RISC-V program and its cycle bound through a claimed maximum dimension.
+"""Verify a RISC-V program's dimension, cycle and length-multiplier guarantees.
 
 Adapted from the Gaussian-heuristic Docker verifier and commit.golf's program
 artifact binding.
@@ -6,8 +6,10 @@ artifact binding.
 
 import argparse
 import errno
+from fractions import Fraction
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -37,6 +39,7 @@ FIXED_FILES = (
 )
 TIMEOUT = 900
 MAX_CYCLE_BOUND = 2**48
+MAX_DELTA_COMPONENT = 10**18
 MAX_SUBMISSION_BYTES = 32 * 1024 * 1024
 MAX_SOURCE_FILES = 1000
 
@@ -46,16 +49,21 @@ class InvalidSubmission(ValueError):
 
 
 def read_claim(path):
-    """Validate both integer coordinates before using them as Lean literals."""
+    """Validate the four integers used as literals in the trusted Lean certificate."""
     content = read_regular_file(path, 4096)
     try:
         claim = json.loads(content, object_pairs_hook=unique_json_object,
                            parse_constant=reject_json_constant)
     except RecursionError as error:
         raise ValueError("claim.json nesting is too deep.") from error
-    limits = {"maxDimension": (2, 1024), "cycles": (1, MAX_CYCLE_BOUND)}
+    limits = {
+        "maxDimension": (2, 1024),
+        "cycles": (1, MAX_CYCLE_BOUND),
+        "deltaNumerator": (1, MAX_DELTA_COMPONENT),
+        "deltaDenominator": (1, MAX_DELTA_COMPONENT),
+    }
     if type(claim) is not dict or claim.keys() != limits.keys():
-        raise ValueError("submission/claim.json must contain exactly maxDimension and cycles.")
+        raise ValueError(f"submission/claim.json must contain exactly {', '.join(limits)}.")
     for name, (low, high) in limits.items():
         if type(claim[name]) is not int or not low <= claim[name] <= high:
             raise ValueError(f"{name} must be an integer from {low} through {high}.")
@@ -63,14 +71,27 @@ def read_claim(path):
 
 
 def specialize_reference(template, claim):
-    """Bind the trusted prefix theorem's dimension and cycle bound to the same claim."""
-    for name, marker, key in (("maxDimension", "max-dimension", "maxDimension"),
-                              ("cycleBound", "cycle-bound", "cycles")):
+    """Bind every score coordinate to the trusted prefix theorem."""
+    for name, marker, key in (
+        ("maxDimension", "max-dimension", "maxDimension"),
+        ("cycleBound", "cycle-bound", "cycles"),
+        ("deltaNumerator", "delta-numerator", "deltaNumerator"),
+        ("deltaDenominator", "delta-denominator", "deltaDenominator"),
+    ):
         pattern = rf"(?m)^(def {name} : Nat := )[0-9]+( -- yukon:{marker})$"
         template, count = re.subn(pattern, lambda m: f"{m[1]}{claim[key]}{m[2]}", template)
         if count != 1:
             raise ValueError(f"The trusted template must contain exactly one {marker} marker.")
     return template
+
+
+def pareto_scores(claim):
+    """Use the smallest binary64 multiplier at least as large as the proven fraction."""
+    delta = Fraction(claim["deltaNumerator"], claim["deltaDenominator"])
+    upper = float(delta)
+    if Fraction.from_float(upper) < delta:
+        upper = math.nextafter(upper, math.inf)
+    return [claim["maxDimension"], claim["cycles"], upper]
 
 
 def evaluation_fields():
@@ -388,6 +409,8 @@ def benchmark():
         payload = {"metrics": {
             "maxDimension": claim["maxDimension"],
             "certifiedCycles": claim["cycles"],
+            "deltaNumerator": str(claim["deltaNumerator"]),
+            "deltaDenominator": str(claim["deltaDenominator"]),
             "programBytes": receipt["program_bytes"],
             "program_sha256": receipt["program_sha256"],
             "artifact_source_sha256": receipt["artifact_source_sha256"],
@@ -399,7 +422,7 @@ def benchmark():
         if fields["validity"]:
             payload["valid"] = True
         if fields["scores"]:
-            payload["scores"] = [claim["maxDimension"], claim["cycles"]]
+            payload["scores"] = pareto_scores(claim)
     write_json_atomic(ROOT / ".yukon/score.json", payload)
     return payload
 
