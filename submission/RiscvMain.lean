@@ -9,11 +9,11 @@ def image : Riscv.Image := RiscvArtifact.image
 
 def maxDimension : Nat := 1024
 
-def cycleBound : Nat := 6148
+def cycleBound : Nat := 4103
 
-def deltaNumerator : Nat := 4294967295
+def deltaNumerator : Nat := 70373039128559
 
-def deltaDenominator : Nat := 1
+def deltaDenominator : Nat := 16385
 
 theorem certificate :
     RiscvPrefixCertificate maxDimension image cycleBound deltaNumerator deltaDenominator := by
@@ -23,14 +23,14 @@ theorem certificate :
   refine ⟨supported, by decide, riscvDimensionBuffers_valid hmax (by decide),
     by decide, by decide, by decide, by decide, ?_⟩
   intro basis input
-  have enough : 6 * n + 4 ≤ cycleBound := by
+  have enough : 4 * n + 7 ≤ cycleBound := by
     change n ≤ 1024 at hmax
-    change 6 * n + 4 ≤ 6148
+    change 4 * n + 7 ≤ 4103
     omega
   obtain ⟨halted, output, cycles⟩ := FirstColumnCopy.run basis supported input enough
   refine ⟨halted, ?_, cycles.le.trans enough⟩
   rw [show image = FirstColumnCopy.image from rfl, output]
-  exact firstColumn_short (by omega) basis input
+  exact firstColumn_short (by omega) hmax basis input
 
 theorem image_matches_artifact : image = RiscvArtifact.image := by
   rfl
