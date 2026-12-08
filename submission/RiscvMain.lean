@@ -1,17 +1,16 @@
 import Challenge
 import RiscvArtifact
-import Submission.Copy
-import Submission.FirstColumn
+import Submission.PlaneRun
 
 namespace HermiteSVP.RiscvChallenge
 
 def image : Riscv.Image := RiscvArtifact.image
 
-def maxDimension : Nat := 1024
+def maxDimension : Nat := 2
 
-def cycleBound : Nat := 6148
+def cycleBound : Nat := 34
 
-def deltaNumerator : Nat := 4294967295
+def deltaNumerator : Nat := 55112
 
 def deltaDenominator : Nat := 1
 
@@ -19,18 +18,16 @@ theorem certificate :
     RiscvPrefixCertificate maxDimension image cycleBound deltaNumerator deltaDenominator := by
   refine ⟨⟨by decide, by decide⟩, ?_⟩
   intro n hn hmax
-  have supported : SupportedDimension n := ⟨hn, hmax⟩
-  refine ⟨supported, by decide, riscvDimensionBuffers_valid hmax (by decide),
+  have : n = 2 := by change n ≤ 2 at hmax; omega
+  subst n
+  refine ⟨⟨by decide, by decide⟩, by decide, riscvDimensionBuffers_valid (by decide) (by decide),
     by decide, by decide, by decide, by decide, ?_⟩
   intro basis input
-  have enough : 6 * n + 4 ≤ cycleBound := by
-    change n ≤ 1024 at hmax
-    change 6 * n + 4 ≤ 6148
-    omega
-  obtain ⟨halted, output, cycles⟩ := FirstColumnCopy.run basis supported input enough
-  refine ⟨halted, ?_, cycles.le.trans enough⟩
-  rw [show image = FirstColumnCopy.image from rfl, output]
-  exact firstColumn_short (by omega) basis input
+  obtain ⟨halted, out, cycles⟩ := Plane.run basis input
+  refine ⟨halted, ?_, cycles⟩
+  change ScaledShortVector 55112 1 basis (riscvOutputAt (riscvDimensionOutputBase 2)
+    (Riscv.execute RiscvArtifact.image 34 (riscvDimensionInitial RiscvArtifact.image basis)).state)
+  rw [out]; exact Plane.chosen_short basis input
 
 theorem image_matches_artifact : image = RiscvArtifact.image := by
   rfl
