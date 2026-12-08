@@ -51,7 +51,7 @@ the corresponding limb of the submitted basis entry. -/
 theorem dimensionInitial_limb {n : Nat} (hn : n ≤ 1024) (image : Riscv.Image) (basis : Basis n)
     (S a b : Nat) (i j : Fin n) (k : Nat) (hk : k < inputLimbs n) :
     let index := (n * i.val + j.val) * inputLimbs n + k + 1
-    (riscvDimensionInitial image basis S a b).getMem (BitVec.ofNat 64 (dimensionInputBase + 8 * index)) =
+    (riscvDimensionInitial image basis S a b).getMem (BitVec.ofNat 64 (DIMENSION_INPUT_BASE + 8 * index)) =
       signedLimb (basis i j) k := by
   intro index
   have hi := i.isLt
@@ -61,12 +61,17 @@ theorem dimensionInitial_limb {n : Nat} (hn : n ≤ 1024) (image : Riscv.Image) 
   have hslot := Nat.mul_le_mul_right (inputLimbs n) (show n * i.val + j.val + 1 ≤ n * n by omega)
   rw [Nat.succ_mul] at hslot
   have hsquare := Nat.mul_le_mul hn hn
-  have hwidth : inputLimbs n ≤ 5 := by unfold inputLimbs riscvDimensionEntryBits; omega
+  have quarter : n ⌈/⌉ BASIS_DIMENSION_DIVISOR ≤ 256 :=
+    (ceilDiv_le_iff_le_mul (by decide : 0 < BASIS_DIMENSION_DIVISOR)).2 hn
+  have hwidth : inputLimbs n ≤ 5 := by
+    apply (ceilDiv_le_iff_le_mul (by decide : 0 < WORD_BITS)).2
+    simp only [riscvDimensionEntryBits, BASIS_ROUNDING_BITS, SIGN_BIT_COUNT, WORD_BITS]
+    omega
   have hbytes := Nat.mul_le_mul hsquare hwidth
   have hidx : index < 1 + n * n * inputLimbs n := by dsimp [index]; omega
-  have haddrLt : dimensionInputBase + 8 * index < 2^64 := by unfold dimensionInputBase; omega
+  have haddrLt : DIMENSION_INPUT_BASE + 8 * index < 2^64 := by unfold DIMENSION_INPUT_BASE; omega
   have haddr := Nat.mod_eq_of_lt haddrLt
-  have hin : dimensionInputBase ≤ dimensionInputBase + 8 * index ∧ dimensionInputBase + 8 * index < riscvDimensionOutputBase n := by
+  have hin : DIMENSION_INPUT_BASE ≤ DIMENSION_INPUT_BASE + 8 * index ∧ DIMENSION_INPUT_BASE + 8 * index < riscvDimensionOutputBase n := by
     unfold riscvDimensionOutputBase inputBytes
     omega
   change (if _ then dimensionInputWord basis _ else _) = _

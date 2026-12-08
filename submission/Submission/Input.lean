@@ -69,7 +69,7 @@ theorem GuardedRuns.halt_success {regions : MemoryRegions} {image : Image} {star
 theorem initial_firstColumn {n : Nat} (image : Image) (basis : Basis n)
     (dims : n = 2 ∨ n = 4) (S : Nat) (i : Fin n) :
     (riscvDimensionInitial image basis S 1048576 1).getMem
-      (BitVec.ofNat 64 (dimensionInputBase + 8 * (1 + n * i.val))) =
+      (BitVec.ofNat 64 (DIMENSION_INPUT_BASE + 8 * (1 + n * i.val))) =
         BitVec.ofInt 64 (basis i ⟨0, Nat.zero_lt_of_lt i.isLt⟩) := by
   have width : inputLimbs n = 1 := by rcases dims with rfl | rfl <;> decide
   have limb := dimensionInitial_limb (by omega : n ≤ 1024) image basis S 1048576 1 i

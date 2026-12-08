@@ -19,7 +19,7 @@ def image : Image := ⟨[
   0x00000073  -- ecall
 ], []⟩
 
-private def source (n row : Nat) := dimensionInputBase + 8 * (1 + n * row)
+private def source (n row : Nat) := DIMENSION_INPUT_BASE + 8 * (1 + n * row)
 private def destination (n row : Nat) := riscvDimensionOutputBase n + 8 * row
 private abbrev word := BitVec.ofNat 64
 
@@ -28,7 +28,7 @@ private theorem address_bounds {n i j : Nat} (dims : n = 2 ∨ n = 4) (hi : i < 
   rcases dims with rfl | rfl <;> interval_cases i <;> interval_cases j <;> decide
 
 private theorem destination_aligned (n row : Nat) : destination n row % 8 = 0 := by
-  unfold destination riscvDimensionOutputBase inputBytes dimensionInputBase
+  unfold destination riscvDimensionOutputBase inputBytes DIMENSION_INPUT_BASE
   omega
 
 private def regions (n : Nat) := dimensionRegions n image (fixedSpaceBits n image 1048576 1) 1048576 1
@@ -80,7 +80,7 @@ The copied prefix of the output holds exactly the corresponding source words. -/
 private structure AtRow (n index : Nat) (input : Fin n → Word) (s : State) : Prop where
   pc : s.pc = if index < n then 0x1004 else 0x101c
   stride : s.getReg .x6 = word (8 * n)
-  src : s.getReg .x10 = word (dimensionInputBase + 8 * (n * index))
+  src : s.getReg .x10 = word (DIMENSION_INPUT_BASE + 8 * (n * index))
   dst : s.getReg .x11 = word (destination n index)
   count : s.getReg .x12 = word (n - index)
   inputs : ∀ i : Fin n, s.getMem (word (source n i.val)) = input i
@@ -108,7 +108,7 @@ private theorem row_step {n index : Nat} {input : Fin n → Word} {s : State}
     rw [← BitVec.ofNat_add]; congr 1; unfold source; omega
   obtain ⟨separate, inMemory⟩ := address_bounds dims hi hi
   have loadOK : accessValid (s.getReg .x10 + 8) 8 = true := by
-    rw [srcWord]; apply access_word (by omega); unfold source dimensionInputBase; omega
+    rw [srcWord]; apply access_word (by omega); unfold source DIMENSION_INPUT_BASE; omega
   have storeOK : accessValid (s1.getReg .x11) 8 = true := by
     change accessValid (s.getReg .x11) 8 = true
     rw [row.dst]; exact access_word inMemory (destination_aligned _ _)
@@ -190,7 +190,7 @@ private theorem copy_rows {n : Nat} {input : Fin n → Word} {start : State}
 
 private theorem execute_copy {n fuel : Nat} (s : State) (input : Fin n → Word)
     (dims : n = 2 ∨ n = 4) (enough : 6 * n + 4 ≤ fuel)
-    (pc : s.pc = 0x1000) (src : s.getReg .x10 = word dimensionInputBase)
+    (pc : s.pc = 0x1000) (src : s.getReg .x10 = word DIMENSION_INPUT_BASE)
     (dst : s.getReg .x11 = word (riscvDimensionOutputBase n)) (count : s.getReg .x12 = word n)
     (inputs : ∀ i : Fin n, s.getMem (word (source n i.val)) = input i) :
     let result := execute image fuel s (some (regions n))

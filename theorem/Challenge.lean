@@ -1,5 +1,6 @@
 import RiscvMachine
 import SignedEncoding
+import Mathlib.Algebra.Order.Floor.Div
 import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Analysis.Real.Sqrt
@@ -17,6 +18,30 @@ frontier minimizing cycles, total space in bits, and the length multiplier.
 -/
 
 namespace HermiteSVP
+
+/-- Minimum success probability required on each eligible input. -/
+noncomputable def REQUIRED_SUCCESS_PROBABILITY : ENNReal := 99 / 100
+
+/-- Maximum cycle budget accepted for a submission. -/
+def MAX_CYCLES : Nat := 2 ^ 48
+
+/-- Byte address of the input buffer, above the largest allowed instruction image. -/
+def DIMENSION_INPUT_BASE : Nat := 0x200000
+
+/-- The input precision grows by one magnitude bit per four dimensions, rounding up. -/
+def BASIS_DIMENSION_DIVISOR : Nat := 4
+
+/-- Additional magnitude bits of headroom for rounded basis entries. -/
+def BASIS_ROUNDING_BITS : Nat := 16
+
+/-- Each signed input or output coordinate reserves one bit for its sign. -/
+def SIGN_BIT_COUNT : Nat := 1
+
+/-- Width in bits of an RV64 register or a limb in the signed buffer encoding. -/
+def WORD_BITS : Nat := 64
+
+/-- Bits covering the `n²` factor in the output bound, since `1024² = 2^20`. -/
+def OUTPUT_DIMENSION_BITS : Nat := 20
 
 /-! ## Lattice requirement -/
 
@@ -52,9 +77,9 @@ def EntriesFit {n : Nat} (bits : Nat) (basis : Basis n) : Prop :=
 
 /-! ## Eligible inputs -/
 
-/-- Magnitude bits; the signed codec also reserves a sign bit. -/
-def riscvDimensionEntryBits (n : Nat) : Nat := (n + 3) / 4 + 16
-def riscvMaxCycles : Nat := 2 ^ 48
+/-- Number of magnitude bits allowed for each basis entry at dimension `n`. -/
+def riscvDimensionEntryBits (n : Nat) : Nat :=
+  (n ⌈/⌉ BASIS_DIMENSION_DIVISOR) + BASIS_ROUNDING_BITS
 
 /-- Dimensions admitted by the challenge. -/
 def SupportedDimension (n : Nat) : Prop := 2 ≤ n ∧ n ≤ 1024
@@ -65,31 +90,30 @@ def RiscvDimensionInput {n : Nat} (basis : Basis n) : Prop :=
 
 /-! ## Hermite-SVP machine layout and space accounting -/
 
-/-- Instruction memory starts at 0x1000. Even the largest admitted image ends
-before the dimension-indexed input buffer. All addresses below are in bytes. -/
-def dimensionInputBase : Nat := 0x200000
-
-def inputLimbs (n : Nat) : Nat := (riscvDimensionEntryBits n + 1 + 63) / 64
+/-- Whole RV64 words needed to represent one signed basis entry. -/
+def inputLimbs (n : Nat) : Nat :=
+  (riscvDimensionEntryBits n + SIGN_BIT_COUNT) ⌈/⌉ WORD_BITS
 
 /-- Signed output width includes room for the length guarantee on *any* eligible
 basis. The determinant expansion gives |det B|^(1/n) ≤ n·2^b. On n ≥ 2,
 Gamma(n/2 + 1) ≤ Gamma(n + 1) = n! ≤ n^n, and sqrt(pi) ≥ 1. Thus every
 allowed coordinate has magnitude ≤ ceil(gamma)·n²·2^b, with n² ≤ 2^20. -/
 def outputLimbs (n a b : Nat) : Nat :=
-  let ceiling := (a + b - 1) / b
-  (riscvDimensionEntryBits n + 20 + (ceiling.log2 + 1) + 1 + 63) / 64
+  let ceiling := a ⌈/⌉ b
+  (riscvDimensionEntryBits n + OUTPUT_DIMENSION_BITS + (ceiling.log2 + 1) + SIGN_BIT_COUNT) ⌈/⌉
+    WORD_BITS
 
 def inputBytes (n : Nat) : Nat := 8 * (1 + n * n * inputLimbs n)
 def outputBytes (n a b : Nat) : Nat := 8 * n * outputLimbs n a b
-def riscvDimensionOutputBase (n : Nat) : Nat := dimensionInputBase + inputBytes n
+def riscvDimensionOutputBase (n : Nat) : Nat := DIMENSION_INPUT_BASE + inputBytes n
 
 /-- The 32 architectural integer registers (including x0) and the PC each cost
 64 bits. All code, data and both full buffers are charged before scratch. -/
 def fixedSpaceBits (n : Nat) (image : Riscv.Image) (a b : Nat) : Nat :=
-  33 * 64 + 8 * (image.byteSize + inputBytes n + outputBytes n a b)
+  33 * WORD_BITS + 8 * (image.byteSize + inputBytes n + outputBytes n a b)
 
 def dimensionRegions (n : Nat) (image : Riscv.Image) (S a b : Nat) : Riscv.MemoryRegions :=
-  { input := (dimensionInputBase, inputBytes n)
+  { input := (DIMENSION_INPUT_BASE, inputBytes n)
     output := (riscvDimensionOutputBase n, outputBytes n a b)
     scratch := (riscvDimensionOutputBase n + outputBytes n a b,
                 (S - fixedSpaceBits n image a b) / 8) }
@@ -116,14 +140,14 @@ def riscvDimensionInitial {n : Nat} (image : Riscv.Image) (basis : Basis n) (S a
   let regions := dimensionRegions n image S a b
   let initialWord := fun (word : BitVec 64) =>
     let address := word.toNat
-    if dimensionInputBase ≤ address ∧ address < riscvDimensionOutputBase n then
-      dimensionInputWord basis ((address - dimensionInputBase) / 8)
+    if DIMENSION_INPUT_BASE ≤ address ∧ address < riscvDimensionOutputBase n then
+      dimensionInputWord basis ((address - DIMENSION_INPUT_BASE) / 8)
     else if Riscv.dataBase image ≤ address then
       image.dataWord (address - Riscv.dataBase image)
     else 0
   let state : Riscv.State := { Riscv.initialMachine with mem := initialWord }
   let state := state.setReg .x2 (BitVec.ofNat 64 (Riscv.dataBase image))
-  let state := state.setReg .x10 (BitVec.ofNat 64 dimensionInputBase)
+  let state := state.setReg .x10 (BitVec.ofNat 64 DIMENSION_INPUT_BASE)
   let state := state.setReg .x11 (BitVec.ofNat 64 regions.output.1)
   let state := state.setReg .x12 (BitVec.ofNat 64 n)
   let state := state.setReg .x13 (BitVec.ofNat 64 (inputLimbs n))
@@ -145,13 +169,13 @@ def RiscvDimensionSolvesWithin (n : Nat) (image : Riscv.Image) (W S a b : Nat) :
     let run := Riscv.executeRandomized image W (riscvDimensionInitial image basis S a b)
       (some (dimensionRegions n image S a b))
     (∀ r ∈ support run, r.withinResources W) ∧
-      (99 : ENNReal) / 100 ≤ Pr[fun r => r.exit = .success ∧
+      REQUIRED_SUCCESS_PROBABILITY ≤ Pr[fun r => r.exit = .success ∧
         GaussianShortVector a b basis (riscvDimensionOutput n a b r.state) | run]
 
 /-- One dimension selects the leaderboard. The three budgets in this certificate
 belong to the exact delivered image in that dimension alone. -/
 def RiscvDimensionCertificate (n : Nat) (image : Riscv.Image) (W S a b : Nat) : Prop :=
   SupportedDimension n ∧ 0 < image.code.length ∧ DimensionLayoutValid n image S a b ∧
-    0 < W ∧ W ≤ riscvMaxCycles ∧ 0 < a ∧ 0 < b ∧ RiscvDimensionSolvesWithin n image W S a b
+    0 < W ∧ W ≤ MAX_CYCLES ∧ 0 < a ∧ 0 < b ∧ RiscvDimensionSolvesWithin n image W S a b
 
 end HermiteSVP

@@ -29,7 +29,7 @@ example : ¬ EntriesFit 3 skew := by
 private theorem skew_admitted : RiscvDimensionInput skew := by
   refine ⟨by norm_num [skew, Matrix.det_fin_two], ?_⟩
   intro i j
-  fin_cases i <;> fin_cases j <;> norm_num [skew, riscvDimensionEntryBits]
+  fin_cases i <;> fin_cases j <;> norm_num [skew, show riscvDimensionEntryBits 2 = 17 by decide]
 
 /-- At multiplier four the difference of the two columns fits while the first column is too long. -/
 example : GaussianShortVector 4 1 skew ![1, 1] ∧ ¬ GaussianLengthBound 4 1 skew ![7, 6] := by
@@ -86,14 +86,14 @@ example : ¬ RiscvDimensionCertificate 2 rvHaltImage 3 (fixedSpaceBits 2 rvHaltI
   have success : result.exit = .success := by decide
   have zero : riscvDimensionOutput 2 1 1 result.state = 0 := by funext i; fin_cases i <;> decide
   have qualifies := (certificate.2.2.2.2.2.2.2 skew skew_admitted).2
-  change (99 : ℝ≥0∞) / 100 ≤ Pr[fun r => r.exit = .success ∧
+  change REQUIRED_SUCCESS_PROBABILITY ≤ Pr[fun r => r.exit = .success ∧
     GaussianShortVector 1 1 skew (riscvDimensionOutput 2 1 1 r.state) |
     Riscv.executeRandomized rvHaltImage 3 initial regions] at qualifies
   classical
   rw [Riscv.executeRandomized_eq_pure_of_success _ _ _ success, probEvent_pure] at qualifies
-  change (99 : ℝ≥0∞) / 100 ≤ (if result.exit = .success ∧
+  change REQUIRED_SUCCESS_PROBABILITY ≤ (if result.exit = .success ∧
     GaussianShortVector 1 1 skew (riscvDimensionOutput 2 1 1 result.state) then 1 else 0) at qualifies
-  simp [zero, GaussianShortVector] at qualifies
+  simp [zero, GaussianShortVector, REQUIRED_SUCCESS_PROBABILITY] at qualifies
 
 /-! Per-dimension contract and machine layout. -/
 
@@ -125,12 +125,12 @@ private def widthLimits : Basis 2 := !![-131071, 0; 0, 131071]
 private theorem widthLimits_admitted : RiscvDimensionInput widthLimits := by
   refine ⟨by norm_num [widthLimits, Matrix.det_fin_two], ?_⟩
   intro i j
-  fin_cases i <;> fin_cases j <;> norm_num [widthLimits, riscvDimensionEntryBits]
+  fin_cases i <;> fin_cases j <;> norm_num [widthLimits, show riscvDimensionEntryBits 2 = 17 by decide]
 
 example : ¬ RiscvDimensionInput (!![131072, 0; 0, 1] : Basis 2) ∧
     ¬ RiscvDimensionInput (!![-131072, 0; 0, 1] : Basis 2) := by
   constructor <;> intro h <;> have boundary := h.2 0 0 <;>
-    norm_num [riscvDimensionEntryBits] at boundary
+    norm_num [show riscvDimensionEntryBits 2 = 17 by decide] at boundary
 
 example : riscvDimensionEntryBits 400 = 116 ∧ inputLimbs 400 = 2 ∧
     riscvDimensionEntryBits 1024 = 272 ∧ inputLimbs 1024 = 5 := by decide
@@ -151,16 +151,19 @@ example {n : Nat} (hn : n ≤ 1024) (image : Riscv.Image) (basis : Basis n)
     let start := (n * i.val + j.val) * inputLimbs n + 1
     let initial := riscvDimensionInitial image basis S a b
     decodeSigned (inputLimbs n) (fun k => initial.getMem
-      (BitVec.ofNat 64 (dimensionInputBase + 8 * (start + k)))) = basis i j := by
+      (BitVec.ofNat 64 (DIMENSION_INPUT_BASE + 8 * (start + k)))) = basis i j := by
   intro start initial
-  have hlimbs : 0 < inputLimbs n := by unfold inputLimbs riscvDimensionEntryBits; omega
-  have hbits : riscvDimensionEntryBits n ≤ 64 * inputLimbs n - 1 := by unfold inputLimbs; omega
+  have room : riscvDimensionEntryBits n + SIGN_BIT_COUNT ≤ WORD_BITS * inputLimbs n :=
+    (gc_mul_ceilDiv (by decide : 0 < WORD_BITS)).le_u_l _
+  simp only [SIGN_BIT_COUNT, WORD_BITS] at room
+  have hlimbs : 0 < inputLimbs n := by omega
+  have hbits : riscvDimensionEntryBits n ≤ 64 * inputLimbs n - 1 := by omega
   have habs := lt_of_lt_of_le (hB.2 i j) (Nat.pow_le_pow_right (by decide : 0 < 2) hbits)
   have hi : |basis i j| < (2 : Int) ^ (64 * inputLimbs n - 1) := by
     rw [← Int.natCast_natAbs]; exact_mod_cast habs
   have hass := abs_lt.mp hi
   have point (k : Nat) (hk : k < inputLimbs n) :
-      initial.getMem (BitVec.ofNat 64 (dimensionInputBase + 8 * (start + k))) = signedLimb (basis i j) k := by
+      initial.getMem (BitVec.ofNat 64 (DIMENSION_INPUT_BASE + 8 * (start + k))) = signedLimb (basis i j) k := by
     simpa only [initial, start, Nat.add_right_comm _ 1 k] using dimensionInitial_limb hn image basis S a b i j k hk
   rw [← decodeSigned_signedLimb hlimbs (basis i j) hass.1.le hass.2]
   apply decodeSigned_congr
@@ -175,7 +178,7 @@ private def wideBasis : Basis 400 := fun i j =>
 example :
     let state := riscvDimensionInitial rvHaltImage wideBasis 0 1 1
     let cell := fun (entry : Nat) => decodeSigned 2 fun k => state.getMem
-      (BitVec.ofNat 64 (dimensionInputBase + 8 * (1 + 2 * entry + k)))
+      (BitVec.ofNat 64 (DIMENSION_INPUT_BASE + 8 * (1 + 2 * entry + k)))
     cell 1 = (2^115 + 17 : Int) ∧ cell 2 = -(2^115 + 19 : Int) := by decide
 
 /-- Each output coordinate has three limbs here; the top limb provides the sign,
@@ -222,12 +225,12 @@ example {n W S a b : Nat} {image : Riscv.Image} (h : RiscvDimensionCertificate n
 example {image : Riscv.Image} {W S a b : Nat} (h : RiscvDimensionCertificate 2 image W S a b) :
     let run := Riscv.executeRandomized image W (riscvDimensionInitial image widthLimits S a b)
       (some (dimensionRegions 2 image S a b))
-    (99 : ℝ≥0∞) / 100 ≤ Pr[fun r => r.exit = .success ∧
+    REQUIRED_SUCCESS_PROBABILITY ≤ Pr[fun r => r.exit = .success ∧
       GaussianShortVector a b widthLimits (riscvDimensionOutput 2 a b r.state) | run] :=
   (h.2.2.2.2.2.2.2 widthLimits widthLimits_admitted).2
 
-example : Pr[fun i : Fin 100 => i.val < 99 | $ᵗ Fin 100] = (99 : ℝ≥0∞) / 100 := by
-  rw [probEvent_uniformSample, Fintype.card_fin]
+example : Pr[fun i : Fin 100 => i.val < 99 | $ᵗ Fin 100] = REQUIRED_SUCCESS_PROBABILITY := by
+  rw [REQUIRED_SUCCESS_PROBABILITY, probEvent_uniformSample, Fintype.card_fin]
   congr 2
 
 namespace Rand64Probability
@@ -316,12 +319,12 @@ private theorem chance (limit : BitVec 64) :
   norm_num
 
 /-- The same instructions pass at 127/128 and fail at 63/64. -/
-example : (99 : ℝ≥0∞) / 100 ≤ Pr[fun r => r.exit = .success | run (2 ^ 57)] ∧
-    ¬ (99 : ℝ≥0∞) / 100 ≤ Pr[fun r => r.exit = .success | run (2 ^ 58)] := by
+example : REQUIRED_SUCCESS_PROBABILITY ≤ Pr[fun r => r.exit = .success | run (2 ^ 57)] ∧
+    ¬ REQUIRED_SUCCESS_PROBABILITY ≤ Pr[fun r => r.exit = .success | run (2 ^ 58)] := by
   rw [chance, chance]
-  change (99 : ℝ≥0∞) / 100 ≤ ((2^64 - 2^57 : Nat) : ℝ≥0∞) / 2^64 ∧
-      ¬ (99 : ℝ≥0∞) / 100 ≤ ((2^64 - 2^58 : Nat) : ℝ≥0∞) / 2^64
-  norm_num
+  change REQUIRED_SUCCESS_PROBABILITY ≤ ((2^64 - 2^57 : Nat) : ℝ≥0∞) / 2^64 ∧
+      ¬ REQUIRED_SUCCESS_PROBABILITY ≤ ((2^64 - 2^58 : Nat) : ℝ≥0∞) / 2^64
+  norm_num [REQUIRED_SUCCESS_PROBABILITY]
   constructor
   · apply (ENNReal.toReal_le_toReal (by finiteness) (by finiteness)).mp
     norm_num
