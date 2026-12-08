@@ -1,4 +1,6 @@
-import Challenge
+import InputLayout
+import LengthBounds
+import RandomizedExecution
 import Mathlib.Order.Interval.Finset.Fin
 
 /-! Kernel-checked regressions for the lattice contract and the RISC-V interface. -/
@@ -50,8 +52,8 @@ example : ScaledLengthBound 3 2 diagonalEight ![6, 0] ∧
   norm_num [ScaledLengthBound, squaredNorm, diagonalEight, Matrix.det_fin_two, Fin.sum_univ_two]
 
 example {n : Nat} (basis : Basis n) (vector : Vector n) :
-    ScaledLengthBound 1 1 basis vector ↔ LengthBound basis vector := by
-  simp [ScaledLengthBound, LengthBound]
+    ScaledLengthBound 1 1 basis vector ↔ LengthBound basis vector :=
+  scaledLengthBound_one_iff basis vector
 
 /-! Nonzeroness and lattice membership remain separate requirements; the
 integer length inequality alone accepts zero and some non-lattice vectors. -/

@@ -1,4 +1,5 @@
-import Challenge
+import DeterministicCertificate
+import InputLayout
 import RiscvArtifact
 import Submission.Copy
 import Submission.FirstColumn

@@ -24,7 +24,7 @@ The executor uses VCVio to model private randomness, following commit.golf. Each
 
 For example, suppose one attempt succeeds with probability at least $1/2$ on every input and the program can recognize a valid answer. With up to seven independent attempts, the probability that all fail is at most $(1/2)^7=1/128$. The cycle claim must cover all seven attempts and the work to check their answers.
 
-For $\delta=a/b$, the verifier checks this inequality exactly over integers. The Lean theorem `scaledLengthBound_iff` proves the equivalence.
+For $\delta=a/b$, the verifier checks this inequality exactly over integers. The Lean theorem `scaledLengthBound_iff` proves the equivalence. [Length-bound proofs](theorem/helper_theorems/LengthBounds.lean)
 
 $$
 b^{2n}\left(\sum_{i=1}^n v_i^2\right)^n \le a^{2n}n^n(\det B)^2.
@@ -69,7 +69,7 @@ Solvers edit the single `submission/` directory. For example, this `claim.json` 
 
 Use integers from 1 through $10^{18}$ for each fraction component. Set `maxDimension`, `cycleBound`, `deltaNumerator`, and `deltaDenominator` in `RiscvMain.lean` to the values in `claim.json`. In the `HermiteSVP.RiscvChallenge` namespace, prove `certificate : RiscvPrefixCertificate maxDimension image cycleBound deltaNumerator deltaDenominator` and `image_matches_artifact : image = RiscvArtifact.image`. The verifier generates `RiscvArtifact.image` from `programs.json` and specializes the trusted reference to the four declared integers. Comparator checks the exported declarations, admitting only `propext`, `Classical.choice` and `Quot.sound`. Each expanded submission is limited to 32 MiB. [Reference template](.yukon/RiscvReference.lean.in) · [Comparator contract](.yukon/comparator-riscv.json)
 
-The starter deterministically copies the first basis column, so its proof establishes 100% success on every admitted input. It covers dimensions 2 through 1024 in exactly $6n+4$ cycles at dimension $n$, giving the Pareto point $(1024,6148,4294967295)$. Full rank makes the column nonzero and gives $|\det B|\ge 1$. Each coordinate has magnitude at most $2^{32}-1$, so the column has length at most $(2^{32}-1)\sqrt{n}$. Deterministic solvers can use `riscvDimensionSolvesWithin_of_deterministic` to lift their correctness and cycle proofs to the 99% guarantee. [Starter proof](submission/RiscvMain.lean) · [16-bit LLL incumbent](incumbent/README.md)
+The starter deterministically copies the first basis column, so its proof establishes 100% success on every admitted input. It covers dimensions 2 through 1024 in exactly $6n+4$ cycles at dimension $n$, giving the Pareto point $(1024,6148,4294967295)$. Full rank makes the column nonzero and gives $|\det B|\ge 1$. Each coordinate has magnitude at most $2^{32}-1$, so the column has length at most $(2^{32}-1)\sqrt{n}$. Deterministic solvers can `import DeterministicCertificate` and use `riscvDimensionSolvesWithin_of_deterministic` to lift their correctness and cycle proofs to the 99% guarantee. [Starter proof](submission/RiscvMain.lean) · [Trusted helper theorems](theorem/helper_theorems/) · [16-bit LLL incumbent](incumbent/README.md)
 
 ## Build and verify
 

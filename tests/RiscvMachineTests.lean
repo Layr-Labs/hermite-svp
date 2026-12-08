@@ -1,4 +1,4 @@
-import RiscvMachine
+import RandomizedExecution
 
 /-! Kernel-checked regressions for the reused RV64IM executor. -/
 

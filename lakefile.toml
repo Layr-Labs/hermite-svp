@@ -1,6 +1,6 @@
 name = "hermite_svp"
 buildDir = ".lake/build"
-defaultTargets = ["Challenge", "ContractTests", "RiscvMachineTests"]
+defaultTargets = ["Challenge", "ChallengeHelpers", "ContractTests", "RiscvMachineTests"]
 
 [leanOptions]
 autoImplicit = false
@@ -34,6 +34,11 @@ roots = ["ContractTests"]
 name = "RiscvMachineTests"
 srcDir = "tests"
 roots = ["RiscvMachineTests"]
+
+[[lean_lib]]
+name = "ChallengeHelpers"
+srcDir = "theorem/helper_theorems"
+roots = ["LengthBounds", "InputLayout", "RandomizedExecution", "DeterministicCertificate"]
 
 [[lean_lib]]
 name = "Challenge"
