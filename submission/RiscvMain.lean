@@ -7,32 +7,40 @@ namespace HermiteSVP.RiscvChallenge
 
 def image : Riscv.Image := RiscvArtifact.image
 
-def maxDimension : Nat := 1024
+def maxDimension : Nat := 512
 
-def cycleBound : Nat := 6148
+def cycleBound : Nat := 1548
 
-def deltaNumerator : Nat := 4294967295
+def deltaNumerator : Nat := 9007199252639745
 
-def deltaDenominator : Nat := 1
+def deltaDenominator : Nat := 2097152
 
 theorem certificate :
     RiscvPrefixCertificate maxDimension image cycleBound deltaNumerator deltaDenominator := by
+  unfold image
+  rw [← FirstColumnCopy.image_eq_artifact]
   refine ⟨⟨by decide, by decide⟩, ?_⟩
   intro n hn hmax
-  have supported : SupportedDimension n := ⟨hn, hmax⟩
-  refine ⟨supported, by decide, riscvDimensionBuffers_valid hmax (by decide),
+  have dimensionBound : n ≤ 512 := hmax
+  have supported : SupportedDimension n := ⟨hn, by omega⟩
+  have codeLength : FirstColumnCopy.image.code.length = 3084 := by
+    change (FirstColumnCopy.header ++ (FirstColumnCopy.table ++ _)).length = _
+    simp only [List.length_append, FirstColumnCopy.table, List.length_ofFn]; rfl
+  have small : FirstColumnCopy.image.byteSize < Riscv.MAX_PROGRAM_BYTES := by
+    unfold Riscv.Image.byteSize
+    rw [codeLength]; decide
+  refine ⟨supported, by omega, riscvDimensionBuffers_valid supported.2 small,
     by decide, by decide, by decide, by decide, ?_⟩
   intro basis input
-  have enough : 6 * n + 4 ≤ cycleBound := by
-    change n ≤ 1024 at hmax
-    change 6 * n + 4 ≤ 6148
+  have enough : 3 * n + 12 ≤ cycleBound := by
+    change n ≤ 512 at hmax
+    change 3 * n + 12 ≤ 1548
     omega
   obtain ⟨halted, output, cycles⟩ := FirstColumnCopy.run basis supported input enough
   refine ⟨halted, ?_, cycles.le.trans enough⟩
-  rw [show image = FirstColumnCopy.image from rfl, output]
-  exact firstColumn_short (by omega) basis input
+  rw [output]
+  exact firstColumn_short (by omega) hmax basis input
 
-theorem image_matches_artifact : image = RiscvArtifact.image := by
-  rfl
+theorem image_matches_artifact : image = RiscvArtifact.image := rfl
 
 end HermiteSVP.RiscvChallenge
