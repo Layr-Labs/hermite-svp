@@ -1,24 +1,10 @@
 import Submission.Input
+import Submission.Start
 import RiscvCandidate.Execution
 
 namespace HermiteSVP.FirstColumnCopy
 
 open Riscv RiscvCandidate RiscvZkvm.Rv64
-
-/-- `x6` holds the row stride. Each trip copies one signed coordinate, advances
-both pointers, and decrements the row count. The final ECALL is a successful HALT. -/
-def image : Image := ⟨[
-  0x00361313, -- slli x6, a2, 3
-  0x00853383, -- ld   x7, 8(a0)
-  0x0075b023, -- sd   x7, 0(a1)
-  0x00650533, -- add  a0, a0, x6
-  0x00858593, -- addi a1, a1, 8
-  0xfff60613, -- addi a2, a2, -1
-  0xfe0616e3, -- bne  a2, zero, -20
-  0x00100293, -- addi t0, zero, 1
-  0x00000513, -- addi a0, zero, 0
-  0x00000073  -- ecall
-], []⟩
 
 private def source (n row : Nat) := riscvInputBase + 8 * (1 + n * row)
 private def destination (n row : Nat) := riscvDimensionOutputBase n + 8 * row
@@ -63,104 +49,79 @@ private theorem readMem_writeMem (s : State) (a b v : Word) :
     (s.setMem a v).getMem b = if b = a then v else s.getMem b := by
   simp [MachineState.getMem, MachineState.setMem]
 
-private theorem stride_shift (n : Nat) : word n <<< 3 = word (8 * n) := by
-  rw [BitVec.shiftLeft_eq_mul_twoPow]
-  change word n * word 8 = word (8 * n)
-  rw [← BitVec.ofNat_mul, Nat.mul_comm]
+private def startSlot (n : Nat) := 1024 - n
+private def pcAt (pos : Nat) := word (4096 + 4 * pos)
+private def center (n : Nat) (offset : Int) := BitVec.ofInt 64 ((riscvDimensionOutputBase n : Int) + 8 * n - offset)
 
-private theorem decrement {n i : Nat} (hi : i < n) :
-    word (n - i) + signExtend12 (-1) = word (n - (i + 1)) := by
-  unfold word
-  rw [show n - i = (n - (i + 1)) + 1 by omega, BitVec.ofNat_add]
-  rw [BitVec.add_assoc, show BitVec.ofNat 64 1 + signExtend12 (-1) = 0#64 from rfl, BitVec.add_zero]
+private theorem pcPlus (pos : Nat) : pcAt pos + 4 = pcAt (pos + 1) := by
+  change word _ + word 4 = _
+  rw [← BitVec.ofNat_add]; apply congrArg word; omega
 
-/-- Control and memory at the row boundary. All source words are preserved.
-The copied prefix of the output holds exactly the corresponding source words. -/
-private structure AtRow (n index : Nat) (input : Fin n → Word) (s : State) : Prop where
-  pc : s.pc = if index < n then 0x1004 else 0x101c
+/-- The input cursor names the next word to load. The output prefix also tracks
+how many words were stored between the load/store and the cursor increment. -/
+private structure AtRow (n read written : Nat) (input : Fin n → Word) (s : State) : Prop where
   stride : s.getReg .x6 = word (8 * n)
-  src : s.getReg .x10 = word (riscvInputBase + 8 * (n * index))
-  dst : s.getReg .x11 = word (destination n index)
-  count : s.getReg .x12 = word (n - index)
+  src : s.getReg .x10 = word (riscvInputBase + 8 * (n * read))
+  left : s.getReg .x8 = center n 6144
+  right : s.getReg .x9 = center n 2048
   inputs : ∀ i : Fin n, s.getMem (word (source n i.val)) = input i
-  outputs : ∀ i : Fin n, i.val < index → s.getMem (word (destination n i.val)) = input i
+  outputs : ∀ i : Fin n, i.val < written → s.getMem (word (destination n i.val)) = input i
 
-private theorem row_step {n index : Nat} {input : Fin n → Word} {s : State}
-    (hn : n ≤ 1024) (hi : index < n) (row : AtRow n index input s) :
-    ∃ next, Runs image s next 6 6 ∧ AtRow n (index + 1) input next := by
+private theorem store_address {n index slot : Nat} {input : Fin n → Word} {s : State}
+    (hn : n ≤ 1024) (hi : index < n) (whereSlot : slot = startSlot n + index)
+    (row : AtRow n index index input s) :
+    s.getReg (baseReg slot) + signExtend12 (imm slot) = word (destination n index) := by
+  have eq : (slot : Int) + n = 1024 + index := by unfold startSlot at whereSlot; omega
+  have sbound : slot < 1024 := by unfold startSlot at whereSlot; omega
+  have lo : -2048 ≤ displacement slot := by unfold displacement; split <;> omega
+  have up : displacement slot < 2048 := by unfold displacement; split <;> omega
+  have signed : signExtend12 (imm slot) = BitVec.ofInt 64 (displacement slot) := by
+    change BitVec.ofInt 64 ((BitVec.ofInt 12 (displacement slot)).toInt) = _
+    rw [BitVec.toInt_ofInt_eq_self (by decide) lo up]
+  unfold word
+  rw [signed, ← BitVec.ofInt_natCast 64 (destination n index)]
+  by_cases left : slot < 512
+  · rw [baseReg, if_pos left, row.left, center, ← BitVec.ofInt_add]
+    congr 1; simp only [displacement, if_pos left, destination, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]; omega
+  · rw [baseReg, if_neg left, row.right, center, ← BitVec.ofInt_add]
+    congr 1; simp only [displacement, if_neg left, destination, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]; omega
+
+private theorem write_row {n index slot : Nat} {input : Fin n → Word} {s : State} (hn : n ≤ 1024)
+    (hi : index < n) (whereSlot : slot = startSlot n + index) (row : AtRow n index index input s)
+    (pc : s.pc = pcAt (10+3*slot)) :
+    ∃ next, Runs image s next 2 2 ∧ AtRow n index (index+1) input next ∧
+      next.pc = pcAt (10+3*slot+2) := by
   let s1 := execInstrBr s (.LD .x7 .x10 8)
-  let s2 := execInstrBr s1 (.SD .x11 .x7 0)
-  let s3 := execInstrBr s2 (.ADD .x10 .x10 .x6)
-  let s4 := execInstrBr s3 (.ADDI .x11 .x11 8)
-  let s5 := execInstrBr s4 (.ADDI .x12 .x12 (-1))
-  let next := execInstrBr s5 (.BNE .x12 .x0 (-20))
-
-  have pc : s.pc = 0x1004 := row.pc.trans (if_pos hi)
-  have at1 : s1.pc = 0x1008 := by change s.pc + 4 = _; rw [pc]; rfl
-  have at2 : s2.pc = 0x100c := by change s1.pc + 4 = _; rw [at1]; rfl
-  have at3 : s3.pc = 0x1010 := by change s2.pc + 4 = _; rw [at2]; rfl
-  have at4 : s4.pc = 0x1014 := by change s3.pc + 4 = _; rw [at3]; rfl
-  have at5 : s5.pc = 0x1018 := by change s4.pc + 4 = _; rw [at4]; rfl
-
+  let next := execInstrBr s1 (.SD (baseReg slot) .x7 (imm slot))
+  have bound : slot < 1024 := by unfold startSlot at whereSlot; omega
+  have p1 : s1.pc = pcAt (10+3*slot+1) := by change s.pc + 4 = _; rw [pc, pcPlus]
+  have p2 : next.pc = pcAt (10+3*slot+2) := by change s1.pc + 4 = _; rw [p1, pcPlus]
   have srcWord : s.getReg .x10 + 8 = word (source n index) := by
     rw [row.src]; change word _ + word 8 = _
     rw [← BitVec.ofNat_add]; congr 1; unfold source; omega
+  have sameReg : s1.getReg (baseReg slot) = s.getReg (baseReg slot) := by
+    unfold baseReg; split <;> rfl
+  have target : s1.getReg (baseReg slot) + signExtend12 (imm slot) = word (destination n index) :=
+    sameReg ▸ store_address hn hi whereSlot row
   obtain ⟨separate, inMemory⟩ := address_bounds hn hi hi
   have loadOK : accessValid (s.getReg .x10 + 8) 8 = true := by
     rw [srcWord]; apply access_word (by omega); unfold source riscvInputBase; omega
-  have storeOK : accessValid (s1.getReg .x11) 8 = true := by
-    change accessValid (s.getReg .x11) 8 = true
-    rw [row.dst]; exact access_word inMemory (destination_aligned _ _)
-
-  -- Each instruction is decoded from the submitted image at its actual PC.
+  have storeOK : accessValid (s1.getReg (baseReg slot) + signExtend12 (imm slot)) 8 = true := by
+    rw [target]; exact access_word inMemory (destination_aligned _ _)
   have load : Runs image s s1 1 1 := by
-    apply Runs.ordinary (fetch_of_code image s 1 (.base (.LD .x7 .x10 8)) (by decide) pc rfl)
+    apply Runs.ordinary (fetch_of_code image s _ _ (by omega) pc (fetch_load bound))
     change (if accessValid (s.getReg .x10 + 8) 8 then some s1 else none) = _
     rw [loadOK]; rfl
-  have store : Runs image s1 s2 1 1 := by
-    apply Runs.ordinary (fetch_of_code image s1 2 (.base (.SD .x11 .x7 0)) (by decide) at1 rfl)
-    change (if accessValid (s1.getReg .x11 + 0#64) 8 then some s2 else none) = _
-    rw [BitVec.add_zero, storeOK]; rfl
-  have advanceSrc : Runs image s2 s3 1 1 := Runs.ordinary
-    (fetch_of_code image s2 3 (.base (.ADD .x10 .x10 .x6)) (by decide) at2 rfl) rfl
-  have advanceDst : Runs image s3 s4 1 1 := Runs.ordinary
-    (fetch_of_code image s3 4 (.base (.ADDI .x11 .x11 8)) (by decide) at3 rfl) rfl
-  have countDown : Runs image s4 s5 1 1 := Runs.ordinary
-    (fetch_of_code image s4 5 (.base (.ADDI .x12 .x12 (-1))) (by decide) at4 rfl) rfl
-  have branch : Runs image s5 next 1 1 := Runs.ordinary
-    (fetch_of_code image s5 6 (.base (.BNE .x12 .x0 (-20))) (by decide) at5 rfl) rfl
-  refine ⟨next, load.thenDo store |>.thenDo advanceSrc |>.thenDo advanceDst |>.thenDo countDown
-    |>.thenDo branch, ?_⟩
-
-  -- The branch continues exactly when there is another row to copy.
-  have counter : s5.getReg .x12 = word (n - (index + 1)) := by
-    change s.getReg .x12 + signExtend12 (-1) = _; rw [row.count, decrement hi]
-  have nextPC : next.pc = if index + 1 < n then 0x1004 else 0x101c := by
-    by_cases more : index + 1 < n
-    · have ne := encoded_ne (a := n - (index + 1)) (b := 0) (by omega) (by decide) (by omega)
-      change word (n - (index + 1)) ≠ 0#64 at ne
-      simp [next, execInstrBr, counter, ne, more, MachineState.setPC, at5,
-        show s5.getReg .x0 = 0 from rfl, signExtend13]
-    · have done : n - (index + 1) = 0 := by omega
-      simp [next, execInstrBr, counter, done, more, MachineState.setPC, at5,
-        show s5.getReg .x0 = 0 from rfl, word]
-  have nextRegs (r : Reg) : next.getReg r = s5.getReg r := by
-    dsimp [next, execInstrBr]; split <;> simp
+  have store : Runs image s1 next 1 1 := by
+    apply Runs.ordinary (fetch_of_code image s1 _ _ (by omega) p1 (fetch_store bound))
+    change (if accessValid (s1.getReg (baseReg slot) + signExtend12 (imm slot)) 8 then some next else none) = _
+    rw [storeOK]; rfl
+  refine ⟨next, load.thenDo store, ?_, p2⟩
   have nextMem (a : Word) : next.getMem a = if a = word (destination n index) then
       input ⟨index, hi⟩ else s.getMem a := by
-    have afterBranch : next.getMem a = s5.getMem a := by
-      dsimp [next, execInstrBr]; split <;> simp
-    rw [afterBranch]
-    change (s.setMem (s.getReg .x11 + 0#64) (s.getMem (s.getReg .x10 + 8))).getMem a = _
-    rw [readMem_writeMem, BitVec.add_zero, srcWord, row.dst, row.inputs ⟨index, hi⟩]
-
-  refine ⟨nextPC, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [nextRegs]; exact row.stride
-  · rw [nextRegs]; change s.getReg .x10 + s.getReg .x6 = _
-    rw [row.src, row.stride, ← BitVec.ofNat_add]; apply congrArg word; ring
-  · rw [nextRegs]; change s.getReg .x11 + word 8 = _
-    rw [row.dst, ← BitVec.ofNat_add]; apply congrArg word; unfold destination; omega
-  · rw [nextRegs]; exact counter
+    change (s.setMem (s1.getReg (baseReg slot) + signExtend12 (imm slot)) (s.getMem (s.getReg .x10 + 8))).getMem a = _
+    rw [readMem_writeMem, target, srcWord, row.inputs ⟨index, hi⟩]
+  refine ⟨row.stride, row.src, row.left, row.right, ?_, ?_⟩
   · intro i; rw [nextMem, if_neg (read_write_separate hn i.isLt hi), row.inputs]
   · intro i earlier; by_cases same : i.val = index
     · subst index; rw [nextMem, if_pos rfl]
@@ -170,67 +131,82 @@ private theorem row_step {n index : Nat} {input : Fin n → Word} {s : State}
         encoded_ne (by omega) (by omega) (by unfold destination; omega)
       rw [nextMem, if_neg ne, row.outputs i (by omega)]
 
-/-- Compose the checked six-instruction loop one row at a time. -/
-private theorem copy_rows {n : Nat} {input : Fin n → Word} {start : State}
-    (hn : n ≤ 1024) (initial : AtRow n 0 input start) (k : Nat) (hk : k ≤ n) :
-    ∃ finish, Runs image start finish (6 * k) (6 * k) ∧ AtRow n k input finish := by
+private theorem full_row {n index : Nat} {input : Fin n → Word} {s : State} (hn : n ≤ 1024)
+    (hi : index+1 < n) (row : AtRow n index index input s)
+    (pc : s.pc = pcAt (10+3*(startSlot n+index))) :
+    ∃ next, Runs image s next 3 3 ∧ AtRow n (index+1) (index+1) input next ∧
+      next.pc = pcAt (10+3*(startSlot n+(index+1))) := by
+  let slot := startSlot n + index
+  have bound : slot < 1023 := by unfold slot startSlot; omega
+  obtain ⟨written, stores, stored, pc2⟩ := write_row hn (by omega) (show slot = _ from rfl) row pc
+  let next := execInstrBr written (.ADD .x10 .x10 .x6)
+  have step : Runs image written next 1 1 := Runs.ordinary
+    (fetch_of_code image written _ _ (by omega) pc2 (fetch_advance bound)) rfl
+  refine ⟨next, stores.thenDo step, ⟨stored.stride, ?_, stored.left, stored.right,
+    stored.inputs, stored.outputs⟩, ?_⟩
+  · change written.getReg .x10 + written.getReg .x6 = _
+    rw [stored.src, stored.stride, ← BitVec.ofNat_add]; apply congrArg word; ring
+  · change written.pc + 4 = _; rw [pc2, pcPlus]; congr 1
+
+private theorem all_but_last {n : Nat} {input : Fin n → Word} {s : State}
+    (hn : n ≤ 1024) (row : AtRow n 0 0 input s) (pc : s.pc = pcAt (10+3*startSlot n))
+    (k : Nat) (hk : k < n) : ∃ next, Runs image s next (3*k) (3*k) ∧
+      AtRow n k k input next ∧ next.pc = pcAt (10+3*(startSlot n+k)) := by
   induction k with
-  | zero => exact ⟨start, Runs.zero _ _, initial⟩
+  | zero => exact ⟨s, Runs.zero _ _, row, pc⟩
   | succ k ih =>
-    obtain ⟨middle, previous, row⟩ := ih (by omega)
-    obtain ⟨finish, step, row'⟩ := row_step hn (by omega) row
-    exact ⟨finish, by simpa only [Nat.mul_succ] using previous.thenDo step, row'⟩
+    obtain ⟨mid, prev, row', pc'⟩ := ih (by omega)
+    obtain ⟨next, step, row'', pc''⟩ := full_row hn hk row' pc'
+    exact ⟨next, by simpa [Nat.mul_succ] using prev.thenDo step, row'', pc''⟩
 
 private theorem execute_copy {n fuel : Nat} (s : State) (input : Fin n → Word)
-    (hn : SupportedDimension n) (enough : 6 * n + 4 ≤ fuel)
-    (pc : s.pc = 0x1000) (src : s.getReg .x10 = word riscvInputBase)
-    (dst : s.getReg .x11 = word (riscvDimensionOutputBase n)) (count : s.getReg .x12 = word n)
+    (hn : SupportedDimension n) (enough : 3*n+11 ≤ fuel)
+    (pc : s.pc = 0x1004) (sourceBase : s.getReg .x10 = word riscvInputBase)
+    (destinationBase : s.getReg .x11 = word (riscvDimensionOutputBase n)) (dimension : s.getReg .x12 = word n)
+    (startStride : s.getReg .x6 = word (8*n))
     (inputs : ∀ i : Fin n, s.getMem (word (source n i.val)) = input i) :
     let result := execute image fuel s
     result.exit = .success ∧
       (∀ i : Fin n, result.state.getMem (word (destination n i.val)) = input i) ∧
-      result.cycles = 6 * n + 4 := by
-  let start := execInstrBr s (.SLLI .x6 .x12 3)
-  have entry : Runs image s start 1 1 := Runs.ordinary
-    (fetch_of_code image s 0 (.base (.SLLI .x6 .x12 3)) (by decide) pc rfl) rfl
-  have pos := hn.1
-  have atZero : AtRow n 0 input start := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, inputs, fun _ h => False.elim (by omega)⟩
-    · change s.pc + 4 = if 0 < n then _ else _; rw [pc, if_pos (by omega)]; rfl
-    · change s.getReg .x12 <<< 3 = _; rw [count, stride_shift]
-    · change s.getReg .x10 = word _; simpa using src
-    · change s.getReg .x11 = word _; simpa [destination] using dst
-    · exact count
-  obtain ⟨finish, rows, copied⟩ := copy_rows hn.2 atZero n (le_refl n)
-  have afterLoop : finish.pc = 0x101c := by simpa using copied.pc
-  let s1 := execInstrBr finish (.ADDI .x5 .x0 1)
-  let s2 := execInstrBr s1 (.ADDI .x10 .x0 0)
-  have at1 : s1.pc = 0x1020 := by change finish.pc + 4 = _; rw [afterLoop]; rfl
-  have at2 : s2.pc = 0x1024 := by change s1.pc + 4 = _; rw [at1]; rfl
-  have setHalt : Runs image finish s1 1 1 := Runs.ordinary
-    (fetch_of_code image finish 7 (.base (.ADDI .x5 .x0 1)) (by decide) afterLoop rfl) rfl
-  have setStatus : Runs image s1 s2 1 1 := Runs.ordinary
-    (fetch_of_code image s1 8 (.base (.ADDI .x10 .x0 0)) (by decide) at1 rfl) rfl
-  have steps := entry.thenDo rows |>.thenDo setHalt |>.thenDo setStatus
-  have halted := steps.halt_success (fetch_of_code image s2 9 (.base .ECALL) (by decide) at2 rfl)
-    rfl rfl (fuel - (6 * n + 4))
+      result.cycles = 3*n+11 := by
+  obtain ⟨start, entry, startPC, stride, src, left, right, memory⟩ := «initialize» s hn pc sourceBase destinationBase dimension startStride
+  have row0 : AtRow n 0 0 input start := by
+    refine ⟨stride, by simpa using src, left, right, ?_, fun _ h => False.elim (by omega)⟩
+    intro i; change start.mem _ = _; rw [memory]; exact inputs i
+  have positive := hn.1
+  obtain ⟨penultimate, iterations, row, pc⟩ := all_but_last hn.2 row0 startPC (n-1) (by omega)
+  have lastSlot : 1023 = startSlot n + (n-1) := by have := hn.2; unfold startSlot; omega
+  obtain ⟨finish, stores, stored, afterStore⟩ := write_row hn.2 (by omega) lastSlot row (by rwa [lastSlot])
+  let h1 := execInstrBr finish (.ADDI .x5 .x0 1)
+  let h2 := execInstrBr h1 (.ADDI .x10 .x0 0)
+  have hp1 : h1.pc = pcAt 3082 := by change finish.pc + 4 = _; rw [afterStore, pcPlus]
+  have hp2 : h2.pc = pcAt 3083 := by change h1.pc + 4 = _; rw [hp1, pcPlus]
+  have setHalt : Runs image finish h1 1 1 := Runs.ordinary
+    (fetch_of_code image finish 3081 _ (by decide) afterStore fetch_halt_code) rfl
+  have setStatus : Runs image h1 h2 1 1 := Runs.ordinary
+    (fetch_of_code image h1 3082 _ (by decide) hp1 fetch_status) rfl
+  have steps := entry.thenDo iterations |>.thenDo stores |>.thenDo setHalt |>.thenDo setStatus
+  have halted := steps.halt_success (fetch_of_code image h2 3083 _ (by decide) hp2 fetch_ecall)
+    rfl rfl (fuel-(3*n+11))
   dsimp only
-  rw [show fuel = (1 + 6 * n + 1 + 1) + (fuel - (6 * n + 4) + 1) by omega, halted]
-  exact ⟨rfl, fun i => copied.outputs i i.isLt, by dsimp; omega⟩
+  rw [show fuel = (9 + 3*(n-1) + 2 + 1 + 1) + (fuel-(3*n+11)+1) by omega, halted]
+  exact ⟨rfl, fun i => stored.outputs i (by have := i.isLt; omega), by dsimp; omega⟩
 
-/-- The submitted image copies the first column on every admitted input and
-halts in exactly `6 * n + 4` cycles, regardless of the signs or sizes of its entries. -/
-theorem run {n : Nat} (basis : Basis n) (supported : SupportedDimension n)
-    (input : RiscvDimensionInput basis) {fuel : Nat} (enough : 6 * n + 4 ≤ fuel) :
-    let result := execute image fuel (riscvDimensionInitial image basis)
+/-- The submitted image copies the first column and halts in exactly `3*n+11`
+cycles for every supported dimension and every admitted basis. -/
+theorem runSmall {n : Nat} (basis : Basis n) (s : State) (supported : SupportedDimension n)
+    (pc : s.pc = 0x1004) (src : s.getReg .x10 = word riscvInputBase)
+    (dst : s.getReg .x11 = word (riscvDimensionOutputBase n)) (count : s.getReg .x12 = word n)
+    (stride : s.getReg .x6 = word (8*n)) (mem : s.mem=(riscvDimensionInitial image basis).mem)
+    (input : RiscvDimensionInput basis) {fuel : Nat} (enough : 3*n+11 ≤ fuel) :
+    let result := execute image fuel s
     result.exit = .success ∧
       riscvOutputAt (riscvDimensionOutputBase n) result.state =
         (fun i : Fin n => basis i ⟨0, Nat.zero_lt_of_lt i.isLt⟩) ∧
-      result.cycles = 6 * n + 4 := by
-  obtain ⟨pc, src, dst, count⟩ := Starter.initial_registers image basis
-  obtain ⟨succeeded, outputs, cycles⟩ := execute_copy (riscvDimensionInitial image basis)
+      result.cycles = 3*n+11 := by
+  obtain ⟨succeeded, outputs, cycles⟩ := execute_copy s
     (fun i => BitVec.ofInt 64 (basis i ⟨0, Nat.zero_lt_of_lt i.isLt⟩)) supported enough
-    pc src dst count (Starter.initial_firstColumn image basis supported.2)
+    pc src dst count stride (by intro i; change s.mem _ = _; rw [mem]; exact Starter.initial_firstColumn image basis supported.2 i)
   refine ⟨succeeded, ?_, cycles⟩
   funext i
   change (readBuffer _ (destination n i.val) 8).toInt = _
