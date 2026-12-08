@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "hermite-svp-pareto",
-  "description": "Prove that one RV64IM program finds a nonzero lattice vector within a claimed length multiplier and worst-case cycle bound on every full-rank integer basis with entry magnitudes below 2^32 in dimensions 2 through a claimed maximum. The Pareto frontier rewards larger dimensions, fewer cycles and smaller length multipliers.",
+  "description": "Prove that for each full-rank integer basis with entry magnitudes below 2^32 in dimensions 2 through a claimed maximum, one RV64IM program finds a nonzero lattice vector within its claimed length multiplier with at least 99% probability over the program's random choices. Every run must finish within the claimed cycle budget. The Pareto frontier rewards larger dimensions, fewer cycles and smaller length multipliers.",
   "category": "lean",
   "mode": "pareto",
   "objectives": [

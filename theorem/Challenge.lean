@@ -10,10 +10,10 @@ import Mathlib.Tactic
 A submission certifies one program for all dimensions `2 ≤ n ≤ maxDimension`,
 where `2 ≤ maxDimension ≤ 1024`. On every full-rank integer basis `B` in this
 range with entry magnitudes below `2^32`, the program must return a nonzero
-lattice vector of Euclidean length at most `δ * sqrt n * |det B|^(1/n)` within
-the same worst-case cycle bound. The positive rational `δ` applies to every
-covered dimension. The Pareto objectives maximize the dimension and minimize
-both cycles and `δ`.
+lattice vector of Euclidean length at most `δ * sqrt n * |det B|^(1/n)` with
+probability at least 99% over its own independent uniform random words.
+Every run must finish within the same worst-case cycle bound. The Pareto
+objectives maximize the dimension and minimize both cycles and `δ`.
 
 This file specifies input encoding, initial state, and output decoding for
 the executor in `RiscvMachine.lean`. The lemma `scaledLengthBound_iff` relates the
@@ -42,7 +42,7 @@ def squaredNorm {n : Nat} (vector : Vector n) : Int :=
 /-- For positive `n`, this is exactly
 `‖v‖ ≤ sqrt(n) * |det(B)|^(1/n)`, after raising both nonnegative sides to `2*n`.
 The determinant is squared, so either orientation of a basis is allowed.
-The equivalence is proved in `lengthBound_iff` at the end of this file. -/
+See `lengthBound_iff` in `helper_theorems/LengthBounds.lean` for the equivalence. -/
 def LengthBound {n : Nat} (basis : Basis n) (vector : Vector n) : Prop :=
   squaredNorm vector ^ n ≤ (n : Int) ^ n * basis.det ^ 2
 
@@ -59,10 +59,6 @@ def ScaledLengthBound {n : Nat} (deltaNumerator deltaDenominator : Nat)
     (basis : Basis n) (vector : Vector n) : Prop :=
   (deltaDenominator : Int) ^ (2 * n) * squaredNorm vector ^ n ≤
     (deltaNumerator : Int) ^ (2 * n) * (n : Int) ^ n * basis.det ^ 2
-
-@[simp] theorem scaledLengthBound_one_iff {n : Nat} (basis : Basis n) (vector : Vector n) :
-    ScaledLengthBound 1 1 basis vector ↔ LengthBound basis vector := by
-  simp [ScaledLengthBound, LengthBound]
 
 /-- A nonzero lattice vector meeting the claimed length multiplier. -/
 def ScaledShortVector {n : Nat} (deltaNumerator deltaDenominator : Nat)
@@ -137,13 +133,6 @@ def riscvIndexedInputWord {n : Nat} (basis : Basis n) : Nat → BitVec 64
       BitVec.ofInt 64 (basis ⟨k / n, h.1⟩ ⟨k % n, h.2⟩)
     else 0
 
-/-- The one-based row-major payload holds exactly the signed encoding of each entry. -/
-theorem riscvIndexedInputWord_entry {n : Nat} (basis : Basis n) (i j : Fin n) :
-    riscvIndexedInputWord basis (n * i.val + j.val + 1) = BitVec.ofInt 64 (basis i j) := by
-  have hn : 0 < n := Nat.zero_lt_of_lt i.isLt
-  simp [riscvIndexedInputWord, Nat.mul_add_div hn, Nat.div_eq_of_lt j.isLt,
-    Nat.mod_eq_of_lt j.isLt, i.isLt, j.isLt]
-
 /-- Fresh zeroed memory, with only literal input and the submitted constant data
 loaded. The fixed executor fetches instructions from the immutable image.
 Registers: sp = data base, a0 = input base, a1 = output base, a2 = dimension.
@@ -197,51 +186,17 @@ def riscvDimensionInitial {n : Nat} (image : Riscv.Image) (basis : Basis n) : Ri
 def riscvDimensionBuffers (n : Nat) : List (Nat × Nat) :=
   [(riscvInputBase, 8 * (1 + n * n)), (riscvDimensionOutputBase n, 8 * n)]
 
-/-- Every image that fits in the program-size budget leaves room for aligned,
-disjoint input and output buffers at every supported dimension. -/
-theorem riscvDimensionBuffers_valid {n : Nat} (hn : n ≤ 1024) {image : Riscv.Image}
-    (hsize : image.byteSize < Riscv.MAX_PROGRAM_BYTES) : image.Valid (riscvDimensionBuffers n) := by
-  have hsq := Nat.mul_le_mul hn hn
-  have hdata : 0x1000000 + 8 * 1024 ≤ Riscv.dataBase image := by
-    unfold Riscv.Image.byteSize Riscv.MAX_PROGRAM_BYTES at hsize
-    unfold Riscv.dataBase Riscv.MEMORY_BYTES
-    omega
-  have hsep : riscvInputBase + 8 * (1 + n * n) ≤ riscvDimensionOutputBase n := by
-    by_cases hsmall : n ≤ riscvMaxDimension
-    · have hs := Nat.mul_le_mul hsmall hsmall
-      simp only [riscvDimensionOutputBase, if_pos hsmall, riscvInputBase, riscvOutputBase]
-      unfold riscvMaxDimension at hs
-      omega
-    · simp [riscvDimensionOutputBase, hsmall, riscvInputBase]
-      omega
-  have hout : riscvDimensionOutputBase n ≤ 0x1000000 := by
-    unfold riscvDimensionOutputBase
-    split <;> decide
-  refine ⟨hsize, ?_, ?_⟩
-  · intro buffer hbuf
-    simp [riscvDimensionBuffers] at hbuf
-    rcases hbuf with rfl | rfl
-    · refine ⟨by change riscvInputBase % 8 = 0; decide, ?_⟩
-      change riscvInputBase + 8 * (1 + n * n) ≤ _
-      omega
-    · refine ⟨?_, ?_⟩
-      · change riscvDimensionOutputBase n % 8 = 0
-        unfold riscvDimensionOutputBase
-        split <;> decide
-      · change riscvDimensionOutputBase n + 8 * n ≤ _
-        omega
-  · simp [riscvDimensionBuffers, Riscv.DisjointBuffers, hsep]
-
-/-- Check one immutable image on every eligible basis of exactly `n`
-dimensions. Execution fuel is the cycle claim. The successful HALT counts toward it. -/
+/-- For each eligible basis, every possible execution must finish within the
+cycle claim. Over the program's private random draws, the probability of a
+successful HALT and a qualifying output must be at least 99/100. -/
 def RiscvDimensionSolvesWithin (n : Nat) (image : Riscv.Image)
     (cycleBound deltaNumerator deltaDenominator : Nat) : Prop :=
   ∀ (basis : Basis n), RiscvDimensionInput basis →
-    let outputBase := riscvDimensionOutputBase n
-    let result := Riscv.execute image cycleBound (riscvDimensionInitial image basis)
-    result.exit = .success ∧
-      ScaledShortVector deltaNumerator deltaDenominator basis (riscvOutputAt outputBase result.state) ∧
-      result.cycles ≤ cycleBound
+    let run := Riscv.executeRandomized image cycleBound (riscvDimensionInitial image basis)
+    (∀ result ∈ support run, result.exit ≠ .unfinished ∧ result.cycles ≤ cycleBound) ∧
+      (99 : ENNReal) / 100 ≤ Pr[fun result => result.exit = .success ∧
+        ScaledShortVector deltaNumerator deltaDenominator basis
+          (riscvOutputAt (riscvDimensionOutputBase n) result.state) | run]
 
 /-- Image validity, bounded cycles, and correctness with a positive length multiplier
 at one dimension. -/
@@ -284,43 +239,5 @@ def RiscvCertificate (image : Riscv.Image) (cycleBound : Nat) : Prop :=
   0 < cycleBound ∧
   cycleBound ≤ riscvMaxCycles ∧
   RiscvSolvesWithin image cycleBound
-
-/-! ## Equivalence with the Euclidean length formula -/
-
-/-- The exact integer inequality is equivalent to the usual Euclidean length bound
-for every positive dimension and positive denominator. -/
-theorem scaledLengthBound_iff {n : Nat} (hn : 0 < n) (a b : Nat) (hb : 0 < b)
-    (basis : Basis n) (vector : Vector n) :
-    ScaledLengthBound a b basis vector ↔
-      Real.sqrt (squaredNorm vector : Real) ≤ (a : Real) / (b : Real) * Real.sqrt (n : Real) *
-        (|basis.det| : Real) ^ ((n : Real)⁻¹) := by
-  have hnorm : 0 ≤ squaredNorm vector := Finset.sum_nonneg fun _ _ => sq_nonneg _
-  have hnormReal : 0 ≤ (squaredNorm vector : Real) := by exact_mod_cast hnorm
-  have hroot := Real.rpow_nonneg (abs_nonneg (basis.det : Real)) ((n : Real)⁻¹)
-  have cast_iff : ScaledLengthBound a b basis vector ↔
-      (b : Real) ^ (2 * n) * (squaredNorm vector : Real) ^ n ≤
-      (a : Real) ^ (2 * n) * (n : Real) ^ n * (|basis.det| : Real) ^ 2 := by
-    unfold ScaledLengthBound
-    rw [sq_abs]
-    norm_cast
-  have lhs : ((b : Real) * Real.sqrt (squaredNorm vector : Real)) ^ (2 * n) =
-      (b : Real) ^ (2 * n) * (squaredNorm vector : Real) ^ n := by
-    rw [mul_pow, pow_mul (Real.sqrt _), Real.sq_sqrt hnormReal]
-  have rhs : ((a : Real) * Real.sqrt (n : Real) * (|basis.det| : Real) ^ ((n : Real)⁻¹)) ^ (2 * n) =
-      (a : Real) ^ (2 * n) * (n : Real) ^ n * (|basis.det| : Real) ^ 2 := by
-    rw [mul_pow, mul_pow, pow_mul (Real.sqrt _), Real.sq_sqrt (Nat.cast_nonneg n),
-      Nat.mul_comm 2 n, pow_mul ((|basis.det| : Real) ^ ((n : Real)⁻¹)),
-      Real.rpow_inv_natCast_pow (abs_nonneg _) (Nat.ne_of_gt hn)]
-  rw [cast_iff, ← lhs, ← rhs, pow_le_pow_iff_left₀ (by positivity) (by positivity) (by omega),
-    div_mul_eq_mul_div, div_mul_eq_mul_div, le_div_iff₀ (by exact_mod_cast hb), mul_comm (Real.sqrt _)]
-
-/-- A checked bridge to the usual Euclidean formula. The left square root is
-`sqrt (sum_i v_i²)`, the Euclidean length of the integer vector. -/
-theorem lengthBound_iff {n : Nat} (hn : 0 < n)
-    (basis : Basis n) (vector : Vector n) :
-    LengthBound basis vector ↔
-      Real.sqrt (squaredNorm vector : Real) ≤ Real.sqrt (n : Real) *
-        (|basis.det| : Real) ^ ((n : Real)⁻¹) := by
-  simpa using scaledLengthBound_iff hn 1 1 (by decide) basis vector
 
 end HermiteSVP

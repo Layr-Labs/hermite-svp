@@ -2,6 +2,7 @@ import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import RiscvZkvm.Rv64.Execution
 import RiscvZkvm.Rv64.StepOn
 import RiscvZkvm.Interpreter.Decode
+import VCVio.OracleComp.Constructions.SampleableType
 
 /-!
 # Fixed RV64IM executor
@@ -18,9 +19,9 @@ immutable submitted instruction image smaller than 1 MiB including its data.
 Normal instructions cost one modeled cycle. Integer multiplication and division
 cost four modeled cycles.
 
-Only HALT (`ECALL` with `t0 = 1`) is implemented. Exit code zero is success.
-Every other syscall, including the reference's oracle and random calls, fails.
-There is no input-dependent computation hidden in the executor interface.
+HALT (`ECALL` with `t0 = 1`) exits successfully when `a0 = 0`. RAND64
+(`ECALL` with `t0 = 2`) writes the next independent uniform 64-bit word to
+`a0` for one cycle. Other syscalls fail.
 -/
 
 namespace HermiteSVP.Riscv
@@ -175,23 +176,41 @@ structure Execution where
 def Execution.charge (result : Execution) (cycles : Nat) : Execution :=
   { result with cycles := cycles + result.cycles }
 
-/-- The fuel counts instructions, while `cycles` records their fixed prices.
-Fuel exhaustion and every fault fail to establish successful execution. -/
+/-- HALT succeeds only with selector one and exit code zero. -/
+@[simp] def haltResult (state : State) : Execution :=
+  { exit := if state.getReg .x5 = 1 && state.getReg .x10 = 0 then .success else .failure
+    state := state, cycles := 1 }
+
+/-- Share fetch, faults and ordinary instruction dispatch while keeping the equations of
+both executors available to `rw` and `simp` in machine-code proofs. -/
+local macro "machineStep" image:term:arg state:term:arg terminal:term:arg ecall:term:arg
+    continueAt:term:arg : term =>
+  `(match fetch $image $state with
+    | none => $terminal { exit := .failure, state := $state, cycles := 0 }
+    | some (.base .ECALL) => $ecall
+    | some instruction => match ordinaryStep $state instruction with
+      | none => $terminal { exit := .failure, state := $state, cycles := 1 }
+      | some next => $continueAt next (instructionCycles instruction))
+
+/-- Deterministic execution used by existing machine-code proofs. Requests for
+randomness fault. Both executors use instruction fuel and record the actual cycle cost. -/
 def execute (image : Image) (steps : Nat) (state : State) : Execution :=
   match steps with
   | 0 => { exit := .unfinished, state := state, cycles := 0 }
-  | steps + 1 =>
-    match fetch image state with
-    | none => { exit := .failure, state := state, cycles := 0 }
-    | some (.base .ECALL) =>
-      { exit := if state.getReg .x5 = 1 && state.getReg .x10 = 0 then
-          .success else .failure
-        state := state
-        cycles := 1 }
-    | some instruction =>
-      match ordinaryStep state instruction with
-      | none => { exit := .failure, state := state, cycles := 1 }
-      | some next =>
-        (execute image steps next).charge (instructionCycles instruction)
+  | steps + 1 => machineStep image state id (haltResult state)
+      (fun next price => (execute image steps next).charge price)
+
+/-- Scored execution. Each RAND64 draws a fresh uniform word through VCVio,
+returns it in a0, advances the program counter, and charges one cycle. -/
+def executeRandomized (image : Image) (steps : Nat) (state : State) : ProbComp Execution :=
+  match steps with
+  | 0 => pure { exit := .unfinished, state := state, cycles := 0 }
+  | steps + 1 => machineStep image state pure
+      (if state.getReg .x5 = 2 then do
+        let word ← $ᵗ BitVec 64
+        let next := (state.setReg .x10 word).setPC (state.pc + 4)
+        return (← executeRandomized image steps next).charge 1
+      else pure (haltResult state))
+      (fun next price => (fun result => result.charge price) <$> executeRandomized image steps next)
 
 end HermiteSVP.Riscv
