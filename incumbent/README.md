@@ -1,4 +1,4 @@
-The `submission/` files and verification commands below refer to the [16-bit LLL submission](https://github.com/Layr-Labs/hermite-svp/tree/5b38feb9425815f0e5b878a40ad1f6eb60baa971). Use that checkout to reproduce its score. The [current starter](../submission/RiscvMain.lean) covers 32-bit inputs.
+The `submission/` files and verification commands below refer to the [16-bit LLL submission](https://github.com/Layr-Labs/hermite-svp/tree/5b38feb9425815f0e5b878a40ad1f6eb60baa971). Use that checkout to reproduce its score. The [current starter](../submission/RiscvMain.lean) uses the dimension-indexed ABI.
 
 The shared incumbent proves **13,835,494 modeled cycles**. `RiscvCandidate.MainSolves` proves `RiscvCertificate` for the image in `RiscvCandidate.Program`. The theorem covers successful termination within that cycle bound and a nonzero lattice vector of length at most `sqrt(n) * abs(det(basis))^(1/n)` for every admitted input. The input family contains all nonsingular integer bases in dimensions 1 through 8 whose entry magnitudes are below `2^16`. The starter uses this proof to certify the Pareto point `(8, 13,835,494)` for dimensions 2 through 8.
 

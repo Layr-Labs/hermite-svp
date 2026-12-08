@@ -1,6 +1,6 @@
-import InputLayout
 import LengthBounds
-import RandomizedExecution
+import OutputCapacity
+import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Order.Interval.Finset.Fin
 
 /-! Kernel-checked regressions for the lattice contract and the RISC-V interface. -/
@@ -144,171 +144,138 @@ example : ¬ RiscvSolvesWithin rvHaltImage 3 := by
 
 /-! Per-dimension contract and machine layout. -/
 
-private theorem identity_input (n : Nat) : RiscvDimensionInput (1 : Basis n) := by
-  refine ⟨by simp, ?_⟩
-  intro i j
-  by_cases hij : i = j
-  · subst j
-    norm_num [riscvDimensionEntryBits]
-  · simp [hij, riscvDimensionEntryBits]
+example : SupportedDimension 2 ∧ SupportedDimension 1024 := by unfold SupportedDimension; decide
 
-example : SupportedDimension 2 ∧ SupportedDimension 1024 := by
-  unfold SupportedDimension
-  decide
-
-example (image : Riscv.Image) (cycles : Nat) :
-    ¬ RiscvDimensionCertificate 1 image cycles 1 1 ∧ ¬ RiscvDimensionCertificate 1025 image cycles 1 1 := by
+example (image : Riscv.Image) (W S : Nat) :
+    ¬ RiscvDimensionCertificate 1 image W S 1 1 ∧ ¬ RiscvDimensionCertificate 1025 image W S 1 1 := by
   constructor <;> intro h <;> have := h.1 <;> unfold SupportedDimension at this <;> omega
 
 example : ¬ RiscvDimensionInput (0 : Basis 2) := by
   intro h
   simpa using h.1
 
-private def widthLimits : Basis 2 := !![-4294967295, 0; 0, 4294967295]
+/-- For the determinant-one square lattice, the exact Gaussian radius is 1/sqrt(pi).
+The unit vector misses the gamma-one bound and meets the gamma-two bound. -/
+example : ¬ GaussianLengthBound 1 1 (1 : Basis 2) ![1, 0] ∧
+    GaussianLengthBound 2 1 (1 : Basis 2) ![1, 0] := by
+  have radius : gaussianRadius 2 = 1 / Real.sqrt Real.pi := by
+    norm_num [gaussianRadius]
+  have lower : 1 < Real.sqrt Real.pi := Real.lt_sqrt_of_sq_lt (by linarith [Real.two_le_pi])
+  have upper : Real.sqrt Real.pi ≤ 2 := Real.sqrt_le_iff.mpr ⟨by norm_num, by linarith [Real.pi_lt_four]⟩
+  have hpos := Real.sqrt_pos.mpr Real.pi_pos
+  simp only [GaussianLengthBound, radius, Matrix.det_one, Nat.cast_ofNat, Nat.cast_one]
+  norm_num [squaredNorm, Fin.sum_univ_two]
+  constructor <;> field_simp [hpos] <;> linarith
+
+private def widthLimits : Basis 2 := !![-131071, 0; 0, 131071]
 
 private theorem widthLimits_admitted : RiscvDimensionInput widthLimits := by
   refine ⟨by norm_num [widthLimits, Matrix.det_fin_two], ?_⟩
   intro i j
   fin_cases i <;> fin_cases j <;> norm_num [widthLimits, riscvDimensionEntryBits]
 
-example : ¬ RiscvDimensionInput (!![4294967296, 0; 0, 1] : Basis 2) ∧
-    ¬ RiscvDimensionInput (!![-4294967296, 0; 0, 1] : Basis 2) := by
+example : ¬ RiscvDimensionInput (!![131072, 0; 0, 1] : Basis 2) ∧
+    ¬ RiscvDimensionInput (!![-131072, 0; 0, 1] : Basis 2) := by
   constructor <;> intro h <;> have boundary := h.2 0 0 <;>
     norm_num [riscvDimensionEntryBits] at boundary
 
+example : riscvDimensionEntryBits 400 = 116 ∧ inputLimbs 400 = 2 ∧
+    riscvDimensionEntryBits 1024 = 272 ∧ inputLimbs 1024 = 5 := by decide
+
+private theorem decodeSigned_congr {limbs : Nat} {f g : Nat → BitVec 64} (h : ∀ k < limbs, f k = g k) :
+    decodeSigned limbs f = decodeSigned limbs g := by
+  match limbs with
+  | 0 => rfl
+  | 1 => simp only [decodeSigned, h 0 (by decide)]
+  | k + 2 =>
+    simp only [decodeSigned, h 0 (by omega)]
+    congr 2
+    exact decodeSigned_congr (limbs := k + 1) fun i hi => h (i+1) (by omega)
+
+/-- The ABI faithfully represents every entry of every eligible input, with either sign. -/
+example {n : Nat} (hn : n ≤ 1024) (image : Riscv.Image) (basis : Basis n)
+    (hB : RiscvDimensionInput basis) (S a b : Nat) (i j : Fin n) :
+    let start := (n * i.val + j.val) * inputLimbs n + 1
+    let initial := riscvDimensionInitial image basis S a b
+    decodeSigned (inputLimbs n) (fun k => initial.getMem
+      (BitVec.ofNat 64 (dimensionInputBase + 8 * (start + k)))) = basis i j := by
+  intro start initial
+  have hlimbs : 0 < inputLimbs n := by unfold inputLimbs riscvDimensionEntryBits; omega
+  have hbits : riscvDimensionEntryBits n ≤ 64 * inputLimbs n - 1 := by unfold inputLimbs; omega
+  have habs := lt_of_lt_of_le (hB.2 i j) (Nat.pow_le_pow_right (by decide : 0 < 2) hbits)
+  have hi : |basis i j| < (2 : Int) ^ (64 * inputLimbs n - 1) := by
+    rw [← Int.natCast_natAbs]; exact_mod_cast habs
+  have hass := abs_lt.mp hi
+  have point (k : Nat) (hk : k < inputLimbs n) :
+      initial.getMem (BitVec.ofNat 64 (dimensionInputBase + 8 * (start + k))) = signedLimb (basis i j) k := by
+    simpa only [initial, start, Nat.add_right_comm _ 1 k] using dimensionInitial_limb hn image basis S a b i j k hk
+  rw [← decodeSigned_signedLimb hlimbs (basis i j) hass.1.le hass.2]
+  apply decodeSigned_congr
+  exact point
+
+/-- Full-rank triangular matrix; both signs cross the 64-bit boundary. -/
+private def wideBasis : Basis 400 := fun i j =>
+  if i = j then 1 else if i = 0 ∧ j = 1 then (2^115 + 17 : Int)
+  else if i = 0 ∧ j = 2 then -(2^115 + 19 : Int) else 0
+
+/-- Read the actual two-limb input cells (one header word and two words per entry). -/
 example :
-    let state := riscvDimensionInitial rvHaltImage widthLimits
-    (state.getMem 0x10008).toInt = -4294967295 ∧ (state.getMem 0x10020).toInt = 4294967295 := by
-  decide
+    let state := riscvDimensionInitial rvHaltImage wideBasis 0 1 1
+    let cell := fun (entry : Nat) => decodeSigned 2 fun k => state.getMem
+      (BitVec.ofNat 64 (dimensionInputBase + 8 * (1 + 2 * entry + k)))
+    cell 1 = (2^115 + 17 : Int) ∧ cell 2 = -(2^115 + 19 : Int) := by decide
 
-example : riscvDimensionOutputBase 8 = 0x20000 ∧ riscvDimensionOutputBase 9 = 0x1000000 ∧
-    riscvDimensionBuffers 1024 = [(0x10000, 8388616), (0x1000000, 8192)] := by decide
-
-example (basis : Basis 1024) :
-    let initial := riscvDimensionInitial rvHaltImage basis
-    initial.getReg .x10 = 0x10000 ∧ initial.getReg .x11 = 0x1000000 ∧ initial.getReg .x12 = 1024 := by
-  exact ⟨rfl, rfl, rfl⟩
-
-/-! Reverse signs at two different offsets of the largest matrix. Reading the header,
-first entry of row 1, last entry, and first word past the matrix checks the RV64 ABI. -/
-private def largeBasis : Basis 1024 := fun i j =>
-  if i = 1 ∧ j = 0 then -4294967295 else if i = 1023 ∧ j = 1023 then 4294967295 else 0
-
+/-- Each output coordinate has three limbs here; the top limb provides the sign,
+and bit 63 of the low limb may be set independently. -/
 example :
-    let state := riscvDimensionInitial rvHaltImage largeBasis
-    state.getMem 0x10000 = 1024 ∧ (state.getMem 0x12008).toInt = -4294967295 ∧
-      (state.getMem 0x810000).toInt = 4294967295 ∧ state.getMem 0x810008 = 0 := by decide
+    let value : Int := -(2^130 + 2^63 + 7)
+    let out := riscvDimensionOutputBase 400
+    let state := ((Riscv.initialMachine.setMem (BitVec.ofNat 64 out) (signedLimb value 0)).setMem
+      (BitVec.ofNat 64 (out+8)) (signedLimb value 1)).setMem (BitVec.ofNat 64 (out+16)) (signedLimb value 2)
+    outputLimbs 400 1 1 = 3 ∧ riscvDimensionOutput 400 1 1 state 0 = value := by decide
 
-/-! Stores through the advertised pointer are decoded at both ends of a 1024-vector. -/
-example :
-    let outputBase := riscvDimensionOutputBase 1024
-    let state := (Riscv.initialMachine.setMem 0x1000000 5).setMem 0x1001ff8 (BitVec.ofInt 64 (-7))
-    let output : Vector 1024 := riscvOutputAt outputBase state
-    output 0 = 5 ∧ output 1023 = -7 := by decide
+example : outputLimbs 2 (2^100) 1 > inputLimbs 2 ∧ outputLimbs 2 1 1 = outputLimbs 2 11 11 := by decide
 
-example (n : Nat) (hn : SupportedDimension n) :
-    rvHaltImage.Valid (riscvDimensionBuffers n) :=
-  riscvDimensionBuffers_valid hn.2 (by decide)
+/-- Count 3 instruction words, 5 data bytes, both full buffers, and 33 architectural words. -/
+private def withData : Riscv.Image := {rvHaltImage with data := [1, 2, 3, 4, 5]}
+example : fixedSpaceBits 2 withData 1 1 = 2696 ∧
+    ¬ DimensionLayoutValid 2 withData 2695 1 1 ∧ DimensionLayoutValid 2 withData 2696 1 1 ∧
+    (dimensionRegions 2 withData (2696+15) 1 1).scratch.2 = 1 := by unfold DimensionLayoutValid; decide
 
-private theorem haltImage_fails_dimension_two (a b : Nat) : ¬ RiscvDimensionCertificate 2 rvHaltImage 3 a b := by
-  classical
-  intro h
-  obtain ⟨_, _, _, _, _, _, _, solves⟩ := h
-  let state := riscvDimensionInitial rvHaltImage (1 : Basis 2)
-  have emptyOutput : riscvOutputAt (riscvDimensionOutputBase 2)
-      (Riscv.execute rvHaltImage 3 state).state = (0 : Vector 2) := by
-    funext i
-    fin_cases i <;> decide
-  have chance := (solves 1 (identity_input 2)).2
-  rw [Riscv.executeRandomized_eq_pure_of_success rvHaltImage 3 state (by decide), probEvent_pure] at chance
-  simp [emptyOutput, ScaledShortVector] at chance
+example : ¬ RiscvDimensionCertificate 2 withData 3 2695 1 1 := by
+  intro cert
+  exact (by unfold DimensionLayoutValid; decide : ¬ DimensionLayoutValid 2 withData 2695 1 1) cert.2.2.1
 
-/-! Exactly 99 of 100 uniformly sampled outcomes clear the inclusive threshold. -/
+/-- For any admitted layout the fixed allocation plus all addressable scratch
+fits within the bit budget, including a claim not divisible by eight. -/
+example {n S a b : Nat} {image : Riscv.Image} (layout : DimensionLayoutValid n image S a b) :
+    fixedSpaceBits n image a b + 8 * (dimensionRegions n image S a b).scratch.2 ≤ S := by
+  have := layout.2.1
+  simp only [dimensionRegions]
+  omega
+
+example {n W S a b : Nat} {image : Riscv.Image} (h : RiscvDimensionCertificate n image W S a b)
+    (basis : Basis n) (input : RiscvDimensionInput basis) :
+    let run := Riscv.executeRandomized image W (riscvDimensionInitial image basis S a b)
+      (some (dimensionRegions n image S a b))
+    ∀ result ∈ support run, result.exit ≠ .spaceViolation ∧ result.exit ≠ .unfinished ∧ result.cycles ≤ W := by
+  intro run result reachable
+  obtain ⟨exit, cycles⟩ := (h.2.2.2.2.2.2.2 basis input).1 result reachable
+  rcases exit with ok | fault
+  · simp [ok, cycles]
+  · simp [fault, cycles]
+
+/-- The scored threshold is inclusive even for the widest legal negative entry. -/
+example {image : Riscv.Image} {W S a b : Nat} (h : RiscvDimensionCertificate 2 image W S a b) :
+    let run := Riscv.executeRandomized image W (riscvDimensionInitial image widthLimits S a b)
+      (some (dimensionRegions 2 image S a b))
+    (99 : ℝ≥0∞) / 100 ≤ Pr[fun r => r.exit = .success ∧
+      GaussianShortVector a b widthLimits (riscvDimensionOutput 2 a b r.state) | run] :=
+  (h.2.2.2.2.2.2.2 widthLimits widthLimits_admitted).2
+
 example : Pr[fun i : Fin 100 => i.val < 99 | $ᵗ Fin 100] = (99 : ℝ≥0∞) / 100 := by
   rw [probEvent_uniformSample, Fintype.card_fin]
   congr 2
-
-section
-
-open Riscv
-
-/-! If the first RAND64 word is zero, execute a four-cycle MUL. All other
-words skip it. Both paths halt with exit code zero. -/
-private def rareSlowPath : Riscv.Image :=
-  { code := [0x00200293, 0x00000073, 0x00051463, 0x02838333,
-             0x00100293, 0x00000513, 0x00000073], data := [] }
-
-private abbrev slowInput := riscvDimensionInitial rareSlowPath (1 : Basis 2)
-
-private def afterWord (word : BitVec 64) : State :=
-  (((slowInput.setReg .x5 2).setPC 0x1004).setReg .x10 word).setPC 0x1008
-
-/- The RAND64 word is uniform, so both branches are reachable. After the
-first two instructions, the deterministic executor suffices for each branch. -/
-set_option maxRecDepth 4096 in
-private theorem branch_reachable (word : BitVec 64)
-    (halted : (execute rareSlowPath 5 (afterWord word)).exit = .success) :
-    ((execute rareSlowPath 5 (afterWord word)).charge 1).charge 1 ∈
-      support (executeRandomized rareSlowPath 7 slowInput) := by
-  let ready := (slowInput.setReg .x5 2).setPC 0x1004
-  have first : executeRandomized rareSlowPath 7 slowInput =
-      (fun (r : Execution) => r.charge 1) <$> executeRandomized rareSlowPath 6 ready := by
-    rw [executeRandomized]
-    rfl
-  have draw : executeRandomized rareSlowPath 6 ready = (do
-      let w ← $ᵗ BitVec 64
-      return (← executeRandomized rareSlowPath 5 (afterWord w)).charge 1) := by
-    have insn : fetch rareSlowPath ready = some (.base .ECALL) := by
-      unfold fetch
-      rw [show ready.pc = 0x1004 from rfl]
-      rfl
-    rw [executeRandomized, insn, if_pos (show ready.getReg .x5 = 2 from rfl)]
-    rfl
-  rw [first, support_map]
-  refine ⟨_, ?_, rfl⟩
-  rw [draw, mem_support_bind_iff]
-  refine ⟨word, mem_support_uniformSample _, ?_⟩
-  rw [executeRandomized_eq_pure_of_success _ _ _ halted, pure_bind, support_pure]
-  rfl
-
-example : (execute rareSlowPath 5 (afterWord 1)).cycles + 2 = 6 ∧
-    (execute rareSlowPath 5 (afterWord 0)).cycles + 2 = 10 := by decide
-
-example : ¬ RiscvDimensionSolvesWithin 2 rareSlowPath 7 1 1 := by
-  intro h
-  have within := ((h (1 : Basis 2) (identity_input 2)).1 _ (branch_reachable 0 (by decide))).2
-  exact (by decide : ¬ (((execute rareSlowPath 5 (afterWord 0)).charge 1).charge 1).cycles ≤ 7) within
-
-end
-
-/-! Both endpoints must be covered, and an empty dimension range is ineligible. -/
-
-example {image : Riscv.Image} {cycles a b : Nat} (h : RiscvPrefixCertificate 1024 image cycles a b) :
-    RiscvDimensionCertificate 2 image cycles a b ∧ RiscvDimensionCertificate 1024 image cycles a b :=
-  ⟨h.2 2 (by decide) (by decide), h.2 1024 (by decide) (by decide)⟩
-
-/-! The scored theorem constrains the decoded output at the submitted multiplier
-even on inputs at the new magnitude limit. -/
-example {image : Riscv.Image} {maxDimension cycles a b : Nat}
-    (h : RiscvPrefixCertificate maxDimension image cycles a b) :
-    let run := Riscv.executeRandomized image cycles (riscvDimensionInitial image widthLimits)
-    (99 : ℝ≥0∞) / 100 ≤ Pr[fun r => r.exit = .success ∧
-      ScaledShortVector a b widthLimits (riscvOutputAt (riscvDimensionOutputBase 2) r.state) | run] := by
-  obtain ⟨_, _, _, _, _, _, _, solves⟩ := h.2 2 (by decide) h.1.1
-  exact (solves widthLimits widthLimits_admitted).2
-
-example (image : Riscv.Image) (cycles a b : Nat) :
-    ¬ RiscvPrefixCertificate 1 image cycles a b ∧ ¬ RiscvPrefixCertificate 1025 image cycles a b := by
-  constructor <;> intro h <;> have := h.1 <;> unfold SupportedDimension at this <;> omega
-
-example {maxDimension cycles a b : Nat} {image : Riscv.Image}
-    (h : RiscvPrefixCertificate maxDimension image cycles a b) : 0 < a ∧ 0 < b := by
-  obtain ⟨_, _, _, _, _, ha, hb, _⟩ := h.2 2 (by decide) h.1.1
-  exact ⟨ha, hb⟩
-
-example (maxDimension a b : Nat) : ¬ RiscvPrefixCertificate maxDimension rvHaltImage 3 a b := by
-  intro h
-  exact haltImage_fails_dimension_two a b (h.2 2 (by decide) h.1.1)
 
 namespace Rand64Probability
 

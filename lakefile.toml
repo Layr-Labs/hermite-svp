@@ -36,9 +36,13 @@ srcDir = "tests"
 roots = ["RiscvMachineTests"]
 
 [[lean_lib]]
+name = "SignedEncoding"
+srcDir = "theorem"
+
+[[lean_lib]]
 name = "ChallengeHelpers"
 srcDir = "theorem/helper_theorems"
-roots = ["LengthBounds", "InputLayout", "RandomizedExecution", "DeterministicCertificate"]
+roots = ["LengthBounds", "InputLayout", "RandomizedExecution", "DeterministicCertificate", "OutputCapacity"]
 
 [[lean_lib]]
 name = "Challenge"

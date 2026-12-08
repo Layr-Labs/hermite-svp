@@ -14,14 +14,15 @@ import verify as verifier
 from artifact import placeholder_artifact
 
 
-TEMPLATE = ("def maxDimension : Nat := 2 -- yukon:max-dimension\n"
+TEMPLATE = ("def n : Nat := 2 -- yukon:dimension\n"
             "def cycleBound : Nat := 1 -- yukon:cycle-bound\n"
-            "def deltaNumerator : Nat := 1 -- yukon:delta-numerator\n"
-            "def deltaDenominator : Nat := 1 -- yukon:delta-denominator\n"
-            "theorem certificate : RiscvPrefixCertificate maxDimension image cycleBound "
-            "deltaNumerator deltaDenominator := by\n")
+            "def spaceBound : Nat := 1 -- yukon:space-bound\n"
+            "def gammaNumerator : Nat := 1 -- yukon:gamma-numerator\n"
+            "def gammaDenominator : Nat := 1 -- yukon:gamma-denominator\n"
+            "theorem certificate : RiscvDimensionCertificate n image cycleBound spaceBound "
+            "gammaNumerator gammaDenominator := by\n")
 IMAGE = "sha256:" + "a" * 64
-CLAIM = {"maxDimension": 8, "cycles": 13835494, "deltaNumerator": 4, "deltaDenominator": 3}
+CLAIM = {"n": 8, "W": 13835494, "S": 41728, "gammaNumerator": 4, "gammaDenominator": 3}
 
 
 def evaluation(scores=True, validity=True):
@@ -45,40 +46,56 @@ class ClaimTests(unittest.TestCase):
 
     def test_coordinates_are_exact_bounded_integers(self):
         for dimension in (2, 8, 1024):
-            for cycles in (1, CLAIM["cycles"], 2**48):
-                claim = {**CLAIM, "maxDimension": dimension, "cycles": cycles}
+            for cycles in (1, CLAIM["W"], 2**48):
+                claim = {**CLAIM, "n": dimension, "W": cycles}
                 self.assertEqual(self.read(json.dumps(claim)), claim)
                 self.assertEqual(int(float(cycles)), cycles)
-        for numerator, denominator in ((1, 10**18), (10**18, 1), (10**18, 10**18), (4, 5)):
-            claim = {**CLAIM, "deltaNumerator": numerator, "deltaDenominator": denominator}
+        for numerator, denominator in ((1, 10**18), (10**18, 1), (10**350, 10**350), (4, 5)):
+            claim = {**CLAIM, "gammaNumerator": numerator, "gammaDenominator": denominator}
             self.assertEqual(self.read(json.dumps(claim)), claim)
-        invalid_component = (0, -1, 10**18 + 1, True, 1.0, "1", None)
-        for name, invalid in (("maxDimension", (1, 1025, True, 2.0, "2", None)),
-                              ("cycles", (0, -1, 2**48 + 1, True, 1.0, "1", None)),
-                              ("deltaNumerator", invalid_component), ("deltaDenominator", invalid_component)):
+        invalid_component = (0, -1, True, 1.0, "1", None)
+        for name, invalid in (("n", (1, 1025, True, 2.0, "2", None)),
+                              ("W", (0, -1, 2**48 + 1, True, 1.0, "1", None)),
+                              ("S", (0, -1, verifier.MAX_SPACE_BOUND + 1, True, 1.0, "1", None)),
+                              ("gammaNumerator", invalid_component), ("gammaDenominator", invalid_component)):
             for value in invalid:
                 with self.subTest(name=name, value=value), self.assertRaises(ValueError):
                     self.read(json.dumps({**CLAIM, name: value}))
 
+    def test_dimension_selects_reference_and_never_enters_pareto_scores(self):
+        dim400, dim401 = ({**CLAIM, "n": n} for n in (400, 401))
+        self.assertEqual(verifier.pareto_scores(dim400), verifier.pareto_scores(dim401))
+        self.assertNotEqual(verifier.specialize_reference(TEMPLATE, dim400),
+                            verifier.specialize_reference(TEMPLATE, dim401))
+
+    def test_multiplier_remains_positive_and_finite_in_score_json(self):
+        tiny = {**CLAIM, "gammaNumerator": 1, "gammaDenominator": 10**400}
+        self.assertEqual(verifier.pareto_scores(self.read(json.dumps(tiny)))[2],
+                         math.nextafter(0.0, math.inf))
+        for numerator in (10**400, int(float.fromhex("0x1.fffffffffffffp1023")) + 1):
+            with self.assertRaisesRegex(ValueError, "finite Pareto score"):
+                self.read(json.dumps({**CLAIM, "gammaNumerator": numerator, "gammaDenominator": 1}))
+
     def test_rejects_ambiguous_or_invalid_claims(self):
-        for text in (json.dumps({**CLAIM, "score": 0}), json.dumps(CLAIM)[:-1] + ', "deltaNumerator": 2}',
-                     json.dumps({**CLAIM, "cycles": math.nan}), json.dumps({**CLAIM, "cycles": math.inf}),
-                     '{"maxDimension":2,"cycles":1}', '[]', '{}', ' ' * 4097):
+        for text in (json.dumps({**CLAIM, "score": 0}), json.dumps(CLAIM)[:-1] + ', "gammaNumerator": 2}',
+                     json.dumps({**CLAIM, "W": math.nan}), json.dumps({**CLAIM, "W": math.inf}),
+                     '{"n":2,"W":1}', '[]', '{}', ' ' * 4097):
             with self.subTest(content=text[:60]), self.assertRaises(ValueError):
                 self.read(text)
         for field in CLAIM:
             with self.subTest(missing=field), self.assertRaises(ValueError):
                 self.read(json.dumps({name: value for name, value in CLAIM.items() if name != field}))
 
-    def test_trusted_reference_binds_dimension_and_cycles(self):
+    def test_trusted_reference_binds_dimension_and_all_scores(self):
         template = "def other : Nat := 1\n" + TEMPLATE
-        claim = {**CLAIM, "deltaNumerator": 10**18 - 1, "deltaDenominator": 10**18}
+        claim = {**CLAIM, "gammaNumerator": 10**18 - 1, "gammaDenominator": 10**18}
         reference = verifier.specialize_reference(template, claim)
         self.assertIn("def other : Nat := 1\n", reference)
-        for name, key, marker in (("maxDimension", "maxDimension", "max-dimension"),
-                                  ("cycleBound", "cycles", "cycle-bound"),
-                                  ("deltaNumerator", "deltaNumerator", "delta-numerator"),
-                                  ("deltaDenominator", "deltaDenominator", "delta-denominator")):
+        for name, key, marker in (("n", "n", "dimension"),
+                                  ("cycleBound", "W", "cycle-bound"),
+                                  ("spaceBound", "S", "space-bound"),
+                                  ("gammaNumerator", "gammaNumerator", "gamma-numerator"),
+                                  ("gammaDenominator", "gammaDenominator", "gamma-denominator")):
             self.assertIn(f"def {name} : Nat := {claim[key]} -- yukon:{marker}\n", reference)
             line = next(line for line in template.splitlines() if line.endswith(f"-- yukon:{marker}"))
             for invalid in (template + line, template.replace(line, "")):
@@ -89,19 +106,19 @@ class ClaimTests(unittest.TestCase):
         template = (verifier.ROOT / verifier.TEMPLATE).read_text()
         self.assertIn("import Challenge", template)
         self.assertIn("import RiscvArtifact", template)
-        reference = verifier.specialize_reference(template, {**CLAIM, "maxDimension": 1024, "cycles": 987})
-        self.assertIn("RiscvPrefixCertificate maxDimension image cycleBound deltaNumerator deltaDenominator", reference)
-        self.assertIn("def maxDimension : Nat := 1024 -- yukon:max-dimension", reference)
+        reference = verifier.specialize_reference(template, {**CLAIM, "n": 1024, "W": 987})
+        self.assertIn("RiscvDimensionCertificate n image cycleBound spaceBound gammaNumerator gammaDenominator", reference)
+        self.assertIn("def n : Nat := 1024 -- yukon:dimension", reference)
         self.assertIn("def cycleBound : Nat := 987 -- yukon:cycle-bound", reference)
-        self.assertIn("def deltaNumerator : Nat := 4 -- yukon:delta-numerator", reference)
-        self.assertIn("def deltaDenominator : Nat := 3 -- yukon:delta-denominator", reference)
+        self.assertIn("def gammaNumerator : Nat := 4 -- yukon:gamma-numerator", reference)
+        self.assertIn("def gammaDenominator : Nat := 3 -- yukon:gamma-denominator", reference)
 
     def test_multiplier_score_rounds_up_to_the_closest_eligible_float(self):
         for a, b in ((1, 1), (4, 8), (1, 3), (4, 5), (10**18, 1), (1, 10**18), (2**53 + 1, 2**53)):
             with self.subTest(numerator=a, denominator=b):
-                claim = {**CLAIM, "deltaNumerator": a, "deltaDenominator": b}
-                dimension, cycles, upper = verifier.pareto_scores(claim)
-                self.assertEqual([dimension, cycles], [CLAIM["maxDimension"], CLAIM["cycles"]])
+                claim = {**CLAIM, "gammaNumerator": a, "gammaDenominator": b}
+                cycles, space, upper = verifier.pareto_scores(claim)
+                self.assertEqual([cycles, space], [CLAIM["W"], CLAIM["S"]])
                 exact = Fraction(a, b)
                 self.assertGreaterEqual(Fraction.from_float(upper), exact)
                 self.assertLess(Fraction.from_float(math.nextafter(upper, -math.inf)), exact)
@@ -218,7 +235,7 @@ class AcceptanceTests(unittest.TestCase):
             if not missing:
                 populate(root / "submission")
                 if invalid_input:
-                    (root / "submission/claim.json").write_text('{"cycles": 1}')
+                    (root / "submission/claim.json").write_text('{"W": 1}')
             (state / "image.json").write_text(json.dumps({"image": IMAGE, "fingerprint": "fixed"}))
             accepted = state / "accepted.json"
             score = state / "score.json"
@@ -289,6 +306,7 @@ class AcceptanceTests(unittest.TestCase):
                         self.assertEqual("scores" in result, scores)
                         if scores:
                             self.assertIsNone(result["scores"])
+                        self.assertNotIn("metrics", result)
                         self.assertEqual(json.loads(score.read_text()), result)
                     else:
                         with self.assertRaises(verifier.InvalidSubmission):
@@ -300,6 +318,8 @@ class AcceptanceTests(unittest.TestCase):
                     receipt = json.loads(accepted.read_text())
                     self.assertIs(receipt["accepted"], True)
                     self.assertEqual(receipt["claim"], CLAIM)
+                    self.assertEqual(receipt["routing"], {"n": CLAIM["n"]})
+                    self.assertEqual(receipt["gamma"], {"numerator": "4", "denominator": "3"})
                     self.assertEqual(receipt["program_sha256"], placeholder_artifact().digest)
                     self.assertEqual(receipt["program_bytes"], 4)
                     self.assertEqual(len(receipt["artifact_source_sha256"]), 64)
@@ -307,14 +327,15 @@ class AcceptanceTests(unittest.TestCase):
                     self.assertEqual("valid" in result, validity)
                     if scores:
                         self.assertEqual(result["scores"], [
-                            CLAIM["maxDimension"], CLAIM["cycles"], math.nextafter(4 / 3, math.inf),
+                            CLAIM["W"], CLAIM["S"], math.nextafter(4 / 3, math.inf),
                         ])
                     if validity:
                         self.assertIs(result["valid"], True)
-                    self.assertEqual(result["metrics"]["maxDimension"], CLAIM["maxDimension"])
-                    self.assertEqual(result["metrics"]["certifiedCycles"], CLAIM["cycles"])
-                    self.assertEqual(result["metrics"]["deltaNumerator"], str(CLAIM["deltaNumerator"]))
-                    self.assertEqual(result["metrics"]["deltaDenominator"], str(CLAIM["deltaDenominator"]))
+                    self.assertEqual(result["metrics"]["n"], CLAIM["n"])
+                    self.assertEqual(result["metrics"]["W"], CLAIM["W"])
+                    self.assertEqual(result["metrics"]["S"], CLAIM["S"])
+                    self.assertEqual(result["metrics"]["gammaNumerator"], str(CLAIM["gammaNumerator"]))
+                    self.assertEqual(result["metrics"]["gammaDenominator"], str(CLAIM["gammaDenominator"]))
                     self.assertEqual(result["metrics"]["programBytes"], receipt["program_bytes"])
                     self.assertEqual(result["metrics"]["program_sha256"], receipt["program_sha256"])
                     self.assertEqual(json.loads(score.read_text()), result)
@@ -338,7 +359,9 @@ class AcceptanceTests(unittest.TestCase):
             for problem, stages in (({"missing": True}, []), ({"invalid_input": True}, []),
                                     ({"comparator_error": "error: Illegal axiom detected: test"}, self.STAGES),
                                     ({"comparator_error": "error: Const does not match between challenge and target "
-                                                          "HermiteSVP.RiscvChallenge.deltaNumerator"}, self.STAGES)):
+                                                          "HermiteSVP.RiscvChallenge.gammaNumerator"}, self.STAGES),
+                                    ({"comparator_error": "error: Const does not match between challenge and target "
+                                                          "HermiteSVP.RiscvChallenge.n"}, self.STAGES)):
                 with self.subTest(problem=problem, scores=scores, validity=validity):
                     self.assertEqual(self.run_fixture(scores=scores, validity=validity, **problem), stages)
 

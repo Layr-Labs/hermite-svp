@@ -45,6 +45,24 @@ def Image.byteSize (image : Image) : Nat :=
 def dataBase (image : Image) : Nat :=
   16 * ((MEMORY_BYTES - image.data.length) / 16)
 
+/-- A base byte address and reserved byte count for each read/write region.
+The scored ABI constructs these regions. Instruction fetch and embedded
+read-only data use the addresses and sizes of the submitted image. -/
+structure MemoryRegions where
+  input : Nat × Nat
+  output : Nat × Nat
+  scratch : Nat × Nat
+
+def regionContains (region : Nat × Nat) (address width : Nat) : Bool :=
+  decide (region.1 ≤ address ∧ address + width ≤ region.1 + region.2)
+
+def MemoryRegions.permits (regions : MemoryRegions) (image : Image)
+    (address width : Nat) (store : Bool) : Bool :=
+  regionContains regions.input address width ||
+  regionContains regions.output address width ||
+  regionContains regions.scratch address width ||
+  (!store && regionContains (dataBase image, image.data.length) address width)
+
 abbrev DisjointBuffers (left right : Nat × Nat) : Prop :=
   left.2 = 0 ∨ right.2 = 0 ∨
     left.1 + left.2 ≤ right.1 ∨ right.1 + right.2 ≤ left.1
@@ -164,8 +182,20 @@ def fetch (image : Image) (state : State) : Option Instruction :=
     | none => none
   else none
 
+abbrev instructionMemoryAllowed (regions : Option MemoryRegions) (image : Image)
+    (state : State) (instruction : Instruction) : Bool :=
+  match regions, instruction with
+  | some allowed, .base op => match memAccess state op with
+    | some (address, width, store) => allowed.permits image address.toNat width store
+    | none => true
+  | _, _ => true
+
+@[simp] theorem instructionMemoryAllowed_none (image : Image) (state : State)
+    (instruction : Instruction) : instructionMemoryAllowed none image state instruction = true := by
+  cases instruction <;> rfl
+
 inductive Exit where
-  | success | failure | unfinished
+  | success | failure | unfinished | spaceViolation
   deriving DecidableEq, Repr
 
 structure Execution where
@@ -176,6 +206,20 @@ structure Execution where
 def Execution.charge (result : Execution) (cycles : Nat) : Execution :=
   { result with cycles := cycles + result.cycles }
 
+/-- A terminating ordinary fault is an unsuccessful execution. Exhausting fuel
+or touching memory outside the permitted regions fails the all-paths bound. -/
+def Execution.withinResources (result : Execution) (cycles : Nat) : Prop :=
+  (result.exit = .success ∨ result.exit = .failure) ∧ result.cycles ≤ cycles
+
+/-- An undecodable word inside code faults normally. Fetching bytes outside
+code invalidates the space claim, even if that path would otherwise fail. -/
+def fetchFault (regions : Option MemoryRegions) (image : Image) (state : State) : Exit :=
+  if regions.isSome && !regionContains (0x1000, 4 * image.code.length) state.pc.toNat 4
+  then .spaceViolation else .failure
+
+@[simp] theorem fetchFault_none (image : Image) (state : State) :
+    fetchFault none image state = .failure := rfl
+
 /-- HALT succeeds only with selector one and exit code zero. -/
 @[simp] def haltResult (state : State) : Execution :=
   { exit := if state.getReg .x5 = 1 && state.getReg .x10 = 0 then .success else .failure
@@ -183,34 +227,40 @@ def Execution.charge (result : Execution) (cycles : Nat) : Execution :=
 
 /-- Share fetch, faults and ordinary instruction dispatch while keeping the equations of
 both executors available to `rw` and `simp` in machine-code proofs. -/
-local macro "machineStep" image:term:arg state:term:arg terminal:term:arg ecall:term:arg
+local macro "machineStep" image:term:arg state:term:arg regions:term:arg terminal:term:arg ecall:term:arg
     continueAt:term:arg : term =>
   `(match fetch $image $state with
-    | none => $terminal { exit := .failure, state := $state, cycles := 0 }
+    | none => $terminal { exit := fetchFault $regions $image $state, state := $state, cycles := 0 }
     | some (.base .ECALL) => $ecall
-    | some instruction => match ordinaryStep $state instruction with
-      | none => $terminal { exit := .failure, state := $state, cycles := 1 }
-      | some next => $continueAt next (instructionCycles instruction))
+    | some instruction =>
+      match instructionMemoryAllowed $regions $image $state instruction with
+      | true => match ordinaryStep $state instruction with
+        | none => $terminal { exit := .failure, state := $state, cycles := 1 }
+        | some next => $continueAt next (instructionCycles instruction)
+      | false => $terminal { exit := .spaceViolation, state := $state, cycles := 1 })
 
 /-- Deterministic execution used by existing machine-code proofs. Requests for
 randomness fault. Both executors use instruction fuel and record the actual cycle cost. -/
-def execute (image : Image) (steps : Nat) (state : State) : Execution :=
+def execute (image : Image) (steps : Nat) (state : State)
+    (regions : Option MemoryRegions := none) : Execution :=
   match steps with
   | 0 => { exit := .unfinished, state := state, cycles := 0 }
-  | steps + 1 => machineStep image state id (haltResult state)
-      (fun next price => (execute image steps next).charge price)
+  | steps + 1 => machineStep image state regions id (haltResult state)
+      (fun next price => (execute image steps next regions).charge price)
 
 /-- Scored execution. Each RAND64 draws a fresh uniform word through VCVio,
 returns it in a0, advances the program counter, and charges one cycle. -/
-def executeRandomized (image : Image) (steps : Nat) (state : State) : ProbComp Execution :=
+def executeRandomized (image : Image) (steps : Nat) (state : State)
+    (regions : Option MemoryRegions := none) : ProbComp Execution :=
   match steps with
   | 0 => pure { exit := .unfinished, state := state, cycles := 0 }
-  | steps + 1 => machineStep image state pure
+  | steps + 1 => machineStep image state regions pure
       (if state.getReg .x5 = 2 then do
         let word ← $ᵗ BitVec 64
         let next := (state.setReg .x10 word).setPC (state.pc + 4)
-        return (← executeRandomized image steps next).charge 1
+        return (← executeRandomized image steps next regions).charge 1
       else pure (haltResult state))
-      (fun next price => (fun result => result.charge price) <$> executeRandomized image steps next)
+      (fun next price =>
+        (fun result => result.charge price) <$> executeRandomized image steps next regions)
 
 end HermiteSVP.Riscv

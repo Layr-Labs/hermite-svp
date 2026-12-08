@@ -17,9 +17,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn('tracks', manifest)
         self.assertEqual(manifest['mode'], 'pareto')
         self.assertEqual(manifest['objectives'], [
-            {'name': 'maxDimension', 'direction': '+'},
-            {'name': 'cycles', 'direction': '-'},
-            {'name': 'delta', 'direction': '-'},
+            {'name': 'W', 'direction': '-'},
+            {'name': 'S', 'direction': '-'},
+            {'name': 'gamma', 'direction': '-'},
         ])
         self.assertEqual(manifest['editablePaths'], ['submission'])
         self.assertEqual(manifest['setupCommand'], ['bash', '.yukon/setup.sh'])

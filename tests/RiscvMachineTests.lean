@@ -129,4 +129,72 @@ example : wordResult .div 7 0 = BitVec.allOnes 32 ∧
     wordResult .rem 7 0 = 7 := by
   decide
 
+private def regions : MemoryRegions :=
+  { input := (0x200000, 16), output := (0x200010, 8), scratch := (0x200018, 5) }
+
+private def withData : Image := { code := [0x00000073], data := [17, 18, 19] }
+
+example : regions.permits withData 0x200008 8 true = true ∧
+    regions.permits withData 0x200010 8 false = true ∧
+    regions.permits withData 0x200018 4 true = true ∧
+    regions.permits withData 0x200018 8 true = false ∧
+    regions.permits withData 0x1000 1 false = false := by decide
+
+example : regions.permits withData (dataBase withData) 2 false = true ∧
+    regions.permits withData (dataBase withData) 1 true = false ∧
+    regions.permits withData (dataBase withData + 2) 2 false = false := by decide
+
+example : (execute haltImage 1 (haltReady.setPC 0x1004) (some regions)).exit = .spaceViolation ∧
+    (execute { code := [0], data := [] } 1 haltReady (some regions)).exit = .failure := by decide
+
+/-- The ordinary branch halts in five cycles. Exactly one of the 2^64 possible
+RAND64 values branches to a load at address zero, outside all charged regions. -/
+private def rareRead : Image :=
+  { code := [0x00000073, 0x00050863, 0x00100293, 0x00000513, 0x00000073, 0x00003303],
+    data := [] }
+
+private def randomReady : State := initialMachine.setReg .x5 2
+
+set_option maxRecDepth 4096 in
+example : ¬ ∀ r ∈ support (executeRandomized rareRead 6 randomReady (some regions)),
+    r.withinResources 6 := by
+  intro allPaths
+  let afterDraw := (randomReady.setReg .x10 0).setPC 0x1004
+  let bad := execute rareRead 5 afterDraw (some regions)
+  have inSupport : bad.charge 1 ∈
+      support (executeRandomized rareRead 6 randomReady (some regions)) := by
+    change _ ∈ support (($ᵗ BitVec 64) >>= _)
+    refine (mem_support_bind_iff _ _ _).mpr ⟨0, by simp, ?_⟩
+    refine (mem_support_bind_iff _ _ _).mpr ⟨bad, ?_, by simp⟩
+    let branch := execInstrBr afterDraw (.BEQ .x10 .x0 16)
+    let fault : Execution := { exit := .spaceViolation, state := branch, cycles := 1 }
+    change bad ∈ support ((fun r : Execution => r.charge 1) <$> (pure fault : ProbComp Execution))
+    simp [bad, fault, branch, afterDraw]
+    rfl
+  have denied : ¬ (bad.charge 1).withinResources 6 := by unfold Execution.withinResources; decide
+  exact denied (allPaths _ inSupport)
+
+/-- The same branch condition leads to a four-cycle multiply before HALT.
+With six instructions of fuel the rare path terminates but costs eight cycles. -/
+private def rareMultiply : Image :=
+  { code := [0x00000073, 0x00050863, 0x00100293, 0x00000513, 0x00000073,
+      0x02838333, 0x00100293, 0x00000073], data := [] }
+
+set_option maxRecDepth 4096 in
+example : ¬ ∀ r ∈ support (executeRandomized rareMultiply 6 randomReady (some regions)),
+    r.withinResources 6 := by
+  intro allPaths
+  let afterDraw := (randomReady.setReg .x10 0).setPC 0x1004
+  let bad := execute rareMultiply 5 afterDraw (some regions)
+  have inSupport : bad.charge 1 ∈
+      support (executeRandomized rareMultiply 6 randomReady (some regions)) := by
+    change _ ∈ support (($ᵗ BitVec 64) >>= _)
+    refine (mem_support_bind_iff _ _ _).mpr ⟨0, by simp, ?_⟩
+    refine (mem_support_bind_iff _ _ _).mpr ⟨bad, ?_, by simp⟩
+    change bad ∈ support (executeRandomized rareMultiply 5 afterDraw (some regions))
+    rw [executeRandomized_eq_pure_of_success _ _ _ (by decide)]
+    simp [bad]
+  have denied : ¬ (bad.charge 1).withinResources 6 := by unfold Execution.withinResources; decide
+  exact denied (allPaths _ inSupport)
+
 end HermiteSVP.Riscv.Tests
