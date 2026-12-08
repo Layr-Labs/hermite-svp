@@ -22,6 +22,7 @@ theorem certificate :
   have supported : SupportedDimension n := ⟨hn, hmax⟩
   refine ⟨supported, by decide, riscvDimensionBuffers_valid hmax (by decide),
     by decide, by decide, by decide, by decide, ?_⟩
+  apply riscvDimensionSolvesWithin_of_deterministic
   intro basis input
   have enough : 6 * n + 4 ≤ cycleBound := by
     change n ≤ 1024 at hmax

@@ -18,9 +18,9 @@ immutable submitted instruction image smaller than 1 MiB including its data.
 Normal instructions cost one modeled cycle. Integer multiplication and division
 cost four modeled cycles.
 
-Only HALT (`ECALL` with `t0 = 1`) is implemented. Exit code zero is success.
-Every other syscall, including the reference's oracle and random calls, fails.
-There is no input-dependent computation hidden in the executor interface.
+HALT (`ECALL` with `t0 = 1`) exits successfully when `a0 = 0`. RAND64
+(`ECALL` with `t0 = 2`) writes the next independent uniform 64-bit word to
+`a0` for one cycle. Other syscalls fail.
 -/
 
 namespace HermiteSVP.Riscv
@@ -175,23 +175,69 @@ structure Execution where
 def Execution.charge (result : Execution) (cycles : Nat) : Execution :=
   { result with cycles := cycles + result.cycles }
 
+/-- At most one word can be consumed per instruction. Unused words have no
+effect on the run. The challenge gives every tape of this length equal weight. -/
+abbrev RandomTape (steps : Nat) := Fin steps → BitVec 64
+
 /-- The fuel counts instructions, while `cycles` records their fixed prices.
-Fuel exhaustion and every fault fail to establish successful execution. -/
-def execute (image : Image) (steps : Nat) (state : State) : Execution :=
+With no tape, a request for randomness faults. This is the deterministic mode
+used by existing execution proofs. -/
+def execute (image : Image) (steps : Nat) (state : State)
+    (random : Nat → Option (BitVec 64) := fun _ => none) : Execution :=
   match steps with
   | 0 => { exit := .unfinished, state := state, cycles := 0 }
   | steps + 1 =>
     match fetch image state with
     | none => { exit := .failure, state := state, cycles := 0 }
     | some (.base .ECALL) =>
-      { exit := if state.getReg .x5 = 1 && state.getReg .x10 = 0 then
-          .success else .failure
-        state := state
-        cycles := 1 }
+      let halt : Execution :=
+        { exit := if state.getReg .x5 = 1 && state.getReg .x10 = 0 then .success else .failure
+          state := state
+          cycles := 1 }
+      match random 0 with
+      | none => halt
+      | some word =>
+        if state.getReg .x5 = 2 then
+          let next := (state.setReg .x10 word).setPC (state.pc + 4)
+          (execute image steps next (fun i => random (i + 1))).charge 1
+        else halt
     | some instruction =>
       match ordinaryStep state instruction with
       | none => { exit := .failure, state := state, cycles := 1 }
       | some next =>
-        (execute image steps next).charge (instructionCycles instruction)
+        (execute image steps next random).charge (instructionCycles instruction)
+
+/-- Run with explicit words from the finite random-tape space. Only RAND64
+advances the tape. The instruction fuel allows at most `steps` draws. -/
+def executeWithRandomness (image : Image) (steps : Nat) (state : State)
+    (tape : RandomTape steps) : Execution :=
+  execute image steps state fun i => if h : i < steps then some (tape ⟨i, h⟩) else none
+
+/-- A successful deterministic run uses no RAND64 and has the same exit,
+output state and cycle count for every tape. -/
+theorem executeWithRandomness_eq_of_success (image : Image) (steps : Nat) (state : State)
+    (tape : RandomTape steps) (success : (execute image steps state).exit = .success) :
+    executeWithRandomness image steps state tape = execute image steps state := by
+  suffices ∀ source, execute image steps state source = execute image steps state by apply this
+  clear tape
+  intro source
+  induction steps generalizing state with
+  | zero => rfl
+  | succ steps ih =>
+    simp only [execute] at success ⊢
+    split at success
+    · contradiction
+    · rename_i fetched
+      simp only [fetched] at *
+      by_cases rand : state.getReg .x5 = 2
+      · simp [rand] at success
+      · cases source 0 <;> simp only [if_neg rand]
+    · rename_i instruction notEcall fetched
+      split at success
+      · contradiction
+      · rename_i next stepped
+        simpa [fetched, notEcall, stepped] using
+          congrArg (fun run => run.charge (instructionCycles instruction))
+            (ih next success)
 
 end HermiteSVP.Riscv

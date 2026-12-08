@@ -9,14 +9,15 @@ design and Apache-2.0-licensed infrastructure.
 The `.yukon/` Docker/Bubblewrap verifier and workflow structure are adapted from
 the related [Gaussian-heuristic challenge](https://github.com/Layr-Labs/gaussian-heuristic).
 This version binds the delivered RISC-V image to its Lean proof and scores
-the maximum certified dimension and the worst-case cycle bound across that range.
+the maximum certified dimension, worst-case cycle bound and length multiplier.
 
 `theorem/RiscvMachine.lean` adapts the RV64IM interpreter in
 [`CommitGolf/Riscv.lean`](https://github.com/Layr-Labs/commit.golf/blob/181f74f6b24a913bdca4ea4488709f4b1e8eade7/CommitGolf/Riscv.lean).
 It retains that interpreter's ordinary instruction semantics, W-operation
-decoder extensions, memory checks, image bounds, and cycle prices. Its execution
-is deterministic: only HALT is available, and oracle and randomness syscalls
-fail. No commitment security definitions or cryptographic oracles are reused.
+decoder extensions, memory checks, image bounds, cycle prices and HALT service.
+Hermite-SVP adds RAND64, which supplies independent uniform 64-bit words to a
+submitted program. No commitment security definitions or cryptographic oracles
+are reused.
 The input-memory layout follows the byte-loading approach in
 `CommitGolf/Programs.lean`; the Hermite-SVP ABI and input family are defined here.
 

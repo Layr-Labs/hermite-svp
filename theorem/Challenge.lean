@@ -2,6 +2,8 @@ import RiscvMachine
 import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Data.FinEnum
+import Mathlib.SetTheory.Cardinal.Finite
 import Mathlib.Tactic
 
 /-!
@@ -10,10 +12,10 @@ import Mathlib.Tactic
 A submission certifies one program for all dimensions `2 ≤ n ≤ maxDimension`,
 where `2 ≤ maxDimension ≤ 1024`. On every full-rank integer basis `B` in this
 range with entry magnitudes below `2^32`, the program must return a nonzero
-lattice vector of Euclidean length at most `δ * sqrt n * |det B|^(1/n)` within
-the same worst-case cycle bound. The positive rational `δ` applies to every
-covered dimension. The Pareto objectives maximize the dimension and minimize
-both cycles and `δ`.
+lattice vector of Euclidean length at most `δ * sqrt n * |det B|^(1/n)` with
+probability at least 99% over its own independent uniform random words.
+Every run must finish within the same worst-case cycle bound. The Pareto
+objectives maximize the dimension and minimize both cycles and `δ`.
 
 This file specifies input encoding, initial state, and output decoding for
 the executor in `RiscvMachine.lean`. The lemma `scaledLengthBound_iff` relates the
@@ -232,16 +234,52 @@ theorem riscvDimensionBuffers_valid {n : Nat} (hn : n ≤ 1024) {image : Riscv.I
         omega
   · simp [riscvDimensionBuffers, Riscv.DisjointBuffers, hsep]
 
-/-- Check one immutable image on every eligible basis of exactly `n`
-dimensions. Execution fuel is the cycle claim. The successful HALT counts toward it. -/
+/-- At least 99% of a finite, nonempty, uniformly distributed sample space
+satisfies `event`. Cross-multiplication keeps the threshold exact. -/
+def AtLeast99Percent {Ω : Type*} [Finite Ω] [Nonempty Ω] (event : Ω → Prop) : Prop :=
+  99 * Nat.card Ω ≤ 100 * Nat.card {ω // event ω}
+
+theorem AtLeast99Percent.of_forall {Ω : Type*} [Finite Ω] [Nonempty Ω] {event : Ω → Prop}
+    (h : ∀ ω, event ω) : AtLeast99Percent event := by
+  unfold AtLeast99Percent
+  rw [Nat.card_congr (Equiv.subtypeUnivEquiv h)]
+  omega
+
+/-- For each eligible basis, run the submitted image on a uniform tape of
+`cycleBound` independent 64-bit words. At most one word can be requested per
+instruction. Every tape must finish within the cycle claim, including tapes
+that produce a failure. At least 99% must halt successfully with a qualifying vector. -/
 def RiscvDimensionSolvesWithin (n : Nat) (image : Riscv.Image)
     (cycleBound deltaNumerator deltaDenominator : Nat) : Prop :=
   ∀ (basis : Basis n), RiscvDimensionInput basis →
-    let outputBase := riscvDimensionOutputBase n
-    let result := Riscv.execute image cycleBound (riscvDimensionInitial image basis)
-    result.exit = .success ∧
-      ScaledShortVector deltaNumerator deltaDenominator basis (riscvOutputAt outputBase result.state) ∧
-      result.cycles ≤ cycleBound
+    let run := Riscv.executeWithRandomness image cycleBound (riscvDimensionInitial image basis)
+    (∀ tape, (run tape).exit ≠ .unfinished ∧ (run tape).cycles ≤ cycleBound) ∧
+      AtLeast99Percent (fun tape => (run tape).exit = .success ∧
+        ScaledShortVector deltaNumerator deltaDenominator basis
+          (riscvOutputAt (riscvDimensionOutputBase n) (run tape).state))
+
+/-- A deterministic certificate that succeeds on every basis succeeds on every
+random tape with the same vector and cycle count. -/
+theorem riscvDimensionSolvesWithin_of_deterministic {n : Nat} {image : Riscv.Image}
+    {cycleBound deltaNumerator deltaDenominator : Nat}
+    (h : ∀ (basis : Basis n), RiscvDimensionInput basis →
+      let result := Riscv.execute image cycleBound (riscvDimensionInitial image basis)
+      result.exit = .success ∧
+        ScaledShortVector deltaNumerator deltaDenominator basis
+          (riscvOutputAt (riscvDimensionOutputBase n) result.state) ∧ result.cycles ≤ cycleBound) :
+    RiscvDimensionSolvesWithin n image cycleBound deltaNumerator deltaDenominator := by
+  intro basis input
+  obtain ⟨halted, short, within⟩ := h basis input
+  have same := fun tape => Riscv.executeWithRandomness_eq_of_success
+    image cycleBound (riscvDimensionInitial image basis) tape halted
+  constructor
+  · intro tape
+    rw [same tape, halted]
+    exact ⟨by decide, within⟩
+  · apply AtLeast99Percent.of_forall
+    intro tape
+    rw [same tape]
+    exact ⟨halted, short⟩
 
 /-- Image validity, bounded cycles, and correctness with a positive length multiplier
 at one dimension. -/

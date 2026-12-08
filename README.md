@@ -1,6 +1,6 @@
 # Hermite-SVP on RISC-V
 
-How short a lattice vector can one RISC-V program find, in how many dimensions, and at what cost? A submission certifies a triple $(D,C,\delta)$. **The same program** must meet its length multiplier $\delta$ and worst-case cycle bound $C$ on every admitted input in **every dimension from 2 through $D$**. Yukon scores all three coordinates on one Pareto frontier. [Lean challenge](theorem/Challenge.lean) · [Yukon manifest](benchmark.json)
+How short a lattice vector can one RISC-V program find, in how many dimensions, and at what cost? A submission certifies a triple $(D,C,\delta)$. For **each admitted basis in each dimension from 2 through $D$**, the program must return a vector meeting the length target with probability **at least 99%** over its own random choices. Every run must finish within $C$ cycles. Yukon scores the three coordinates on one Pareto frontier. [Lean challenge](theorem/Challenge.lean) · [Yukon manifest](benchmark.json)
 
 ## The Pareto frontier
 
@@ -12,11 +12,17 @@ One score dominates another when it covers at least as many dimensions, uses at 
 
 ## Lattice guarantee
 
-In dimension $n$, an input is a full-rank integer matrix $B\in\mathbb{Z}^{n\times n}$ with $|B_{ij}|<2^{32}$. Each basis entry can range from $-(2^{32}-1)$ to $2^{32}-1$, inclusive. Its columns generate the lattice $B\mathbb{Z}^n$, whose covolume is $|\det B|$. For every $2\le n\le D$ and every such basis, the program must halt successfully and write the signed integer ambient coordinates of a vector satisfying
+In dimension $n$, an input is a full-rank integer matrix $B\in\mathbb{Z}^{n\times n}$ with $|B_{ij}|<2^{32}$. Each basis entry can range from $-(2^{32}-1)$ to $2^{32}-1$, inclusive. Its columns generate the lattice $B\mathbb{Z}^n$, whose covolume is $|\det B|$. Fix any such basis with $2\le n\le D$. A run succeeds if it halts with exit code zero and writes the signed integer ambient coordinates of a vector satisfying
 
 $$
 0\ne v\in B\mathbb{Z}^n,\qquad \lVert v\rVert_2\le\delta\sqrt{n}\,|\det B|^{1/n}.
 $$
+
+The Lean certificate must prove that this event has probability at least $99/100$ for the fixed basis, using independent, uniformly random 64-bit words. A machine failure or an invalid output counts toward the 1% failure allowance. An unfinished run or a run that exceeds $C$ violates the worst-case cycle guarantee even if it is rare.
+
+Lean models the random choices as a tape of $C$ words. Every tape is equally likely, and the program reads one word per `RAND64` call. Unused words leave the result unchanged. A submission can prove the probability bound symbolically.
+
+For example, suppose one attempt succeeds with probability at least $1/2$ on every input and the program can recognize a valid answer. With up to seven independent attempts, the probability that all fail is at most $(1/2)^7=1/128$. The cycle claim must cover all seven attempts and the work to check their answers.
 
 For $\delta=a/b$, the verifier checks this inequality exactly over integers. The Lean theorem `scaledLengthBound_iff` proves the equivalence.
 
@@ -36,7 +42,14 @@ The cycle budget includes HALT. The executor has 64 GiB of addressable memory. T
 | `a2` / `x12` | Dimension $n$ of this input |
 | `sp` / `x2` | Start of the embedded data at the top of memory |
 
-Words are little-endian and signed values use two’s complement. The judge reads the output at its original buffer address. Input memory may be used as scratch. Only HALT (`ECALL` with `t0 = 1` and `a0 = 0`) can succeed. Other syscalls, invalid instructions, failed memory checks and exhausted instruction fuel fail the execution.
+Words are little-endian and signed values use two’s complement. The judge reads the output at its original buffer address. Input memory may be used as scratch.
+
+| `ECALL` selector in `t0` / `x5` | Behavior |
+| --- | --- |
+| `1` (HALT) | Stops the program. Exit code zero in `a0` signals success. |
+| `2` (RAND64) | Writes a fresh uniform 64-bit word to `a0` / `x10`, advances the PC by four bytes and costs one cycle. Save the input pointer before the first draw if you still need it. |
+
+Other syscalls, invalid instructions and failed memory checks cause a machine failure. Exhausting instruction fuel leaves the run unfinished.
 
 ## Make a submission
 
@@ -56,7 +69,7 @@ Solvers edit the single `submission/` directory. For example, this `claim.json` 
 
 Use integers from 1 through $10^{18}$ for each fraction component. Set `maxDimension`, `cycleBound`, `deltaNumerator`, and `deltaDenominator` in `RiscvMain.lean` to the values in `claim.json`. In the `HermiteSVP.RiscvChallenge` namespace, prove `certificate : RiscvPrefixCertificate maxDimension image cycleBound deltaNumerator deltaDenominator` and `image_matches_artifact : image = RiscvArtifact.image`. The verifier generates `RiscvArtifact.image` from `programs.json` and specializes the trusted reference to the four declared integers. Comparator checks the exported declarations, admitting only `propext`, `Classical.choice` and `Quot.sound`. Each expanded submission is limited to 32 MiB. [Reference template](.yukon/RiscvReference.lean.in) · [Comparator contract](.yukon/comparator-riscv.json)
 
-The starter copies the first basis column. It covers dimensions 2 through 1024 in exactly $6n+4$ cycles at dimension $n$, giving the Pareto point $(1024,6148,4294967295)$. Full rank makes the column nonzero and gives $|\det B|\ge 1$. Each coordinate has magnitude at most $2^{32}-1$, so the column has length at most $(2^{32}-1)\sqrt{n}$. This gives a simple baseline with room to improve the length guarantee. [Starter proof](submission/RiscvMain.lean) · [16-bit LLL incumbent](incumbent/README.md)
+The starter deterministically copies the first basis column, so its proof establishes 100% success on every admitted input. It covers dimensions 2 through 1024 in exactly $6n+4$ cycles at dimension $n$, giving the Pareto point $(1024,6148,4294967295)$. Full rank makes the column nonzero and gives $|\det B|\ge 1$. Each coordinate has magnitude at most $2^{32}-1$, so the column has length at most $(2^{32}-1)\sqrt{n}$. Deterministic solvers can use `riscvDimensionSolvesWithin_of_deterministic` to lift their correctness and cycle proofs to the 99% guarantee. [Starter proof](submission/RiscvMain.lean) · [16-bit LLL incumbent](incumbent/README.md)
 
 ## Build and verify
 
