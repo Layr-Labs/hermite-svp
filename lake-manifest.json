@@ -3,6 +3,54 @@
   "packagesDir": ".lake/packages",
   "packages": [
     {
+      "url": "https://github.com/Verified-zkEVM/VCVio",
+      "type": "git",
+      "subDir": null,
+      "scope": "",
+      "rev": "7607103730459b127e2218fb36f5f13c2d65c038",
+      "name": "VCVio",
+      "manifestFile": "lake-manifest.json",
+      "inputRev": "7607103730459b127e2218fb36f5f13c2d65c038",
+      "inherited": false,
+      "configFile": "lakefile.lean"
+    },
+    {
+      "url": "https://github.com/Verified-zkEVM/PolyFun.git",
+      "type": "git",
+      "subDir": null,
+      "scope": "",
+      "rev": "bb7e1003544b8461e3d484fc51c61b2ff865250f",
+      "name": "PolyFun",
+      "manifestFile": "lake-manifest.json",
+      "inputRev": "bb7e1003544b8461e3d484fc51c61b2ff865250f",
+      "inherited": true,
+      "configFile": "lakefile.toml"
+    },
+    {
+      "url": "https://github.com/quangvdao/loom2",
+      "type": "git",
+      "subDir": null,
+      "scope": "",
+      "rev": "2f65f311fae959c302586b07aa45390999b935d4",
+      "name": "loom2",
+      "manifestFile": "lake-manifest.json",
+      "inputRev": "2f65f311fae959c302586b07aa45390999b935d4",
+      "inherited": true,
+      "configFile": "lakefile.toml"
+    },
+    {
+      "url": "https://github.com/leanprover/cslib",
+      "type": "git",
+      "subDir": null,
+      "scope": "leanprover",
+      "rev": "98e395a701f2027a413ad24729e1a11a6c772eb4",
+      "name": "cslib",
+      "manifestFile": "lake-manifest.json",
+      "inputRev": "v4.33.1",
+      "inherited": true,
+      "configFile": "lakefile.toml"
+    },
+    {
       "url": "https://github.com/Verified-zkEVM/riscv-zkvm",
       "type": "git",
       "subDir": null,

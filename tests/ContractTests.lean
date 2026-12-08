@@ -1,8 +1,11 @@
 import Challenge
+import Mathlib.Order.Interval.Finset.Fin
 
 /-! Kernel-checked regressions for the lattice contract and the RISC-V interface. -/
 
 namespace HermiteSVP.Tests
+
+open ENNReal
 
 private def skew : Basis 2 := !![7, 8; 6, 7]
 
@@ -205,34 +208,27 @@ example (n : Nat) (hn : SupportedDimension n) :
     rvHaltImage.Valid (riscvDimensionBuffers n) :=
   riscvDimensionBuffers_valid hn.2 (by decide)
 
-private theorem exists_success {Ω : Type*} [Finite Ω] [Nonempty Ω] {event : Ω → Prop}
-    (h : AtLeast99Percent event) : ∃ ω, event ω := by
-  have positive : 0 < Nat.card Ω := Nat.card_pos
-  unfold AtLeast99Percent at h
-  have : 0 < Nat.card {ω // event ω} := by omega
-  obtain ⟨⟨ω, hevent⟩⟩ := (Nat.card_pos_iff.mp this).1
-  exact ⟨ω, hevent⟩
-
 private theorem haltImage_fails_dimension_two (a b : Nat) : ¬ RiscvDimensionCertificate 2 rvHaltImage 3 a b := by
+  classical
   intro h
   obtain ⟨_, _, _, _, _, _, _, solves⟩ := h
-  obtain ⟨tape, _, short⟩ := exists_success (solves 1 (identity_input 2)).2
-  have same := Riscv.executeWithRandomness_eq_of_success rvHaltImage 3
-    (riscvDimensionInitial rvHaltImage (1 : Basis 2)) tape (by decide)
-  rw [same] at short
-  apply short.1
-  funext i
-  fin_cases i <;> decide
+  let state := riscvDimensionInitial rvHaltImage (1 : Basis 2)
+  have emptyOutput : riscvOutputAt (riscvDimensionOutputBase 2)
+      (Riscv.execute rvHaltImage 3 state).state = (0 : Vector 2) := by
+    funext i
+    fin_cases i <;> decide
+  have chance := (solves 1 (identity_input 2)).2
+  rw [Riscv.executeRandomized_eq_pure_of_success rvHaltImage 3 state (by decide), probEvent_pure] at chance
+  simp [emptyOutput, ScaledShortVector] at chance
 
-/-! The threshold includes equality and rejects a single additional failure in
-a uniform space with 100 outcomes. -/
-example : AtLeast99Percent (fun i : Fin 100 => i.val < 99) := by
-  simp only [AtLeast99Percent, Nat.card_eq_fintype_card]
-  decide
+/-! Exactly 99 of 100 uniformly sampled outcomes clear the inclusive threshold. -/
+example : Pr[fun i : Fin 100 => i.val < 99 | $ᵗ Fin 100] = (99 : ℝ≥0∞) / 100 := by
+  rw [probEvent_uniformSample, Fintype.card_fin]
+  congr 2
 
-example : ¬ AtLeast99Percent (fun i : Fin 100 => i.val < 98) := by
-  simp only [AtLeast99Percent, Nat.card_eq_fintype_card]
-  decide
+section
+
+open Riscv
 
 /-! If the first RAND64 word is zero, execute a four-cycle MUL. All other
 words skip it. Both paths halt with exit code zero. -/
@@ -240,17 +236,48 @@ private def rareSlowPath : Riscv.Image :=
   { code := [0x00200293, 0x00000073, 0x00051463, 0x02838333,
              0x00100293, 0x00000513, 0x00000073], data := [] }
 
-example :
-    let run := Riscv.executeWithRandomness rareSlowPath 7
-      (riscvDimensionInitial rareSlowPath (1 : Basis 2))
-    (run (fun _ => 1)).exit = .success ∧ (run (fun _ => 1)).cycles = 6 ∧
-      (run (fun _ => 0)).exit = .success ∧ (run (fun _ => 0)).cycles = 10 := by decide
+private abbrev slowInput := riscvDimensionInitial rareSlowPath (1 : Basis 2)
+
+private def afterWord (word : BitVec 64) : State :=
+  (((slowInput.setReg .x5 2).setPC 0x1004).setReg .x10 word).setPC 0x1008
+
+/- The RAND64 word is uniform, so both branches are reachable. After the
+first two instructions, the deterministic executor suffices for each branch. -/
+set_option maxRecDepth 4096 in
+private theorem branch_reachable (word : BitVec 64)
+    (halted : (execute rareSlowPath 5 (afterWord word)).exit = .success) :
+    ((execute rareSlowPath 5 (afterWord word)).charge 1).charge 1 ∈
+      support (executeRandomized rareSlowPath 7 slowInput) := by
+  let ready := (slowInput.setReg .x5 2).setPC 0x1004
+  have first : executeRandomized rareSlowPath 7 slowInput =
+      (fun (r : Execution) => r.charge 1) <$> executeRandomized rareSlowPath 6 ready := by
+    rw [executeRandomized]
+    rfl
+  have draw : executeRandomized rareSlowPath 6 ready = (do
+      let w ← $ᵗ BitVec 64
+      return (← executeRandomized rareSlowPath 5 (afterWord w)).charge 1) := by
+    have insn : fetch rareSlowPath ready = some (.base .ECALL) := by
+      unfold fetch
+      rw [show ready.pc = 0x1004 from rfl]
+      rfl
+    rw [executeRandomized, insn, if_pos (show ready.getReg .x5 = 2 from rfl)]
+    rfl
+  rw [first, support_map]
+  refine ⟨_, ?_, rfl⟩
+  rw [draw, mem_support_bind_iff]
+  refine ⟨word, mem_support_uniformSample _, ?_⟩
+  rw [executeRandomized_eq_pure_of_success _ _ _ halted, pure_bind, support_pure]
+  rfl
+
+example : (execute rareSlowPath 5 (afterWord 1)).cycles + 2 = 6 ∧
+    (execute rareSlowPath 5 (afterWord 0)).cycles + 2 = 10 := by decide
 
 example : ¬ RiscvDimensionSolvesWithin 2 rareSlowPath 7 1 1 := by
   intro h
-  have within := ((h (1 : Basis 2) (identity_input 2)).1 (fun _ => 0)).2
-  exact (by decide : ¬ (Riscv.executeWithRandomness rareSlowPath 7
-    (riscvDimensionInitial rareSlowPath (1 : Basis 2)) (fun _ => 0)).cycles ≤ 7) within
+  have within := ((h (1 : Basis 2) (identity_input 2)).1 _ (branch_reachable 0 (by decide))).2
+  exact (by decide : ¬ (((execute rareSlowPath 5 (afterWord 0)).charge 1).charge 1).cycles ≤ 7) within
+
+end
 
 /-! Both endpoints must be covered, and an empty dimension range is ineligible. -/
 
@@ -262,9 +289,9 @@ example {image : Riscv.Image} {cycles a b : Nat} (h : RiscvPrefixCertificate 102
 even on inputs at the new magnitude limit. -/
 example {image : Riscv.Image} {maxDimension cycles a b : Nat}
     (h : RiscvPrefixCertificate maxDimension image cycles a b) :
-    let run := Riscv.executeWithRandomness image cycles (riscvDimensionInitial image widthLimits)
-    AtLeast99Percent (fun tape => (run tape).exit = .success ∧
-      ScaledShortVector a b widthLimits (riscvOutputAt (riscvDimensionOutputBase 2) (run tape).state)) := by
+    let run := Riscv.executeRandomized image cycles (riscvDimensionInitial image widthLimits)
+    (99 : ℝ≥0∞) / 100 ≤ Pr[fun r => r.exit = .success ∧
+      ScaledShortVector a b widthLimits (riscvOutputAt (riscvDimensionOutputBase 2) r.state) | run] := by
   obtain ⟨_, _, _, _, _, _, _, solves⟩ := h.2 2 (by decide) h.1.1
   exact (solves widthLimits widthLimits_admitted).2
 
@@ -285,92 +312,99 @@ namespace Rand64Probability
 
 open Riscv RiscvZkvm.Rv64
 
-/-- The first word must lie in the interval `[lower, 2^64)`. All remaining
-words are unrestricted. Count these tapes without enumerating them. -/
-private theorem card_first_ge (n lower : Nat) (h : lower ≤ 2 ^ 64) :
-    Nat.card {t : RandomTape (n + 1) // lower ≤ (t 0).toNat} =
-      (2 ^ 64 - lower) * Nat.card (RandomTape n) := by
-  let e : {t : RandomTape (n + 1) // lower ≤ (t 0).toNat} ≃
-      Fin (2 ^ 64 - lower) × RandomTape n :=
-    { toFun := fun t =>
-        (⟨(t.val 0).toNat - lower, by have := (t.val 0).isLt; have := t.property; omega⟩,
-         Fin.tail t.val)
-      invFun := fun p =>
-        ⟨Fin.cons (BitVec.ofNatLT (p.1.val + lower) (by have := p.1.isLt; omega)) p.2,
-         by simp⟩
-      left_inv := by
-        intro t
-        apply Subtype.ext
-        funext i
-        refine Fin.cases ?_ (fun j => ?_) i
-        · exact BitVec.toNat_inj.mp (Nat.sub_add_cancel t.property)
-        · rfl
-      right_inv := by intro p; ext <;> simp [Fin.tail] }
-  rw [Nat.card_congr e, Nat.card_prod, Nat.card_fin]
-
-private theorem tape_card (n : Nat) : Nat.card (RandomTape n) = (2 ^ 64) ^ n := by
-  change Nat.card (Fin n → BitVec 64) = _
-  rw [Nat.card_fun, Nat.card_fin, Nat.card_eq_fintype_card, ← FinEnum.card_eq_fintypeCard,
-    FinEnum.card_bitVec]
+private theorem card_ge (limit : BitVec 64) :
+    (Finset.univ.filter fun w : BitVec 64 => limit.toNat ≤ w.toNat).card = 2 ^ 64 - limit.toNat := by
+  calc
+    _ = (Finset.Ici limit.toFin).card := by
+      apply Finset.card_bij (fun w _ => w.toFin)
+      · exact fun _ hw => Finset.mem_Ici.mpr (Finset.mem_filter.mp hw).2
+      · exact fun _ _ _ _ h => BitVec.toFin_inj.mp h
+      · intro i hi
+        exact ⟨BitVec.ofFin i, Finset.mem_filter.mpr ⟨Finset.mem_univ _, (Finset.mem_Ici.mp hi : limit.toFin ≤ i)⟩, rfl⟩
+    _ = _ := Fin.card_Ici _
 
 /-- The caller holds the limit in x6. `SLTU a0,a0,t1` turns a draw below
 the limit into a nonzero exit code. -/
 private def image : Image :=
   { code := [0x00000073, 0x00653533, 0x00100293, 0x00000073], data := [] }
 
-private def run (limit : BitVec 64) (t : RandomTape 4) :=
-  executeWithRandomness image 4 ((initialMachine.setReg .x5 2).setReg .x6 limit) t
+private def run (limit : BitVec 64) :=
+  executeRandomized image 4 ((initialMachine.setReg .x5 2).setReg .x6 limit)
+
+/-! The three instructions after a draw compare it with the limit, select HALT,
+and use that comparison as the exit code. -/
+private def afterDraw (limit word : BitVec 64) : State :=
+  let start := ((initialMachine.setReg .x5 2).setReg .x6 limit).setReg .x10 word
+  let compared := execInstrBr (start.setPC 0x1004) (.SLTU .x10 .x10 .x6)
+  execInstrBr compared (.ADDI .x5 .x0 1)
+
+private def result (limit word : BitVec 64) : Execution :=
+  (haltResult (afterDraw limit word)).charge 3
 
 set_option maxRecDepth 4096 in
-private theorem fetch_pc (s : State) (pc : Word) (h : s.pc = pc) :
-    fetch image s = fetch image (initialMachine.setPC pc) := by
-  subst pc
+private theorem run_eq (limit : BitVec 64) : run limit = result limit <$> ($ᵗ BitVec 64) := by
+  let start := (initialMachine.setReg .x5 2).setReg .x6 limit
+  have fetch_pc (state : State) (pc : Word) (h : state.pc = pc) :
+      fetch image state = fetch image (initialMachine.setPC pc) := by subst pc; rfl
+  have f0 : fetch image start = some (.base .ECALL) := by rw [fetch_pc _ 0x1000 rfl]; rfl
+  change executeRandomized image 4 start = _
+  rw [executeRandomized, f0, if_pos (show start.getReg .x5 = 2 from rfl)]
+  change (do let w ← $ᵗ BitVec 64
+             return (← executeRandomized image 3 ((start.setReg .x10 w).setPC 0x1004)).charge 1) = _
+  rw [map_eq_bind_pure_comp]
+  congr 1
+  funext word
+  let s1 := (start.setReg .x10 word).setPC 0x1004
+  let s2 := execInstrBr s1 (.SLTU .x10 .x10 .x6)
+  let s3 := afterDraw limit word
+  have f1 : fetch image s1 = some (.base (.SLTU .x10 .x10 .x6)) := by
+    rw [fetch_pc _ 0x1004 rfl]; rfl
+  have f2 : fetch image s2 = some (.base (.ADDI .x5 .x0 1)) := by
+    rw [fetch_pc _ 0x1008 rfl]; rfl
+  have f3 : fetch image s3 = some (.base .ECALL) := by
+    rw [fetch_pc _ 0x100c rfl]; rfl
+  have step1 : executeRandomized image 3 s1 =
+      (fun r : Execution => r.charge 1) <$> executeRandomized image 2 s2 := by
+    rw [executeRandomized, f1]
+    rfl
+  have step2 : executeRandomized image 2 s2 =
+      (fun r : Execution => r.charge 1) <$> executeRandomized image 1 s3 := by
+    rw [executeRandomized, f2]
+    rfl
+  have step3 : executeRandomized image 1 s3 = pure (haltResult s3) := by
+    have halt : s3.getReg .x5 ≠ 2 := by change (1 : Word) ≠ 2; decide
+    rw [executeRandomized, f3, if_neg halt]
+  change (executeRandomized image 3 s1 >>= _) = _
+  rw [step1, step2, step3, map_pure, map_pure, pure_bind]
   rfl
 
-set_option maxRecDepth 4096 in
-private theorem run_success (limit : BitVec 64) (t : RandomTape 4) :
-    (run limit t).exit = .success ↔ limit.toNat ≤ (t 0).toNat := by
-  have spec : (run limit t).exit = (if (t 0).ult limit then .failure else .success) := by
-    let s0 := (initialMachine.setReg .x5 2).setReg .x6 limit
-    let s1 := (s0.setReg .x10 (t 0)).setPC 0x1004
-    let s2 := execInstrBr s1 (.SLTU .x10 .x10 .x6)
-    let s3 := execInstrBr s2 (.ADDI .x5 .x0 1)
-    have f0 : fetch image s0 = some (.base .ECALL) := by rw [fetch_pc _ 0x1000 rfl]; rfl
-    have f1 : fetch image s1 = some (.base (.SLTU .x10 .x10 .x6)) := by
-      rw [fetch_pc _ 0x1004 rfl]; rfl
-    have f2 : fetch image s2 = some (.base (.ADDI .x5 .x0 1)) := by
-      rw [fetch_pc _ 0x1008 rfl]; rfl
-    have f3 : fetch image s3 = some (.base .ECALL) := by
-      rw [fetch_pc _ 0x100c rfl]; rfl
-    let source (i : Nat) := if h : i < 4 then some (t ⟨i, h⟩) else none
-    change (execute image 4 s0 source).exit = _
-    rw [execute, f0]
-    change (execute image 3 s1 (fun i => source (i + 1))).exit = _
-    rw [execute, f1]
-    change (execute image 2 s2 (fun i => source (i + 1))).exit = _
-    rw [execute, f2]
-    change (execute image 1 s3 (fun i => source (i + 1))).exit = _
-    rw [execute, f3]
-    change (if true && decide ((if (t 0).ult limit then (1 : BitVec 64) else 0) = 0)
-      then Exit.success else Exit.failure) = _
-    by_cases h : (t 0).ult limit <;> simp [h]
-  rw [spec]
-  simp [BitVec.ult_eq_decide]
+private theorem success_iff (limit word : BitVec 64) :
+    (result limit word).exit = .success ↔ limit.toNat ≤ word.toNat := by
+  change (if true && decide ((if word.ult limit then (1 : BitVec 64) else 0) = 0)
+    then Exit.success else .failure) = .success ↔ _
+  by_cases h : word.toNat < limit.toNat <;> simp [BitVec.ult_eq_decide, h]
+  exact Nat.le_of_not_gt h
 
 private theorem chance (limit : BitVec 64) :
-    AtLeast99Percent (fun t => (run limit t).exit = .success) ↔
-      99 * (2 ^ 64) ≤ 100 * (2 ^ 64 - limit.toNat) := by
-  unfold AtLeast99Percent
-  simp_rw [run_success]
-  rw [card_first_ge 3 limit.toNat limit.isLt.le, tape_card, tape_card]
-  rw [pow_succ' (2 ^ 64) 3, ← mul_assoc, ← mul_assoc]
-  exact Nat.mul_le_mul_right_iff (by positivity)
+    Pr[fun r => r.exit = .success | run limit] = ((2 ^ 64 - limit.toNat : Nat) : ℝ≥0∞) / 2 ^ 64 := by
+  rw [run_eq, probEvent_map]
+  have criterion : (fun r : Execution => r.exit = .success) ∘ result limit =
+      (fun w : BitVec 64 => limit.toNat ≤ w.toNat) := by funext w; exact propext (success_iff limit w)
+  rw [criterion, probEvent_uniformSample, card_ge, ← FinEnum.card_eq_fintypeCard, FinEnum.card_bitVec]
+  norm_num
 
 /-- The same instructions pass at 127/128 and fail at 63/64. -/
-example : AtLeast99Percent (fun t => (run (2 ^ 57) t).exit = .success) ∧
-    ¬ AtLeast99Percent (fun t => (run (2 ^ 58) t).exit = .success) := by
+example : (99 : ℝ≥0∞) / 100 ≤ Pr[fun r => r.exit = .success | run (2 ^ 57)] ∧
+    ¬ (99 : ℝ≥0∞) / 100 ≤ Pr[fun r => r.exit = .success | run (2 ^ 58)] := by
   rw [chance, chance]
-  decide
+  change (99 : ℝ≥0∞) / 100 ≤ ((2^64 - 2^57 : Nat) : ℝ≥0∞) / 2^64 ∧
+      ¬ (99 : ℝ≥0∞) / 100 ≤ ((2^64 - 2^58 : Nat) : ℝ≥0∞) / 2^64
+  norm_num
+  constructor
+  · apply (ENNReal.toReal_le_toReal (by finiteness) (by finiteness)).mp
+    norm_num
+  · apply (ENNReal.toReal_lt_toReal (by finiteness) (by finiteness)).mp
+    norm_num
 
 end Rand64Probability
 

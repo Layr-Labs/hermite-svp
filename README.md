@@ -20,7 +20,7 @@ $$
 
 The Lean certificate must prove that this event has probability at least $99/100$ for the fixed basis, using independent, uniformly random 64-bit words. A machine failure or an invalid output counts toward the 1% failure allowance. An unfinished run or a run that exceeds $C$ violates the worst-case cycle guarantee even if it is rare.
 
-Lean models the random choices as a tape of $C$ words. Every tape is equally likely, and the program reads one word per `RAND64` call. Unused words leave the result unchanged. A submission can prove the probability bound symbolically.
+The executor uses VCVio to model private randomness, following commit.golf. Each `RAND64` call samples a fresh uniform 64-bit word. Solvers prove the 99% bound over the resulting distribution of executions and the cycle bound for every possible outcome. [VCVio uniform sampler](https://github.com/Verified-zkEVM/VCVio/blob/7607103730459b127e2218fb36f5f13c2d65c038/VCVio/OracleComp/Constructions/SampleableType.lean)
 
 For example, suppose one attempt succeeds with probability at least $1/2$ on every input and the program can recognize a valid answer. With up to seven independent attempts, the probability that all fail is at most $(1/2)^7=1/128$. The cycle claim must cover all seven attempts and the work to check their answers.
 

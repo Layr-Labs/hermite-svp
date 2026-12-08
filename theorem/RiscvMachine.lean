@@ -2,6 +2,7 @@ import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import RiscvZkvm.Rv64.Execution
 import RiscvZkvm.Rv64.StepOn
 import RiscvZkvm.Interpreter.Decode
+import VCVio.OracleComp.Constructions.SampleableType
 
 /-!
 # Fixed RV64IM executor
@@ -175,69 +176,62 @@ structure Execution where
 def Execution.charge (result : Execution) (cycles : Nat) : Execution :=
   { result with cycles := cycles + result.cycles }
 
-/-- At most one word can be consumed per instruction. Unused words have no
-effect on the run. The challenge gives every tape of this length equal weight. -/
-abbrev RandomTape (steps : Nat) := Fin steps → BitVec 64
+/-- HALT succeeds only with selector one and exit code zero. -/
+@[simp] def haltResult (state : State) : Execution :=
+  { exit := if state.getReg .x5 = 1 && state.getReg .x10 = 0 then .success else .failure
+    state := state, cycles := 1 }
 
-/-- The fuel counts instructions, while `cycles` records their fixed prices.
-With no tape, a request for randomness faults. This is the deterministic mode
-used by existing execution proofs. -/
-def execute (image : Image) (steps : Nat) (state : State)
-    (random : Nat → Option (BitVec 64) := fun _ => none) : Execution :=
+/-- Share fetch, faults and ordinary instruction dispatch while keeping the equations of
+both executors available to `rw` and `simp` in machine-code proofs. -/
+local macro "machineStep" image:term:arg state:term:arg terminal:term:arg ecall:term:arg
+    continueAt:term:arg : term =>
+  `(match fetch $image $state with
+    | none => $terminal { exit := .failure, state := $state, cycles := 0 }
+    | some (.base .ECALL) => $ecall
+    | some instruction => match ordinaryStep $state instruction with
+      | none => $terminal { exit := .failure, state := $state, cycles := 1 }
+      | some next => $continueAt next (instructionCycles instruction))
+
+/-- Deterministic execution used by existing machine-code proofs. Requests for
+randomness fault. Both executors use instruction fuel and record the actual cycle cost. -/
+def execute (image : Image) (steps : Nat) (state : State) : Execution :=
   match steps with
   | 0 => { exit := .unfinished, state := state, cycles := 0 }
-  | steps + 1 =>
-    match fetch image state with
-    | none => { exit := .failure, state := state, cycles := 0 }
-    | some (.base .ECALL) =>
-      let halt : Execution :=
-        { exit := if state.getReg .x5 = 1 && state.getReg .x10 = 0 then .success else .failure
-          state := state
-          cycles := 1 }
-      match random 0 with
-      | none => halt
-      | some word =>
-        if state.getReg .x5 = 2 then
-          let next := (state.setReg .x10 word).setPC (state.pc + 4)
-          (execute image steps next (fun i => random (i + 1))).charge 1
-        else halt
-    | some instruction =>
-      match ordinaryStep state instruction with
-      | none => { exit := .failure, state := state, cycles := 1 }
-      | some next =>
-        (execute image steps next random).charge (instructionCycles instruction)
+  | steps + 1 => machineStep image state id (haltResult state)
+      (fun next price => (execute image steps next).charge price)
 
-/-- Run with explicit words from the finite random-tape space. Only RAND64
-advances the tape. The instruction fuel allows at most `steps` draws. -/
-def executeWithRandomness (image : Image) (steps : Nat) (state : State)
-    (tape : RandomTape steps) : Execution :=
-  execute image steps state fun i => if h : i < steps then some (tape ⟨i, h⟩) else none
+/-- Scored execution. Each RAND64 draws a fresh uniform word through VCVio,
+returns it in a0, advances the program counter, and charges one cycle. -/
+def executeRandomized (image : Image) (steps : Nat) (state : State) : ProbComp Execution :=
+  match steps with
+  | 0 => pure { exit := .unfinished, state := state, cycles := 0 }
+  | steps + 1 => machineStep image state pure
+      (if state.getReg .x5 = 2 then do
+        let word ← $ᵗ BitVec 64
+        let next := (state.setReg .x10 word).setPC (state.pc + 4)
+        return (← executeRandomized image steps next).charge 1
+      else pure (haltResult state))
+      (fun next price => (fun result => result.charge price) <$> executeRandomized image steps next)
 
-/-- A successful deterministic run uses no RAND64 and has the same exit,
-output state and cycle count for every tape. -/
-theorem executeWithRandomness_eq_of_success (image : Image) (steps : Nat) (state : State)
-    (tape : RandomTape steps) (success : (execute image steps state).exit = .success) :
-    executeWithRandomness image steps state tape = execute image steps state := by
-  suffices ∀ source, execute image steps state source = execute image steps state by apply this
-  clear tape
-  intro source
+/-- A successful deterministic execution makes no random request. Its output
+and cycle count therefore also describe the entire probabilistic computation. -/
+theorem executeRandomized_eq_pure_of_success (image : Image) (steps : Nat) (state : State)
+    (success : (execute image steps state).exit = .success) :
+    executeRandomized image steps state = pure (execute image steps state) := by
   induction steps generalizing state with
   | zero => rfl
   | succ steps ih =>
-    simp only [execute] at success ⊢
+    simp only [execute, executeRandomized] at success ⊢
     split at success
     · contradiction
     · rename_i fetched
       simp only [fetched] at *
       by_cases rand : state.getReg .x5 = 2
       · simp [rand] at success
-      · cases source 0 <;> simp only [if_neg rand]
-    · rename_i instruction notEcall fetched
-      split at success
+      · simp only [if_neg rand]
+    · split at success
       · contradiction
-      · rename_i next stepped
-        simpa [fetched, notEcall, stepped] using
-          congrArg (fun run => run.charge (instructionCycles instruction))
-            (ih next success)
+      · rename_i next _
+        simp [ih next success]
 
 end HermiteSVP.Riscv
