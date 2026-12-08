@@ -1,4 +1,4 @@
-import LengthBounds
+import RandomizedExecution
 import OutputCapacity
 import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Order.Interval.Finset.Fin
@@ -12,7 +12,7 @@ open ENNReal
 private def skew : Basis 2 := !![7, 8; 6, 7]
 
 /-! This determinant-one basis has long supplied columns. Subtracting its first
-column from its second gives a valid vector exactly at the stated length bound. -/
+column from its second gives a short vector in the lattice. -/
 
 example : skew.det = 1 := by
   norm_num [skew, Matrix.det_fin_two]
@@ -26,121 +26,74 @@ example : ¬ EntriesFit 3 skew := by
   have boundary := h 0 1
   norm_num [skew] at boundary
 
-example : ShortVector skew ![1, 1] := by
-  refine ⟨?_, ?_, ?_⟩
-  · intro h
-    have mismatch := congrFun h 0
-    norm_num at mismatch
-  · refine ⟨![-1, 1], ?_⟩
-    intro i
-    fin_cases i <;> norm_num [skew, Fin.sum_univ_two]
-  · norm_num [LengthBound, squaredNorm, skew, Matrix.det_fin_two, Fin.sum_univ_two]
+private theorem skew_admitted : RiscvDimensionInput skew := by
+  refine ⟨by norm_num [skew, Matrix.det_fin_two], ?_⟩
+  intro i j
+  fin_cases i <;> fin_cases j <;> norm_num [skew, riscvDimensionEntryBits]
 
-example : ¬ LengthBound skew ![7, 6] := by
-  norm_num [LengthBound, squaredNorm, skew, Matrix.det_fin_two, Fin.sum_univ_two]
+/-- At multiplier four the difference of the two columns fits while the first column is too long. -/
+example : GaussianShortVector 4 1 skew ![1, 1] ∧ ¬ GaussianLengthBound 4 1 skew ![7, 6] := by
+  have radius : gaussianRadius 2 = 1 / Real.sqrt Real.pi := by norm_num [gaussianRadius]
+  have upper : Real.sqrt Real.pi ≤ 2 := Real.sqrt_le_iff.mpr ⟨by norm_num, by linarith [Real.pi_lt_four]⟩
+  have lower : 1 < Real.sqrt Real.pi := Real.lt_sqrt_of_sq_lt (by linarith [Real.two_le_pi])
+  have positive := Real.sqrt_pos.mpr Real.pi_pos
+  have small : Real.sqrt 2 ≤ 2 := Real.sqrt_le_iff.mpr ⟨by norm_num, by norm_num⟩
+  have large : 4 < Real.sqrt 85 := Real.lt_sqrt_of_sq_lt (by norm_num)
+  constructor
+  · refine ⟨?_, ?_, ?_⟩
+    · intro h
+      have mismatch := congrFun h 0
+      norm_num at mismatch
+    · refine ⟨![-1, 1], ?_⟩
+      intro i
+      fin_cases i <;> norm_num [skew, Fin.sum_univ_two]
+    · norm_num [GaussianLengthBound, radius, squaredNorm, skew, Matrix.det_fin_two, Fin.sum_univ_two]
+      calc Real.sqrt 2 ≤ 2 := small
+           _ ≤ _ := by field_simp [positive]; linarith
+  · norm_num [GaussianLengthBound, radius, squaredNorm, skew, Matrix.det_fin_two, Fin.sum_univ_two]
+    calc _ ≤ (4 : ℝ) := by field_simp [positive]; linarith
+         _ < _ := large
 
-/-! On this lattice the unscaled radius is 4. Both fractional endpoints below
-are attained exactly. Tightening either multiplier must reject that vector. -/
-private def diagonalEight : Basis 2 := !![1, 0; 0, -8]
-
-example : ScaledLengthBound 3 4 diagonalEight ![3, 0] ∧
-    ¬ ScaledLengthBound 2 3 diagonalEight ![3, 0] := by
-  norm_num [ScaledLengthBound, squaredNorm, diagonalEight, Matrix.det_fin_two, Fin.sum_univ_two]
-
-example : ScaledLengthBound 3 2 diagonalEight ![6, 0] ∧
-    ¬ ScaledLengthBound 1 1 diagonalEight ![6, 0] := by
-  norm_num [ScaledLengthBound, squaredNorm, diagonalEight, Matrix.det_fin_two, Fin.sum_univ_two]
-
-example {n : Nat} (basis : Basis n) (vector : Vector n) :
-    ScaledLengthBound 1 1 basis vector ↔ LengthBound basis vector :=
-  scaledLengthBound_one_iff basis vector
-
-/-! Nonzeroness and lattice membership remain separate requirements; the
-integer length inequality alone accepts zero and some non-lattice vectors. -/
-
-example : LengthBound (1 : Basis 2) 0 ∧ ¬ ShortVector (1 : Basis 2) 0 := by
-  simp [LengthBound, squaredNorm, ShortVector]
-
-example : ¬ InLattice (2 • (1 : Basis 1)) ![1] := by
+/-- A short nonzero ambient vector still has to belong to the input lattice. -/
+example : ¬ InLattice (2 • (1 : Basis 2)) ![1, 0] := by
   rintro ⟨coefficients, h⟩
   have h0 := h 0
-  norm_num [Fin.sum_univ_one] at h0
+  norm_num [Fin.sum_univ_two] at h0
   omega
-
-/-! Inputs for the existing reference program. -/
-
-example (n : Nat) (hn : 0 < n) (hmax : n ≤ riscvMaxDimension) :
-    RiscvInput (1 : Basis n) := by
-  refine ⟨hn, hmax, by simp, ?_⟩
-  intro i j
-  by_cases hij : i = j
-  · subst j
-    norm_num [riscvEntryBits]
-  · simp [hij, riscvEntryBits]
-
-/-! Finite input domain and RV64 byte interface. -/
-
-example : RiscvInput skew := by
-  refine ⟨by decide, by decide, ?_, ?_⟩
-  · norm_num [skew, Matrix.det_fin_two]
-  · intro i j
-    fin_cases i <;> fin_cases j <;> norm_num [skew, riscvEntryBits]
-
-example : ¬ RiscvInput (1 : Basis 9) := by
-  intro h
-  have dimensionBound := h.2.1
-  norm_num [riscvMaxDimension] at dimensionBound
-
-example : ¬ RiscvInput (fun _ _ => 65536 : Basis 1) := by
-  intro h
-  have boundary := h.2.2.2 0 0
-  norm_num [riscvEntryBits] at boundary
-
-example : (riscvInputWords skew)[0]? = some (BitVec.ofNat 64 2) ∧
-    (riscvInputWords skew)[1]? = some (BitVec.ofInt 64 7) ∧
-    (riscvInputWords skew)[2]? = some (BitVec.ofInt 64 8) ∧
-    (riscvInputWords skew)[3]? = some (BitVec.ofInt 64 6) := by
-  decide
-
-example : riscvInputByte (-2 : Basis 1) 8 = 254 ∧
-    riscvInputByte (-2 : Basis 1) 15 = 255 := by
-  decide
-
-example : (BitVec.ofInt 64 (-65535)).toInt = -65535 ∧
-    (BitVec.ofInt 64 65535).toInt = 65535 := by
-  decide
 
 private def rvHaltImage : Riscv.Image :=
   { code := [0x00100293, 0x00000513, 0x00000073], data := [] }
 
-/-! These reads check the actual machine memory, rather than only the encoder.
-Input is loaded, output starts at zero, and the advertised registers match it. -/
+/-- With eight bytes of scratch, check the startup registers, the row-major input header and
+payload, and zeroed output and scratch on the physical memory image. -/
 example :
-    (Riscv.readBuffer (riscvInitial rvHaltImage (-2 : Basis 1)) riscvInputBase 8).toNat = 1 ∧
-    (Riscv.readBuffer (riscvInitial rvHaltImage (-2 : Basis 1)) (riscvInputBase + 8) 8).toInt = -2 ∧
-    (riscvOutput (riscvInitial rvHaltImage (-2 : Basis 1)) : Vector 1) 0 = 0 := by
-  decide
+    let state := riscvDimensionInitial rvHaltImage skew (fixedSpaceBits 2 rvHaltImage 1 1 + 64) 1 1
+    state.pc = 0x1000 ∧ state.getReg .x2 = BitVec.ofNat 64 (Riscv.dataBase rvHaltImage) ∧
+    state.getReg .x10 = 0x200000 ∧ state.getReg .x11 = 0x200028 ∧ state.getReg .x12 = 2 ∧
+    state.getReg .x13 = 1 ∧ state.getReg .x14 = 1 ∧ state.getReg .x15 = 0x200038 ∧ state.getReg .x16 = 8 ∧
+    state.getMem 0x200000 = 2 ∧ state.getMem 0x200008 = 7 ∧ state.getMem 0x200010 = 8 ∧
+    state.getMem 0x200018 = 6 ∧ state.getMem 0x200020 = 7 ∧ state.getMem 0x200028 = 0 ∧
+    state.getMem 0x200030 = 0 ∧ state.getMem 0x200038 = 0 := by decide
 
-example :
-    (riscvInitial rvHaltImage skew).getReg .x10 = BitVec.ofNat 64 riscvInputBase ∧
-    (riscvInitial rvHaltImage skew).getReg .x11 = BitVec.ofNat 64 riscvOutputBase ∧
-    (riscvInitial rvHaltImage skew).getReg .x12 = 2 := by
-  decide
-
-/-- Successful HALT with a zero output fails the lattice task. -/
-example : ¬ RiscvSolvesWithin rvHaltImage 3 := by
-  intro h
-  have hinput : RiscvInput (1 : Basis 1) := by
-    refine ⟨by decide, by decide, by simp, ?_⟩
-    intro i j
-    fin_cases i
-    fin_cases j
-    norm_num [riscvEntryBits]
-  have hnonzero := (h 1 1 hinput).2.1.1
-  apply hnonzero
-  funext i
-  fin_cases i
-  decide
+/-- HALT alone meets the resource bounds and exits successfully. Its zero output gives
+success probability zero on this eligible basis, so it cannot earn a certificate. -/
+example : ¬ RiscvDimensionCertificate 2 rvHaltImage 3 (fixedSpaceBits 2 rvHaltImage 1 1) 1 1 := by
+  intro certificate
+  let S := fixedSpaceBits 2 rvHaltImage 1 1
+  let initial := riscvDimensionInitial rvHaltImage skew S 1 1
+  let regions := some (dimensionRegions 2 rvHaltImage S 1 1)
+  let result := Riscv.execute rvHaltImage 3 initial regions
+  have success : result.exit = .success := by decide
+  have zero : riscvDimensionOutput 2 1 1 result.state = 0 := by funext i; fin_cases i <;> decide
+  have qualifies := (certificate.2.2.2.2.2.2.2 skew skew_admitted).2
+  change (99 : ℝ≥0∞) / 100 ≤ Pr[fun r => r.exit = .success ∧
+    GaussianShortVector 1 1 skew (riscvDimensionOutput 2 1 1 r.state) |
+    Riscv.executeRandomized rvHaltImage 3 initial regions] at qualifies
+  classical
+  rw [Riscv.executeRandomized_eq_pure_of_success _ _ _ success, probEvent_pure] at qualifies
+  change (99 : ℝ≥0∞) / 100 ≤ (if result.exit = .success ∧
+    GaussianShortVector 1 1 skew (riscvDimensionOutput 2 1 1 result.state) then 1 else 0) at qualifies
+  simp [zero, GaussianShortVector] at qualifies
 
 /-! Per-dimension contract and machine layout. -/
 

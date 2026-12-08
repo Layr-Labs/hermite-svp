@@ -81,7 +81,8 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn(target, docker)
         self.assertNotIn('COPY submission', docker)
         fixed = set(fixed_files())
-        for folder in ('incumbent', 'theorem', 'tests'):
+        for folder in ('theorem', 'tests'):
+            self.assertIn(f'COPY {folder}/ {folder}/', docker)
             self.assertTrue(set((ROOT / folder).rglob('*.lean')) <= fixed)
         self.assertIn(ROOT / '.yukon/RiscvReference.lean.in', fixed)
 

@@ -42,7 +42,7 @@ srcDir = "theorem"
 [[lean_lib]]
 name = "ChallengeHelpers"
 srcDir = "theorem/helper_theorems"
-roots = ["LengthBounds", "InputLayout", "RandomizedExecution", "DeterministicCertificate", "OutputCapacity"]
+roots = ["InputLayout", "RandomizedExecution", "DeterministicCertificate", "OutputCapacity", "RiscvCandidate.Execution"]
 
 [[lean_lib]]
 name = "Challenge"
@@ -68,8 +68,3 @@ roots = ["RiscvMain"]
 name = "Submission"
 srcDir = "submission"
 globs = ["Submission.+"]
-
-[[lean_lib]]
-name = "RiscvCandidate"
-srcDir = "incumbent"
-globs = ["RiscvCandidate.+"]

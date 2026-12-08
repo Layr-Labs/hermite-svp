@@ -45,6 +45,10 @@ def Image.byteSize (image : Image) : Nat :=
 def dataBase (image : Image) : Nat :=
   16 * ((MEMORY_BYTES - image.data.length) / 16)
 
+/-- Read a little-endian word at a byte offset in the embedded image data, zero-padding the end. -/
+def Image.dataWord (image : Image) (offset : Nat) : BitVec 64 :=
+  BitVec.ofNat 64 (∑ j ∈ Finset.range 8, (image.data[offset + j]?.getD 0).toNat * 2 ^ (8 * j))
+
 /-- A base byte address and reserved byte count for each read/write region.
 The scored ABI constructs these regions. Instruction fetch and embedded
 read-only data use the addresses and sizes of the submitted image. -/
@@ -63,18 +67,6 @@ def MemoryRegions.permits (regions : MemoryRegions) (image : Image)
   regionContains regions.scratch address width ||
   (!store && regionContains (dataBase image, image.data.length) address width)
 
-abbrev DisjointBuffers (left right : Nat × Nat) : Prop :=
-  left.2 = 0 ∨ right.2 = 0 ∨
-    left.1 + left.2 ≤ right.1 ∨ right.1 + right.2 ≤ left.1
-
-abbrev LayoutValid (buffers : List (Nat × Nat)) (image : Image) : Prop :=
-  (∀ buffer ∈ buffers,
-    buffer.1 % 8 = 0 ∧ buffer.1 + buffer.2 ≤ dataBase image) ∧
-  buffers.Pairwise DisjointBuffers
-
-abbrev Image.Valid (image : Image) (buffers : List (Nat × Nat)) : Prop :=
-  image.byteSize < MAX_PROGRAM_BYTES ∧ LayoutValid buffers image
-
 def initialMachine : State :=
   { regs := fun _ => 0, mem := fun _ => 0, pc := 0x1000 }
 
@@ -83,12 +75,6 @@ def rangeValid (address : BitVec 64) (bytes : Nat) : Bool :=
 
 def accessValid (address : BitVec 64) (bytes : Nat) : Bool :=
   rangeValid address bytes && decide (address.toNat % bytes = 0)
-
-/-- Little-endian read of exactly `bytes` bytes, without changing the machine. -/
-def readBuffer (state : State) (address bytes : Nat) : BitVec (8 * bytes) :=
-  BitVec.ofNat (8 * bytes)
-    (∑ i ∈ Finset.range bytes,
-      (state.getByte (BitVec.ofNat 64 (address + i))).toNat * 2 ^ (8 * i))
 
 inductive WordOp where
   | add | sub | sll | srl | sra | mul | div | divu | rem | remu

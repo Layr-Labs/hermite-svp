@@ -166,8 +166,7 @@ def source_files(surface, require_main=False):
 
 def fixed_files():
     return ([ROOT / name for name in FIXED_FILES]
-            + source_files(ROOT / "theorem") + source_files(ROOT / "tests")
-            + source_files(ROOT / "incumbent/RiscvCandidate"))
+            + source_files(ROOT / "theorem") + source_files(ROOT / "tests"))
 
 
 def read_submission(source):

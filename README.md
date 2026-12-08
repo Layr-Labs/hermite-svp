@@ -32,7 +32,7 @@ input_bytes = 8 * (1 + n*n*input_limbs)
 output_bytes = 8 * n * output_limbs
 ```
 
-The input starts with one unsigned dimension word, then $n^2$ entries in row-major order. Output holds $n$ signed ambient coordinates. The evaluator reads them from the original output base. In a slot with $k$ limbs, the signed range is $[-2^{64k-1},2^{64k-1}-1]$.
+The input starts with one unsigned dimension word, then $n^2$ entries in row-major order. Output holds $n$ signed ambient coordinates. The evaluator reads them from the original output base. In a slot with $k$ limbs, the signed range is $[-2^{64k-1},2^{64k-1}-1]$. [Challenge layout, input loading, and output decoding](theorem/Challenge.lean)
 
 The output width accommodates every vector satisfying the length bound. Expanding the determinant gives $|\det B|^{1/n}\leq n\,2^b$. For $n\geq 2$, the Gamma function increases on $[2,\infty)$, so $\Gamma(n/2+1)\leq n!\leq n^n$. Since $\sqrt{\pi}\geq1$, each qualifying coordinate has magnitude at most $c\,n^2\,2^b$. The extra 20 bits cover $n^2\leq 2^{20}$, and the slot has a separate sign bit. Lean proves that every qualifying coordinate round-trips through this encoding. [Capacity proof](theorem/helper_theorems/OutputCapacity.lean) · [Signed codec](theorem/SignedEncoding.lean)
 
