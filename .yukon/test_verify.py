@@ -39,6 +39,20 @@ def populate(source):
     (source / "programs.json").write_bytes(placeholder_artifact().raw)
 
 
+def lake_failure_log(*jobs):
+    """Lake 4.36 prints compiler jobs and the final list of failed targets to stdout."""
+    lines = []
+    for index, (module, source, diagnostic) in enumerate(jobs, 1):
+        lines.extend([
+            f"✖ [{index}/{len(jobs)}] Building {module} (1.0s)",
+            f"trace: .> LEAN_PATH=/workspace/.lake/build/lib/lean /opt/lean/bin/lean /workspace/{source} --json",
+            f"error: {diagnostic}",
+        ])
+    lines.append("Some required targets logged failures:")
+    lines.extend(f"- {module}" for module, _, _ in jobs)
+    return "\n".join(lines) + "\n"
+
+
 class ClaimTests(unittest.TestCase):
     def read(self, content):
         with tempfile.TemporaryDirectory() as directory:
@@ -266,14 +280,17 @@ class AcceptanceTests(unittest.TestCase):
 
     def run_fixture(self, failure=None, fingerprint="fixed", scores=True, validity=True,
                     missing=False, comparator_error="", invalid_input=False, wrong_dimension=False,
-                    expected_space_score=CLAIM["S"]):
-        with tempfile.TemporaryDirectory() as temporary:
+                    expected_space_score=CLAIM["S"], build_log=None, build_status=1, rejected_at=None):
+        with tempfile.TemporaryDirectory() as temporary, open(os.devnull, "w") as job_output:
             root = Path(temporary)
             state = root / ".yukon"
             state.mkdir()
             if not missing:
                 source = root / TRACK.source
                 populate(source)
+                if build_log is not None:
+                    (source / "Submission").mkdir()
+                    (source / "Submission/Helper.lean").write_text("-- candidate helper\n")
                 if invalid_input:
                     (source / "claim.json").write_text('{"W": 1}')
                 if wrong_dimension:
@@ -299,6 +316,11 @@ class AcceptanceTests(unittest.TestCase):
                     stage = "reference-export" if command[-1] == "RiscvReference" else "export"
                     self.assertEqual(command, ["python3", "/opt/export.py", command[-1]])
                 stages.append(stage)
+                if stage == "build" and build_log is not None:
+                    kwargs["stdout"].write(build_log.encode())
+                    if build_status is None:
+                        raise subprocess.TimeoutExpired(command, verifier.TIMEOUT)
+                    raise subprocess.CalledProcessError(build_status, command)
                 if stage == failure:
                     raise subprocess.CalledProcessError(1, command)
                 if stage == "template":
@@ -318,7 +340,7 @@ class AcceptanceTests(unittest.TestCase):
                     self.assertNotIn("reference", kwargs)
                     self.assertNotEqual(kwargs["build"], reference_build)
                     self.assertEqual(verifier.read_claim(kwargs["source"] / "claim.json"), CLAIM)
-                if "stdout" in kwargs:
+                if stage in ("reference-export", "export"):
                     kwargs["stdout"].write(b"fixture export")
 
             def comparator(command, **kwargs):
@@ -335,26 +357,34 @@ class AcceptanceTests(unittest.TestCase):
                  patch.object(verifier, "fingerprint", return_value=fingerprint), \
                  patch.object(verifier, "container", side_effect=container), \
                  patch.object(verifier.subprocess, "run", side_effect=comparator), \
+                 patch("sys.stdout", job_output), \
                  patch.dict(os.environ, {"YUKON_EVALUATION": evaluation(scores, validity)}):
-                if failure or fingerprint != "fixed":
-                    with self.assertRaises((RuntimeError, subprocess.CalledProcessError)):
+                if failure or fingerprint != "fixed" or (build_log is not None and rejected_at is None):
+                    expected_error = (subprocess.TimeoutExpired if build_status is None
+                                      else (RuntimeError, subprocess.CalledProcessError))
+                    with self.assertRaises(expected_error):
                         verifier.benchmark(TRACK)
                     self.assertFalse(accepted.exists())
                     self.assertFalse(score.exists())
-                elif missing or invalid_input or wrong_dimension or comparator_error:
+                elif missing or invalid_input or wrong_dimension or comparator_error or rejected_at:
                     if validity:
                         result = verifier.benchmark(TRACK)
                         self.assertIs(result["valid"], False)
-                        self.assertTrue(result["reason"])
+                        reason = result["reason"]
+                        self.assertTrue(reason)
                         self.assertEqual("scores" in result, scores)
                         if scores:
                             self.assertIsNone(result["scores"])
                         self.assertNotIn("metrics", result)
                         self.assertEqual(json.loads(score.read_text()), result)
                     else:
-                        with self.assertRaises(verifier.InvalidSubmission):
+                        with self.assertRaises(verifier.InvalidSubmission) as caught:
                             verifier.benchmark(TRACK)
+                        reason = str(caught.exception)
                         self.assertFalse(score.exists())
+                    if rejected_at:
+                        self.assertIn(rejected_at, reason)
+                        self.assertLessEqual(len(reason), 4000)
                     self.assertFalse(accepted.exists())
                 else:
                     result = verifier.benchmark(TRACK)
@@ -400,6 +430,55 @@ class AcceptanceTests(unittest.TestCase):
         for stage in self.STAGES:
             with self.subTest(stage=stage):
                 self.run_fixture(failure=stage)
+
+    def test_candidate_compiler_errors_report_the_selected_track_and_requested_fields(self):
+        for module, filename, message in (
+            ("RiscvMain", "RiscvMain.lean", "Type mismatch\n  True\nhas type\n  Prop\nbut is expected to have type\n  Nat"),
+            ("Submission.Helper", "Submission/Helper.lean", "Unknown identifier `missingProof`"),
+        ):
+            source = f"submission/dim-2/{filename}"
+            log = lake_failure_log((module, source, f"{source}:1:0: {message}"))
+            reason = f"{TRACK.source}/{filename}:1:0: {message.splitlines()[0]}"
+            for scores, validity in ((True, True), (False, True), (True, False)):
+                with self.subTest(module=module, scores=scores, validity=validity):
+                    stages = self.run_fixture(build_log=log, rejected_at=reason, scores=scores, validity=validity)
+                    self.assertEqual(stages, self.STAGES[:4])
+
+    def test_long_and_parallel_candidate_diagnostics_produce_a_bounded_reason(self):
+        main = "submission/dim-2/RiscvMain.lean"
+        helper = "submission/dim-2/Submission/Helper.lean"
+        main_job = ("RiscvMain", main, f"{main}:1:0: Unknown identifier " + "a" * 131072)
+        helper_job = ("Submission.Helper", helper, f"{helper}:1:0: Unknown identifier `missingProof`")
+        for jobs in ((main_job,), (helper_job, main_job)):
+            with self.subTest(targets=[module for module, _, _ in jobs]):
+                stages = self.run_fixture(build_log=lake_failure_log(*jobs), rejected_at=TRACK.source + "/")
+                self.assertEqual(stages, self.STAGES[:4])
+
+    def test_unattributable_build_failures_remain_runner_errors(self):
+        source = "submission/dim-2/RiscvMain.lean"
+        candidate = ("RiscvMain", source, f"{source}:1:0: Unknown identifier `missingProof`")
+        trusted = ".yukon/generated/RiscvArtifact.lean"
+        artifact = ("RiscvArtifact", trusted, f"{trusted}:2:4: Type mismatch")
+        absent = "submission/dim-2/Submission/Absent.lean"
+        disk_error = f"{source}:1:0: failed to create output file: No space left on device"
+        unknown_error = f"{source}:1:0: unrecognized compiler condition"
+        for description, log, status in (
+            ("unlocated", lake_failure_log(("RiscvMain", source, "failed to create output")), 1),
+            ("positioned I/O error", lake_failure_log(("RiscvMain", source, disk_error)), 1),
+            ("unknown positioned error", lake_failure_log(("RiscvMain", source, unknown_error)), 1),
+            ("summary only", "Some required targets logged failures:\n- RiscvMain\n", 1),
+            ("trusted source", lake_failure_log(artifact), 1),
+            ("parallel mixed failures", lake_failure_log(candidate, artifact), 1),
+            ("missing snapshot source", lake_failure_log(("Submission.Absent", absent,
+                                                          f"{absent}:1:0: Unknown identifier `x`")), 1),
+            ("compiler signal", lake_failure_log(("RiscvMain", source,
+                                                  f"{candidate[2]}\nerror: Lean exited with code 139")), 1),
+            ("Docker failure", lake_failure_log(candidate), 125),
+            ("client signal", lake_failure_log(candidate), -9),
+            ("wall timeout", lake_failure_log(candidate), None),
+        ):
+            with self.subTest(description=description):
+                self.assertEqual(self.run_fixture(build_log=log, build_status=status), self.STAGES[:4])
 
     def test_changed_trusted_inputs_fail_before_build(self):
         self.assertEqual(self.run_fixture(fingerprint="changed"), [])
