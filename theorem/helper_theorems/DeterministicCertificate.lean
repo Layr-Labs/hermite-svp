@@ -5,14 +5,14 @@ import RandomizedExecution
 
 namespace HermiteSVP
 
-theorem riscvDimensionSolvesWithin_of_deterministic {n : Nat} {image : Riscv.Image}
+theorem riscvDimensionSolvesWithin_of_deterministic {p k : Nat} {image : Riscv.Image}
     {W S a b : Nat}
-    (h : ∀ (basis : Basis n), RiscvDimensionInput basis →
-      let result := Riscv.execute image W (riscvDimensionInitial image basis S a b)
-        (some (dimensionRegions n image S a b))
-      result.exit = .success ∧ GaussianShortVector a b basis
-          (riscvDimensionOutput n a b result.state) ∧ result.cycles ≤ W) :
-    RiscvDimensionSolvesWithin n image W S a b := by
+    (h : ∀ (basis : Basis k), RiscvDimensionInput p basis →
+      let result := Riscv.execute image W (riscvDimensionInitial p image basis S a b)
+        (some (dimensionRegions p k image S a b))
+      result.exit = .success ∧ HermiteShortVector a b basis
+          (riscvDimensionOutput p k a b result.state) ∧ result.cycles ≤ W) :
+    RiscvDimensionSolvesWithin p k image W S a b := by
   classical
   intro basis input
   obtain ⟨halted, short, within⟩ := h basis input

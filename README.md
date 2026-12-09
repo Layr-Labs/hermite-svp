@@ -1,40 +1,42 @@
 # Hermite-SVP on RISC-V
 
-Certify one RV64IM program at one lattice dimension $n$, from 2 through 1024. Each dimension has its own Yukon track, `dim-2` through `dim-1024`. Within that track, the Pareto frontier minimizes **cycles $W$**, **peak total space $S$ in bits**, and **length multiplier $\gamma$**. A certificate at dimension 400 covers dimension 400 only. The same program can earn a point on another track with a separate claim and proof. [Lean contract](theorem/Challenge.lean) · [Manifest](benchmark.json)
+Certify one RV64IM program for every lattice dimension from 1 through a cutoff $n$. Choose a Yukon track from `dim-2` through `dim-1024`. Its Pareto frontier minimizes worst-case cycles $W$, peak total space $S$ in bits, and the determinant-relative length multiplier $\gamma$. A point on `dim-400` guarantees the same three bounds at dimension 399, dimension 2, and every other positive dimension through 400. [Lean contract](theorem/Challenge.lean) · [Manifest](benchmark.json)
 
 ## What the proof guarantees
 
-Fix any full-rank integer matrix $B$ of size $n\times n$. Each entry has magnitude strictly below $2^{b(n)}$, where $b(n)=\lceil n/4\rceil+16$. Its columns generate the lattice $B\mathbb{Z}^n$. The certificate proves two statements for **each** such input.
+For every $1 \leq k \leq n$, consider any full-rank integer basis $B$ of size $k\times k$, with $|B_{ij}| < 2^{b(n)}$ and $b(n)=\lceil n/4\rceil+16$. Its columns generate the lattice $B\mathbb{Z}^k$. One proof establishes both guarantees for the same submitted image and the same $W,S,\gamma$ on every eligible input.
 
 1. Every possible execution terminates within $W$ modeled cycles and $S$ bits of space. The bounds include failed runs, retries and the final HALT. An out-of-region access on even one random path invalidates the claim.
-2. With probability at least 99% over the program’s own independent random draws, it halts with exit code zero and writes a nonzero lattice vector satisfying
+2. With probability at least 99% over the program’s independent random draws, it halts with exit code zero and writes a nonzero vector $v$ in the column lattice satisfying
 
 $$
-\lVert v\rVert_2 \leq \gamma\,\frac{\Gamma(n/2+1)^{1/n}}{\sqrt{\pi}}\,|\det B|^{1/n}.
+\lVert v\rVert_2 \leq \gamma\,|\det B|^{1/k}.
 $$
 
-The factor multiplying $\gamma$ is the radius of a Euclidean ball of volume $|\det B|$. Lean uses the exact positive rational $\gamma$ and Mathlib’s real Gamma function. For example, $\gamma=4/5$ certifies a length at most 80% of this radius. A resource-safe failed halt or an incorrect output counts against the 1% allowance.
+Lean uses the exact positive rational in `gammaNumerator` and `gammaDenominator`. For example, at any covered dimension a determinant-one lattice and $\gamma=2$ require a vector of length at most 2. A resource-safe failed halt or an incorrect output counts against the 1% allowance. Since the success probability is positive on each input, a certified point also bounds the squared shortest-length ratio, $\lambda_1^2/|\det B|^{2/k}$, by $\gamma^2$ on the bounded input family. The helper `RiscvPrefixCertificate.exists_shortVector` proves existence for each eligible basis. An extension to arbitrary lattices would require the reduction-and-rounding argument. [Existence theorem](theorem/helper_theorems/PrefixCertificate.lean)
 
-At a given $n$, one claim dominates another if all three bounds are at least as tight and one is strictly tighter. A faster program and a shorter-vector program can both be on that frontier.
+At a given cutoff, one claim dominates another if all three bounds are at least as tight and one is strictly tighter. To submit an existing proof on a lower track with the same budgets, import `PrefixCertificate` and use `RiscvPrefixCertificate.of_le`. Each leaderboard records the claims submitted to that track. [Restriction theorem](theorem/helper_theorems/PrefixCertificate.lean)
 
 ## Input and output encoding
 
-Each integer is fixed-width two’s complement. Limbs are 64 bits, least significant limb first, with little-endian bytes inside each limb. Positive values are zero-extended and negative values are sign-extended to the full slot. For example, at $n=400$, $b=116$ and an input entry takes two limbs (128 bits, including the sign). At $n=1024$ it takes five limbs.
+At actual dimension $k$, the program must handle each precision setting $k \leq p \leq n$, with entries of magnitude strictly below $2^{b(p)}$. Taking $p=n$ admits the full entry range promised by the track. Taking smaller $p$ includes the buffer widths used by lower tracks, making a higher-cutoff certificate reusable for those exact machine inputs. The program receives the actual dimension and limb widths in its argument registers.
+
+Each integer uses fixed-width two’s complement, with 64-bit limbs stored least significant first and little-endian bytes inside each limb. Positive values are zero-extended and negative values are sign-extended to the full slot. On `dim-400`, a two-dimensional input at full precision has 116 magnitude bits plus sign in each entry, or two input limbs. At $k=p=2$, the same program must accept the one-limb layout. At $p=1024$, an input entry takes five limbs.
 
 These integers give the exact buffer sizes. `ceildiv(x,y)` means integer division rounded up. `bit_length(c)` is the number of binary digits of positive integer `c`.
 
 ```text
-b = ceildiv(n, 4) + 16
+b = ceildiv(p, 4) + 16
 input_limbs = ceildiv(b + 1, 64)
 c = ceildiv(gammaNumerator, gammaDenominator)
-output_limbs = ceildiv(b + 20 + bit_length(c) + 1, 64)
-input_bytes = 8 * (1 + n*n*input_limbs)
-output_bytes = 8 * n * output_limbs
+output_limbs = ceildiv(b + 10 + bit_length(c) + 1, 64)
+input_bytes = 8 * (1 + k*k*input_limbs)
+output_bytes = 8 * k * output_limbs
 ```
 
-The input starts with one unsigned dimension word, then $n^2$ entries in row-major order. Output holds $n$ signed ambient coordinates. The evaluator reads them from the original output base. In a slot with $k$ limbs, the signed range is $[-2^{64k-1},2^{64k-1}-1]$. [Challenge layout, input loading, and output decoding](theorem/Challenge.lean)
+The input starts with one unsigned word containing $k$, then $k^2$ entries in row-major order. Output holds $k$ signed ambient coordinates. The evaluator reads them from the original output base. In a slot with $w$ limbs, the signed range is $[-2^{64w-1},2^{64w-1}-1]$. [Challenge layout, input loading, and output decoding](theorem/Challenge.lean)
 
-The output width accommodates every vector satisfying the length bound. Expanding the determinant gives $|\det B|^{1/n}\leq n\,2^b$. For $n\geq 2$, the Gamma function increases on $[2,\infty)$, so $\Gamma(n/2+1)\leq n!\leq n^n$. Since $\sqrt{\pi}\geq1$, each qualifying coordinate has magnitude at most $c\,n^2\,2^b$. The extra 20 bits cover $n^2\leq 2^{20}$, and the slot has a separate sign bit. Lean proves that every qualifying coordinate round-trips through this encoding. [Capacity proof](theorem/helper_theorems/OutputCapacity.lean) · [Signed codec](theorem/SignedEncoding.lean)
+Expanding the determinant gives $|\det B|^{1/k}\leq k\,2^b$. Each qualifying coordinate thus has magnitude at most $c\,k\,2^b$. The extra 10 bits cover $k\leq 1024$, and the slot reserves a sign bit. Lean proves that every qualifying coordinate round-trips through this encoding. [Capacity proof](theorem/helper_theorems/OutputCapacity.lean) · [Signed codec](theorem/SignedEncoding.lean)
 
 ## Calculating the space claim
 
@@ -45,7 +47,7 @@ fixed_bits = 33 * 64 + 8 * (code_bytes + data_bytes + input_bytes + output_bytes
 S = fixed_bits + 8 * R
 ```
 
-If `S < fixed_bits` the claim fails. Otherwise the machine reserves `floor((S - fixed_bits) / 8)` writable scratch bytes. Any remaining bits grant no additional address. All buffers and reserved scratch count at their full size, including bytes never touched. Reusing input, output or scratch for a second purpose costs no extra space. There is no separate stack allocation. RAND64 returns its word in a charged register and stores no random tape.
+Use one `S` for every covered layout. The largest fixed allocation occurs at `k = p = n`. If `S < fixed_bits` on any layout the claim fails. Otherwise the machine reserves `floor((S - fixed_bits) / 8)` writable scratch bytes. Any remaining bits grant no additional address. All buffers and reserved scratch count at their full size, including bytes never touched. Reusing input, output or scratch for a second purpose costs no extra space. There is no separate stack allocation. RAND64 returns its word in a charged register and stores no random tape.
 
 | Region | Base byte address | Size | Permitted access |
 | --- | --- | --- | --- |
@@ -61,7 +63,7 @@ At entry, `pc` points at the first instruction. For a nonempty embedded-data reg
 
 | Register | Value |
 | --- | --- |
-| `a0`, `a1`, `a2` | Input base, output base, dimension |
+| `a0`, `a1`, `a2` | Input base, output base, actual dimension $k$ |
 | `a3`, `a4` | Limbs per input entry, limbs per output coordinate |
 | `a5`, `a6` | Scratch base, scratch byte count |
 
@@ -71,9 +73,9 @@ Integer multiplication, division and remainder cost four cycles. Other ordinary 
 
 ## Make a submission
 
-Choose a track and edit its directory, for example `submission/dim-400/`. Create that directory for the first entry at an unsolved dimension. Supply the exact instruction words and embedded bytes in `programs.json`, the tuple in `claim.json`, and its proof in `RiscvMain.lean`. Supporting proofs can go under `Submission/` inside the same directory. The claimed `n` must match the selected track. For the trusted input-buffer lemmas, use `import InputLayout`. For the deterministic certificate bridge, use `import DeterministicCertificate`. The expanded submission limit is 32 MiB. [Trusted helper theorems](theorem/helper_theorems/)
+Choose a track and edit its directory, for example `submission/dim-400/`. Create that directory for the first entry at an unsolved cutoff. Supply the exact instruction words and embedded bytes in `programs.json`, the tuple in `claim.json`, and its proof in `RiscvMain.lean`. Supporting proofs can go under `Submission/` inside the same directory. The claimed cutoff `n` must match the selected track. For the trusted input-buffer lemmas, use `import InputLayout`. For the deterministic certificate bridge, use `import DeterministicCertificate`. The expanded submission limit is 32 MiB. [Trusted helper theorems](theorem/helper_theorems/)
 
-From a Yukon checkout, `yukon switch` selects the track while preserving your Git branch and worktree. For dimension 400, run these commands.
+From a Yukon checkout, `yukon switch` selects the track while preserving your Git branch and worktree. For a cutoff of 400, run these commands.
 
 ```sh
 yukon switch dim-400
@@ -87,21 +89,21 @@ yukon submit --track dim-400
 The checked-in dimension-2 starter uses this claim.
 
 ```json
-{"n": 2, "W": 16, "S": 2880, "gammaNumerator": 1048576, "gammaDenominator": 1}
+{"n": 2, "W": 16, "S": 2880, "gammaNumerator": 262144, "gammaDenominator": 1}
 ```
 
-In `HermiteSVP.RiscvChallenge`, set `n`, `cycleBound`, `spaceBound`, `gammaNumerator` and `gammaDenominator` to the claimed integers. Prove `certificate : RiscvDimensionCertificate n image cycleBound spaceBound gammaNumerator gammaDenominator` and `image_matches_artifact : image = RiscvArtifact.image`. The judge generates `RiscvArtifact.image` from `programs.json` and specializes the reference to all five integers. Comparator checks the exported declarations and permits only `propext`, `Classical.choice` and `Quot.sound`. [Reference template](.yukon/RiscvReference.lean.in) · [Comparator contract](.yukon/comparator-riscv.json)
+In `HermiteSVP.RiscvChallenge`, set `n`, `cycleBound`, `spaceBound`, `gammaNumerator` and `gammaDenominator` to the claimed integers. Prove `certificate : RiscvPrefixCertificate n image cycleBound spaceBound gammaNumerator gammaDenominator` and `image_matches_artifact : image = RiscvArtifact.image`. The judge generates `RiscvArtifact.image` from `programs.json` and specializes the reference to all five integers. Comparator checks the exported declarations and permits only `propext`, `Classical.choice` and `Quot.sound`. [Reference template](.yukon/RiscvReference.lean.in) · [Comparator contract](.yukon/comparator-riscv.json)
 
 ### Starter points
 
-The same 40-byte deterministic starter copies the first basis column, which is nonzero on every full-rank basis. It uses no embedded data or scratch. Its two proofs cover these points.
+The same 40-byte deterministic starter copies the first basis column, which is nonzero on every full-rank basis. It uses no embedded data and never touches scratch. It runs for $6k+4$ cycles, and its first column has length at most $2^{18}$ for all $k\leq4$ and $p\leq4$. Its two prefix proofs cover these points.
 
-| Dimension | Cycles $W$ | Space $S$ (bits) | Exact $\gamma$ |
+| Cutoff | Cycles $W$ | Space $S$ (bits) | Exact $\gamma$ |
 | ---: | ---: | ---: | ---: |
-| 2 | 16 | 2,880 | 1,048,576/1 |
-| 4 | 28 | 3,776 | 1,048,576/1 |
+| 2 | 16 | 2,880 | 262,144/1 |
+| 4 | 28 | 3,776 | 262,144/1 |
 
-Both dimensions use one limb for input and output at this multiplier. For dimension 4 the space claim is `33*64 + 8*(40 + 136 + 32) = 3776`. The two directories contain identical `programs.json` bytes and their respective claims. The other 1,021 tracks start with an empty frontier. Their pinned import baselines report `scores: null` and earn no score. The first scored entry in each of those dimensions needs its own certificate. [Dimension 2 starter](submission/dim-2/) · [Dimension 4 starter](submission/dim-4/)
+All layouts through cutoff 4 use one limb for input and output at this multiplier. At `k = p = 4` the space claim is `33*64 + 8*(40 + 136 + 32) = 3776`. The two directories contain identical `programs.json` bytes and their respective claims. The other 1,021 tracks start with an empty frontier. Their pinned import baselines report `scores: null` and earn no score. The first scored entry in each of those tracks needs a prefix certificate. [Dimension 2 starter](submission/dim-2/) · [Dimension 4 starter](submission/dim-4/)
 
 ## Build and verify
 
@@ -116,7 +118,7 @@ python3 .yukon/generate_artifact.py --track "$track"
 lake -f ".yukon/$track/lakefile.toml" build +RiscvMain:olean
 ```
 
-Official verification requires Linux x86-64, Docker and Bubblewrap. In a plain Git checkout, run `bash .yukon/setup.sh --track "$track"` followed by `bash .yukon/run.sh --track "$track"`. The judge compiles the candidate and reference in separate containers. For `dim-4`, acceptance writes `.yukon/dim-4/accepted.json` with the verified dimension, image digest and exact claim. `.yukon/dim-4/dim-4-score.json` carries `metrics.n` and scores `[W, S, gamma]`. When a space bound or length multiplier cannot be represented exactly as a binary64 score, the verifier rounds that coordinate up to the next representable value. Both the receipt and score metrics preserve `spaceBitsExact` and the original gamma numerator and denominator as decimal strings. The JSON claim may occupy up to 4,096 bytes and its positive fraction must have a finite upper binary64 score. [Verifier](.yukon/verify.py) · [Scoring workflow](.github/workflows/benchmark.yml)
+Official verification requires Linux x86-64, Docker and Bubblewrap. In a plain Git checkout, run `bash .yukon/setup.sh --track "$track"` followed by `bash .yukon/run.sh --track "$track"`. The judge compiles the candidate and reference in separate containers. For `dim-4`, acceptance writes `.yukon/dim-4/accepted.json` with the verified cutoff, image digest and exact claim. `.yukon/dim-4/dim-4-score.json` carries `metrics.n` and scores `[W, S, gamma]`. When a space bound or length multiplier cannot be represented exactly as a binary64 score, the verifier rounds that coordinate up to the next representable value. Both the receipt and score metrics preserve `spaceBitsExact` and the original gamma numerator and denominator as decimal strings. The JSON claim may occupy up to 4,096 bytes and its positive fraction must have a finite upper binary64 score. [Verifier](.yukon/verify.py) · [Scoring workflow](.github/workflows/benchmark.yml)
 
 Yukon imports the schema-v2 manifest as one challenge and queues one baseline run per track. A submission runs only on its selected track. All tracks share the Lean contract, Comparator and workflow. Regenerate the manifest with `python3 .yukon/generate_manifest.py` after changing the track configuration. [Manifest generator](.yukon/generate_manifest.py)
 

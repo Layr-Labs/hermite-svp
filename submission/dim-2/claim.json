@@ -2,6 +2,6 @@
   "n": 2,
   "W": 16,
   "S": 2880,
-  "gammaNumerator": 1048576,
+  "gammaNumerator": 262144,
   "gammaDenominator": 1
 }

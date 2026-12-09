@@ -1,4 +1,4 @@
-"""Render the schema-v2 Pareto manifest for all supported lattice dimensions."""
+"""Render the schema-v2 Pareto manifest for all supported cutoffs."""
 
 import argparse
 import json
@@ -13,9 +13,9 @@ def manifest_track(track):
     return {
         "name": track.name,
         "description": (
-            f"Certify Hermite-SVP in dimension {track.dimension} with at least 99% success "
+            f"Certify Hermite-SVP in every dimension from 1 through {track.dimension} with at least 99% success "
             "on every eligible basis. Minimize worst-case cycles, space in bits and "
-            "the length multiplier relative to the Gaussian-heuristic radius."
+            "the length multiplier relative to the dimension-normalized determinant."
         ),
         "category": "lean",
         "mode": "pareto",

@@ -42,7 +42,7 @@ srcDir = "theorem"
 [[lean_lib]]
 name = "ChallengeHelpers"
 srcDir = "theorem/helper_theorems"
-roots = ["InputLayout", "RandomizedExecution", "DeterministicCertificate", "OutputCapacity", "RiscvCandidate.Execution"]
+roots = ["PrefixCertificate", "InputLayout", "RandomizedExecution", "DeterministicCertificate", "OutputCapacity", "RiscvCandidate.Execution"]
 
 [[lean_lib]]
 name = "Challenge"
