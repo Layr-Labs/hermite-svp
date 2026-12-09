@@ -68,6 +68,19 @@ class ClaimTests(unittest.TestCase):
         self.assertNotEqual(verifier.specialize_reference(TEMPLATE, dim400),
                             verifier.specialize_reference(TEMPLATE, dim401))
 
+    def test_space_bound_admits_rv64_capacity_and_rounds_scores_up(self):
+        maximum = 8 * 2**64 + 33 * 64 + 7
+        for bits in (CLAIM["S"], 2**39 + 4096, 2**53, 2**53 + 1, 2**53 + 3, maximum):
+            with self.subTest(bits=bits):
+                claim = self.read(json.dumps({**CLAIM, "S": bits}))
+                self.assertIn(f"def spaceBound : Nat := {bits} -- yukon:space-bound",
+                              verifier.specialize_reference(TEMPLATE, claim))
+                scores = json.loads(json.dumps(verifier.pareto_scores(claim)), parse_int=float)
+                self.assertGreaterEqual(scores[1], bits)
+                self.assertLess(math.nextafter(scores[1], -math.inf), bits)
+        with self.assertRaisesRegex(ValueError, "S must be an integer"):
+            self.read(json.dumps({**CLAIM, "S": maximum + 1}))
+
     def test_multiplier_remains_positive_and_finite_in_score_json(self):
         tiny = {**CLAIM, "gammaNumerator": 1, "gammaDenominator": 10**400}
         self.assertEqual(verifier.pareto_scores(self.read(json.dumps(tiny)))[2],
@@ -227,7 +240,7 @@ class AcceptanceTests(unittest.TestCase):
     STAGES = ["template", "reference-build", "reference-export", "build", "export", "comparator"]
 
     def run_fixture(self, failure=None, fingerprint="fixed", scores=True, validity=True,
-                    missing=False, comparator_error="", invalid_input=False):
+                    missing=False, comparator_error="", invalid_input=False, expected_space_score=CLAIM["S"]):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             state = root / ".yukon"
@@ -319,6 +332,7 @@ class AcceptanceTests(unittest.TestCase):
                     self.assertIs(receipt["accepted"], True)
                     self.assertEqual(receipt["claim"], CLAIM)
                     self.assertEqual(receipt["routing"], {"n": CLAIM["n"]})
+                    self.assertEqual(receipt["spaceBitsExact"], str(CLAIM["S"]))
                     self.assertEqual(receipt["gamma"], {"numerator": "4", "denominator": "3"})
                     self.assertEqual(receipt["program_sha256"], placeholder_artifact().digest)
                     self.assertEqual(receipt["program_bytes"], 4)
@@ -327,13 +341,15 @@ class AcceptanceTests(unittest.TestCase):
                     self.assertEqual("valid" in result, validity)
                     if scores:
                         self.assertEqual(result["scores"], [
-                            CLAIM["W"], CLAIM["S"], math.nextafter(4 / 3, math.inf),
+                            CLAIM["W"], expected_space_score, math.nextafter(4 / 3, math.inf),
                         ])
                     if validity:
                         self.assertIs(result["valid"], True)
                     self.assertEqual(result["metrics"]["n"], CLAIM["n"])
                     self.assertEqual(result["metrics"]["W"], CLAIM["W"])
                     self.assertEqual(result["metrics"]["S"], CLAIM["S"])
+                    wire_metrics = json.loads(score.read_text(), parse_int=float)["metrics"]
+                    self.assertEqual(wire_metrics["spaceBitsExact"], str(CLAIM["S"]))
                     self.assertEqual(result["metrics"]["gammaNumerator"], str(CLAIM["gammaNumerator"]))
                     self.assertEqual(result["metrics"]["gammaDenominator"], str(CLAIM["gammaDenominator"]))
                     self.assertEqual(result["metrics"]["programBytes"], receipt["program_bytes"])
@@ -345,6 +361,10 @@ class AcceptanceTests(unittest.TestCase):
         for scores, validity in ((True, True), (True, False), (False, True)):
             with self.subTest(scores=scores, validity=validity):
                 self.assertEqual(self.run_fixture(scores=scores, validity=validity), self.STAGES)
+
+    def test_exact_space_metadata_survives_binary64_json_parsers(self):
+        with patch.dict(CLAIM, S=2**60 + 1):
+            self.assertEqual(self.run_fixture(expected_space_score=2**60 + 256), self.STAGES)
 
     def test_every_failed_stage_removes_stale_acceptance_and_score(self):
         for stage in self.STAGES:

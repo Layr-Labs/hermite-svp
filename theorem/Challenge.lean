@@ -146,6 +146,7 @@ def riscvDimensionInitial {n : Nat} (image : Riscv.Image) (basis : Basis n) (S a
       image.dataWord (address - Riscv.dataBase image)
     else 0
   let state : Riscv.State := { Riscv.initialMachine with mem := initialWord }
+  -- With no embedded data, the exclusive endpoint 2^64 is represented as zero in sp.
   let state := state.setReg .x2 (BitVec.ofNat 64 (Riscv.dataBase image))
   let state := state.setReg .x10 (BitVec.ofNat 64 DIMENSION_INPUT_BASE)
   let state := state.setReg .x11 (BitVec.ofNat 64 regions.output.1)

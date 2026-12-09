@@ -14,7 +14,7 @@ memory checks and cycle prices are preserved. The underlying instruction
 semantics are pinned to riscv-zkvm commit
 `4634e41b229da4256e4a1f1688b94133fffa4af0`.
 
-This is a finite machine: 64-bit words, 64 GiB of addressable data memory, and an
+This is a finite machine: 64-bit words, 2^64 bytes of addressable data memory, and an
 immutable submitted instruction image smaller than 1 MiB including its data.
 Normal instructions cost one modeled cycle. Integer multiplication and division
 cost four modeled cycles.
@@ -31,7 +31,8 @@ open RiscvZkvm.Rv64 RiscvZkvm.Interpreter
 abbrev State := MachineState
 abbrev Byte := BitVec 8
 
-def MEMORY_BYTES : Nat := 2 ^ 36
+/-- Exclusive byte-address limit. The endpoint is kept in `Nat` so range checks cannot wrap. -/
+def MEMORY_BYTES : Nat := 2 ^ 64
 def MAX_PROGRAM_BYTES : Nat := 2 ^ 20
 
 structure Image where

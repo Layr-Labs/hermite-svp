@@ -85,7 +85,7 @@ example : (execute { code := [], data := [] } 1 haltReady).exit = .failure := by
   decide
 
 /-! x0 is fixed at zero even if a program tries to write it. Data accesses must
-be naturally aligned and lie entirely below the 64-GiB memory ceiling. -/
+be naturally aligned and fit in the RV64 byte address space. -/
 
 example (state : State) : state.setReg .x0 999 = state := by
   rfl
@@ -97,12 +97,10 @@ example : ordinaryStep (initialMachine.setReg .x11 1)
     (.base (.LD .x10 .x11 0)) = none := by
   rfl
 
-example : ordinaryStep (initialMachine.setReg .x11 (BitVec.ofNat 64 MEMORY_BYTES))
-    (.base (.LD .x10 .x11 0)) = none := by
-  rfl
-
-example : accessValid (BitVec.ofNat 64 (MEMORY_BYTES - 8)) 8 = true ∧
-    accessValid (BitVec.ofNat 64 (MEMORY_BYTES - 4)) 8 = false := by
+example : accessValid (BitVec.ofNat 64 (2 ^ 36)) 8 = true ∧
+    accessValid (BitVec.ofNat 64 (MEMORY_BYTES - 8)) 8 = true ∧
+    rangeValid (BitVec.allOnes 64) 1 = true ∧
+    rangeValid (BitVec.allOnes 64) 2 = false := by
   decide
 
 /-! `mul t1,t2,s0; ecall`: multiplication changes the register and charges four
@@ -143,6 +141,16 @@ example : regions.permits withData 0x200008 8 true = true ∧
 example : regions.permits withData (dataBase withData) 2 false = true ∧
     regions.permits withData (dataBase withData) 1 true = false ∧
     regions.permits withData (dataBase withData + 2) 2 false = false := by decide
+
+/-- Store and load at the last byte of scratch, then halt. Removing that byte
+causes a space violation as soon as the program tries the store. -/
+example :
+    let image : Image := { code := [0x00758023, 0x0005c303, 0x00000073], data := [] }
+    let state := (haltReady.setReg .x11 (BitVec.allOnes 64)).setReg .x7 42
+    let allowed := { regions with scratch := (MEMORY_BYTES - 1, 1) }
+    let result := execute image 3 state (some allowed)
+    result.exit = .success ∧ result.state.getReg .x6 = 42 ∧
+      (execute image 3 state (some regions)).exit = .spaceViolation := by decide
 
 example : (execute haltImage 1 (haltReady.setPC 0x1004) (some regions)).exit = .spaceViolation ∧
     (execute { code := [0], data := [] } 1 haltReady (some regions)).exit = .failure := by decide

@@ -68,7 +68,7 @@ private def rvHaltImage : Riscv.Image :=
 payload, and zeroed output and scratch on the physical memory image. -/
 example :
     let state := riscvDimensionInitial rvHaltImage skew (fixedSpaceBits 2 rvHaltImage 1 1 + 64) 1 1
-    state.pc = 0x1000 ∧ state.getReg .x2 = BitVec.ofNat 64 (Riscv.dataBase rvHaltImage) ∧
+    state.pc = 0x1000 ∧ state.getReg .x2 = 0 ∧
     state.getReg .x10 = 0x200000 ∧ state.getReg .x11 = 0x200028 ∧ state.getReg .x12 = 2 ∧
     state.getReg .x13 = 1 ∧ state.getReg .x14 = 1 ∧ state.getReg .x15 = 0x200038 ∧ state.getReg .x16 = 8 ∧
     state.getMem 0x200000 = 2 ∧ state.getMem 0x200008 = 7 ∧ state.getMem 0x200010 = 8 ∧
@@ -197,6 +197,25 @@ private def withData : Riscv.Image := {rvHaltImage with data := [1, 2, 3, 4, 5]}
 example : fixedSpaceBits 2 withData 1 1 = 2696 ∧
     ¬ DimensionLayoutValid 2 withData 2695 1 1 ∧ DimensionLayoutValid 2 withData 2696 1 1 ∧
     (dimensionRegions 2 withData (2696+15) 1 1).scratch.2 = 1 := by unfold DimensionLayoutValid; decide
+
+/-- Scratch for an image with no embedded data may end exactly at 2^64. -/
+example :
+    let scratchBase := (dimensionRegions 2 rvHaltImage 0 1 1).scratch.1
+    let S := fixedSpaceBits 2 rvHaltImage 1 1 + 8 * (2 ^ 64 - scratchBase)
+    Riscv.dataBase rvHaltImage = 2 ^ 64 ∧ DimensionLayoutValid 2 rvHaltImage S 1 1 ∧
+      ¬ DimensionLayoutValid 2 rvHaltImage (S + 8) 1 1 := by unfold DimensionLayoutValid; decide
+
+/-- A five-byte image payload is readable at its aligned high address. Its
+alignment padding is inaccessible and stores to the payload are denied. -/
+example :
+    let base := 2 ^ 64 - 16
+    let S := fixedSpaceBits 2 withData 1 1
+    let state := riscvDimensionInitial withData skew S 1 1
+    let regions := dimensionRegions 2 withData S 1 1
+    state.getReg .x2 = BitVec.ofNat 64 base ∧ state.getMem (BitVec.ofNat 64 base) = 0x0504030201 ∧
+      regions.permits withData (base + 4) 1 false = true ∧
+      regions.permits withData (base + 4) 1 true = false ∧
+      regions.permits withData (base + 5) 1 false = false := by decide
 
 example : ¬ RiscvDimensionCertificate 2 withData 3 2695 1 1 := by
   intro cert
