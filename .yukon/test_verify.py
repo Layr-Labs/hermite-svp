@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import verify as verifier
 from artifact import placeholder_artifact
+from tracks import get_track
 
 
 TEMPLATE = ("def n : Nat := 2 -- yukon:dimension\n"
@@ -23,10 +24,11 @@ TEMPLATE = ("def n : Nat := 2 -- yukon:dimension\n"
             "gammaNumerator gammaDenominator := by\n")
 IMAGE = "sha256:" + "a" * 64
 CLAIM = {"n": 8, "W": 13835494, "S": 41728, "gammaNumerator": 4, "gammaDenominator": 3}
+TRACK = get_track("dim-8")
 
 
 def evaluation(scores=True, validity=True):
-    return json.dumps({"policies": {"scoring": None, "validity": None},
+    return json.dumps({"policies": {"scoring": {"n": TRACK.dimension}, "validity": {"n": TRACK.dimension}},
                        "fields": {"scores": scores, "validity": validity}})
 
 
@@ -138,6 +140,20 @@ class ClaimTests(unittest.TestCase):
 
 
 class SurfaceTests(unittest.TestCase):
+    def test_check_submission_reads_only_selected_dimension(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            populate(root / TRACK.source)
+            sibling = get_track("dim-9")
+            populate(root / sibling.source)
+            with patch.object(verifier, "ROOT", root):
+                self.assertEqual(verifier.check_submission(TRACK)["claim"], CLAIM)
+                with self.assertRaisesRegex(verifier.InvalidSubmission, "dim-9 requires n = 9"):
+                    verifier.check_submission(sibling)
+            for name in ("dim-08", "dim-1", "dim-1025", "../dim-8", "dim-8/../dim-9"):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    get_track(name)
+
     def test_metadata_and_regular_source_allowlist(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "submission"
@@ -201,6 +217,12 @@ class ContractAndContainerTests(unittest.TestCase):
         self.assertIn("--read-only", command)
         self.assertIn("--cap-drop=ALL", command)
 
+    def test_candidate_snapshot_mounted_at_lakes_shared_module_path(self):
+        with patch.object(verifier.subprocess, "run") as run:
+            verifier.container(IMAGE, ["lake", "build", "+RiscvMain:olean"], source="/candidate")
+        command = run.call_args_list[0].args[0]
+        self.assertIn("type=bind,src=/candidate,dst=/workspace/submission/dim-2,readonly", command)
+
     def test_timeout_stops_the_container(self):
         with patch.object(verifier.subprocess, "run") as run:
             run.side_effect = [
@@ -214,19 +236,22 @@ class ContractAndContainerTests(unittest.TestCase):
         self.assertEqual(cleanup[:3], ["docker", "rm", "--force"])
         self.assertEqual(cleanup[3], command[command.index("--name") + 1])
 
-    def test_unavailable_runner_removes_stale_score(self):
+    def test_unavailable_runner_removes_only_the_selected_tracks_stale_results(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            state = root / ".yukon"
-            state.mkdir()
-            for path in (state / "accepted.json", state / "score.json"):
-                path.write_text('{"scores":[2,1]}\n')
+            sibling = get_track("dim-9")
+            for track in (TRACK, sibling):
+                (root / track.state).mkdir(parents=True)
+                for path in (root / track.receipt, root / track.score):
+                    path.write_text('{"scores":[2,1]}\n')
             with patch.object(verifier, "ROOT", root), patch.object(
                 verifier, "prerequisites", side_effect=RuntimeError("unsupported runner")
             ), self.assertRaises(RuntimeError):
-                verifier.benchmark()
-            self.assertFalse((state / "score.json").exists())
-            self.assertFalse((state / "accepted.json").exists())
+                verifier.benchmark(TRACK)
+            self.assertFalse((root / TRACK.score).exists())
+            self.assertFalse((root / TRACK.receipt).exists())
+            self.assertTrue((root / sibling.score).is_file())
+            self.assertTrue((root / sibling.receipt).is_file())
 
     def test_no_candidate_files_enter_setup_context(self):
         files = verifier.fixed_files()
@@ -240,18 +265,23 @@ class AcceptanceTests(unittest.TestCase):
     STAGES = ["template", "reference-build", "reference-export", "build", "export", "comparator"]
 
     def run_fixture(self, failure=None, fingerprint="fixed", scores=True, validity=True,
-                    missing=False, comparator_error="", invalid_input=False, expected_space_score=CLAIM["S"]):
+                    missing=False, comparator_error="", invalid_input=False, wrong_dimension=False,
+                    expected_space_score=CLAIM["S"]):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             state = root / ".yukon"
             state.mkdir()
             if not missing:
-                populate(root / "submission")
+                source = root / TRACK.source
+                populate(source)
                 if invalid_input:
-                    (root / "submission/claim.json").write_text('{"W": 1}')
+                    (source / "claim.json").write_text('{"W": 1}')
+                if wrong_dimension:
+                    (source / "claim.json").write_text(json.dumps({**CLAIM, "n": 9}))
             (state / "image.json").write_text(json.dumps({"image": IMAGE, "fingerprint": "fixed"}))
-            accepted = state / "accepted.json"
-            score = state / "score.json"
+            (root / TRACK.state).mkdir()
+            accepted = root / TRACK.receipt
+            score = root / TRACK.score
             accepted.write_text('{"accepted":true}\n')
             score.write_text('{"valid":true,"scores":[1024,1]}\n')
             expected = verifier.specialize_reference(TEMPLATE, CLAIM)
@@ -308,12 +338,12 @@ class AcceptanceTests(unittest.TestCase):
                  patch.dict(os.environ, {"YUKON_EVALUATION": evaluation(scores, validity)}):
                 if failure or fingerprint != "fixed":
                     with self.assertRaises((RuntimeError, subprocess.CalledProcessError)):
-                        verifier.benchmark()
+                        verifier.benchmark(TRACK)
                     self.assertFalse(accepted.exists())
                     self.assertFalse(score.exists())
-                elif missing or invalid_input or comparator_error:
+                elif missing or invalid_input or wrong_dimension or comparator_error:
                     if validity:
-                        result = verifier.benchmark()
+                        result = verifier.benchmark(TRACK)
                         self.assertIs(result["valid"], False)
                         self.assertTrue(result["reason"])
                         self.assertEqual("scores" in result, scores)
@@ -323,11 +353,11 @@ class AcceptanceTests(unittest.TestCase):
                         self.assertEqual(json.loads(score.read_text()), result)
                     else:
                         with self.assertRaises(verifier.InvalidSubmission):
-                            verifier.benchmark()
+                            verifier.benchmark(TRACK)
                         self.assertFalse(score.exists())
                     self.assertFalse(accepted.exists())
                 else:
-                    result = verifier.benchmark()
+                    result = verifier.benchmark(TRACK)
                     receipt = json.loads(accepted.read_text())
                     self.assertIs(receipt["accepted"], True)
                     self.assertEqual(receipt["claim"], CLAIM)
@@ -377,6 +407,7 @@ class AcceptanceTests(unittest.TestCase):
     def test_candidate_errors_produce_invalidity_and_cannot_earn_score(self):
         for scores, validity in ((True, True), (True, False), (False, True)):
             for problem, stages in (({"missing": True}, []), ({"invalid_input": True}, []),
+                                    ({"wrong_dimension": True}, []),
                                     ({"comparator_error": "error: Illegal axiom detected: test"}, self.STAGES),
                                     ({"comparator_error": "error: Const does not match between challenge and target "
                                                           "HermiteSVP.RiscvChallenge.gammaNumerator"}, self.STAGES),
@@ -394,7 +425,18 @@ class AcceptanceTests(unittest.TestCase):
             with self.subTest(overrides=overrides), patch.dict(os.environ, {
                 "YUKON_EVALUATION": json.dumps({**normal, **overrides}),
             }), self.assertRaises(ValueError):
-                verifier.evaluation_fields()
+                verifier.evaluation_fields(TRACK)
+
+    def test_each_policy_must_select_the_exact_integer_dimension(self):
+        for field in ("scoring", "validity"):
+            for policy in (None, {}, {"dimension": 8}, {"n": 8, "extra": 0},
+                           {"n": 7}, {"n": 8.0}, {"n": True}, {"n": "8"}):
+                request = json.loads(evaluation())
+                request["policies"][field] = policy
+                with self.subTest(field=field, policy=policy), patch.dict(os.environ, {
+                    "YUKON_EVALUATION": json.dumps(request),
+                }), self.assertRaisesRegex(ValueError, TRACK.name):
+                    verifier.evaluation_fields(TRACK)
 
 
 if __name__ == "__main__":

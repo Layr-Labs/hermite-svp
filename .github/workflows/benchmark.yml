@@ -7,12 +7,16 @@ on:
         description: Evaluation fields and policies supplied by Yukon
         required: false
         type: string
+      track:
+        description: Dimension track for a manual run
+        required: false
+        type: string
   workflow_call:
     inputs:
-      require_receipt:
-        description: Fail the check unless the submitted proof was accepted
+      pr_tracks:
+        description: Dimension tracks selected by Test PR
         required: true
-        type: boolean
+        type: string
 
 permissions:
   contents: read
@@ -20,7 +24,7 @@ permissions:
 jobs:
   benchmark:
     runs-on: blacksmith-16vcpu-ubuntu-2404
-    timeout-minutes: 60
+    timeout-minutes: ${{ inputs.pr_tracks && 240 || 60 }}
     steps:
       - name: Checkout exact candidate commit
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -28,29 +32,55 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
+      - name: Select the dispatched dimension
+        if: ${{ !inputs.pr_tracks }}
+        id: scope
+        env:
+          INPUT_TRACK: ${{ inputs.track }}
+          YUKON_EVALUATION: ${{ inputs.yukon_evaluation }}
+        run: python3 .yukon/workflow_tracks.py
+
       - name: Test program binding and Pareto scoring
+        if: ${{ !inputs.pr_tracks && steps.scope.outputs.empty != 'true' }}
         run: python3 -m unittest discover -s .yukon -p 'test_*.py'
 
       - name: Install runner dependencies and check Bubblewrap
+        if: steps.scope.outputs.empty != 'true'
         run: bash .yukon/install-runner.sh
 
       - name: Set up pinned Lean and Comparator
+        if: steps.scope.outputs.empty != 'true'
         run: bash .yukon/setup.sh
 
-      - name: Verify the program and its dimension and cycle bounds
+      - name: Benchmark selected programs and proofs
+        if: steps.scope.outputs.empty != 'true'
         env:
           YUKON_EVALUATION: ${{ inputs.yukon_evaluation }}
-        run: bash .yukon/run.sh
+          TRACKS: ${{ inputs.pr_tracks || steps.scope.outputs.track }}
+          PR_TRACKS: ${{ inputs.pr_tracks }}
+        run: |
+          read -ra tracks <<< "$TRACKS"
+          for track in "${tracks[@]}"; do
+            bash .yukon/run.sh --track "$track"
+            if [[ -n "$PR_TRACKS" ]]; then
+              test -s ".yukon/$track/accepted.json"
+            fi
+          done
 
       - name: Prepare Pareto judgment and any acceptance receipt
+        if: ${{ !inputs.pr_tracks }}
+        env:
+          TRACK: ${{ steps.scope.outputs.track }}
         run: |
-          mkdir -p .yukon/artifact/.yukon
-          cp .yukon/score.json .yukon/artifact/.yukon/
-          if [ -f .yukon/accepted.json ]; then
-            cp .yukon/accepted.json .yukon/artifact/.yukon/
+          dest=".yukon/artifact/.yukon/$TRACK"
+          mkdir -p "$dest"
+          cp ".yukon/$TRACK/$TRACK-score.json" "$dest/"
+          if [ -f ".yukon/$TRACK/accepted.json" ]; then
+            cp ".yukon/$TRACK/accepted.json" "$dest/"
           fi
 
       - name: Upload verifier result
+        if: ${{ !inputs.pr_tracks }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: hermite-svp-riscv-score
@@ -58,7 +88,3 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
-
-      - name: Require an accepted proof for Test PR
-        if: inputs.require_receipt
-        run: test -s .yukon/accepted.json

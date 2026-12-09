@@ -61,10 +61,10 @@ roots = ["RiscvReference"]
 
 [[lean_lib]]
 name = "RiscvMain"
-srcDir = "submission"
+srcDir = "submission/dim-2"
 roots = ["RiscvMain"]
 
 [[lean_lib]]
 name = "Submission"
-srcDir = "submission"
+srcDir = "submission/dim-2"
 globs = ["Submission.+"]
