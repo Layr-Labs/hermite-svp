@@ -22,7 +22,7 @@ theorem riscvDimensionSolvesWithin_of_deterministic {p k : Nat} {image : Riscv.I
   · intro result hr
     obtain rfl := eq_of_mem_support_pure hr
     exact ⟨Or.inl halted, within⟩
-  · simp only [probEvent_pure, halted, short, true_and, if_true, REQUIRED_SUCCESS_PROBABILITY]
+  · simp only [prEvent_pure, halted, short, true_and, if_true, REQUIRED_SUCCESS_PROBABILITY]
     rw [ENNReal.div_le_iff_le_mul (by simp) (by simp)]
     norm_num
 

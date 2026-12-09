@@ -12,6 +12,6 @@ if module not in (config["challenge_module"], config["solution_module"]):
 targets = (Path("/opt/export-primitives.txt").read_text().split()
            + config["theorem_names"] + config.get("definition_names", []))
 subprocess.run(
-    ["lake", "env", "/opt/lean4export/.lake/build/bin/lean4export", module, "--", *targets],
+    ["lake", "env", "/opt/lean/bin/leanexport", module, "--", *targets],
     check=True,
 )
