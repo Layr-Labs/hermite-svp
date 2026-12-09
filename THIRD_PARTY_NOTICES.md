@@ -14,7 +14,7 @@ the cycle bound, total space and determinant-relative length multiplier across a
 `theorem/RiscvMachine.lean` adapts the RV64IM interpreter in
 [`CommitGolf/Riscv.lean`](https://github.com/Layr-Labs/commit.golf/blob/181f74f6b24a913bdca4ea4488709f4b1e8eade7/CommitGolf/Riscv.lean).
 It retains that interpreter's ordinary instruction semantics, W-operation
-decoder extensions, memory checks, image bounds, cycle prices and HALT service.
+decoder extensions, memory checks, image bounds and HALT service.
 Hermite-SVP's RAND64 uses VCVio's uniform sampler, following
 [commit.golf's private randomness syscall](https://github.com/Layr-Labs/commit.golf/blob/c094a0c5bf9a12a2e036f5e86727fe3000911bf2/CommitGolf/Riscv.lean#L247-L251).
 Each call returns a 64-bit word in `a0` and costs one cycle. The scored

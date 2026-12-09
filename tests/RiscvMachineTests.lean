@@ -103,8 +103,7 @@ example : accessValid (BitVec.ofNat 64 (2 ^ 36)) 8 = true ∧
     rangeValid (BitVec.allOnes 64) 2 = false := by
   decide
 
-/-! `mul t1,t2,s0; ecall`: multiplication changes the register and charges four
-cycles; the successful HALT adds one. One instruction of fuel cannot finish. -/
+/-! Multiplication costs two cycles. The successful HALT adds one. -/
 
 private def multiplyThenHalt : Image :=
   { code := [0x02838333, 0x00000073], data := [] }
@@ -113,13 +112,22 @@ private def multiplyInput : State :=
   (haltReady.setReg .x7 7).setReg .x8 9
 
 example : (execute multiplyThenHalt 2 multiplyInput).exit = .success ∧
-    (execute multiplyThenHalt 2 multiplyInput).cycles = 5 ∧
+    (execute multiplyThenHalt 2 multiplyInput).cycles = 3 ∧
     (execute multiplyThenHalt 2 multiplyInput).state.getReg .x6 = 63 := by
   decide
 
 example : (execute multiplyThenHalt 1 multiplyInput).exit = .unfinished ∧
-    (execute multiplyThenHalt 1 multiplyInput).cycles = 4 := by
+    (execute multiplyThenHalt 1 multiplyInput).cycles = 2 := by
   decide
+
+-- MUL, MULH, MULHSU, MULHU, MULW
+example : [0x02000033, 0x02001033, 0x02002033, 0x02003033, 0x0200003b].all
+    (fun word => (decodeInstruction word).map instructionCycles == some 2) = true := by decide
+
+-- DIV, DIVU, REM, REMU and their word variants
+example : [0x02004033, 0x02005033, 0x02006033, 0x02007033,
+           0x0200403b, 0x0200503b, 0x0200603b, 0x0200703b].all
+    (fun word => (decodeInstruction word).map instructionCycles == some 4) = true := by decide
 
 /-! The reference's word-operation division-by-zero corrections are retained. -/
 
@@ -182,27 +190,27 @@ example : ¬ ∀ r ∈ support (executeRandomized rareRead 6 randomReady (some r
   have denied : ¬ (bad.charge 1).withinResources 6 := by unfold Execution.withinResources; decide
   exact denied (allPaths _ inSupport)
 
-/-- The same branch condition leads to a four-cycle multiply before HALT.
-With six instructions of fuel the rare path terminates but costs eight cycles. -/
+/-- Both paths halt in five instructions. Only the rare path multiplies,
+so it costs six cycles and exceeds the five-cycle budget. -/
 private def rareMultiply : Image :=
   { code := [0x00000073, 0x00050863, 0x00100293, 0x00000513, 0x00000073,
       0x02838333, 0x00100293, 0x00000073], data := [] }
 
 set_option maxRecDepth 4096 in
-example : ¬ ∀ r ∈ support (executeRandomized rareMultiply 6 randomReady (some regions)),
-    r.withinResources 6 := by
+example : ¬ ∀ r ∈ support (executeRandomized rareMultiply 5 randomReady (some regions)),
+    r.withinResources 5 := by
   intro allPaths
   let afterDraw := (randomReady.setReg .x10 0).setPC 0x1004
-  let bad := execute rareMultiply 5 afterDraw (some regions)
+  let bad := execute rareMultiply 4 afterDraw (some regions)
   have inSupport : bad.charge 1 ∈
-      support (executeRandomized rareMultiply 6 randomReady (some regions)) := by
+      support (executeRandomized rareMultiply 5 randomReady (some regions)) := by
     change _ ∈ support (($ᵗ BitVec 64) >>= _)
     refine (mem_support_bind_iff _ _ _).mpr ⟨0, by simp, ?_⟩
     refine (mem_support_bind_iff _ _ _).mpr ⟨bad, ?_, by simp⟩
-    change bad ∈ support (executeRandomized rareMultiply 5 afterDraw (some regions))
+    change bad ∈ support (executeRandomized rareMultiply 4 afterDraw (some regions))
     rw [executeRandomized_eq_pure_of_success _ _ _ (by decide)]
     simp [bad]
-  have denied : ¬ (bad.charge 1).withinResources 6 := by unfold Execution.withinResources; decide
+  have denied : ¬ (bad.charge 1).withinResources 5 := by unfold Execution.withinResources; decide
   exact denied (allPaths _ inSupport)
 
 end HermiteSVP.Riscv.Tests

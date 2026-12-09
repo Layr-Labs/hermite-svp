@@ -9,15 +9,15 @@ import VCVio.OracleComp.Constructions.SampleableType
 
 Adapted from `CommitGolf/Riscv.lean` in Layr-Labs/commit.golf, commit
 `181f74f6b24a913bdca4ea4488709f4b1e8eade7` (Apache-2.0; see
-`THIRD_PARTY_NOTICES.md`). The instruction decoder, word-operation corrections,
-memory checks and cycle prices are preserved. The underlying instruction
+`THIRD_PARTY_NOTICES.md`). The instruction decoder, word-operation corrections
+and memory checks are preserved. The underlying instruction
 semantics are pinned to riscv-zkvm commit
 `4634e41b229da4256e4a1f1688b94133fffa4af0`.
 
 This is a finite machine: 64-bit words, 2^64 bytes of addressable data memory, and an
 immutable submitted instruction image smaller than 1 MiB including its data.
-Normal instructions cost one modeled cycle. Integer multiplication and division
-cost four modeled cycles.
+Integer multiplication costs two modeled cycles. Division and remainder cost four.
+Other ordinary instructions cost one.
 
 HALT (`ECALL` with `t0 = 1`) exits successfully when `a0 = 0`. RAND64
 (`ECALL` with `t0 = 2`) writes the next independent uniform 64-bit word to
@@ -157,9 +157,9 @@ def ordinaryStep (state : State) : Instruction → Option State
 
 def instructionCycles : Instruction → Nat
   | .base (.MUL ..) | .base (.MULH ..) | .base (.MULHSU ..) | .base (.MULHU ..)
-  | .base (.DIV ..) | .base (.DIVU ..) | .base (.REM ..) | .base (.REMU ..) => 4
-  | .word .mul .. | .word .div .. | .word .divu ..
-  | .word .rem .. | .word .remu .. => 4
+  | .word .mul .. => 2
+  | .base (.DIV ..) | .base (.DIVU ..) | .base (.REM ..) | .base (.REMU ..)
+  | .word .div .. | .word .divu .. | .word .rem .. | .word .remu .. => 4
   | _ => 1
 
 def fetch (image : Image) (state : State) : Option Instruction :=
