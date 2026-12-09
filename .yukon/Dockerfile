@@ -25,7 +25,6 @@ WORKDIR /workspace
 COPY lean-toolchain lakefile.toml lake-manifest.json ./
 COPY LICENSE THIRD_PARTY_NOTICES.md ./
 COPY theorem/ theorem/
-COPY incumbent/ incumbent/
 COPY tests/ tests/
 COPY .yukon/comparator-riscv.json .yukon/
 COPY .yukon/export.py .yukon/export-primitives.txt .yukon/artifact.py .yukon/generate_artifact.py /opt/

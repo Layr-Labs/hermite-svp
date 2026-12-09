@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "name": "hermite-svp-pareto",
-  "description": "Prove that for each full-rank integer basis with entry magnitudes below 2^32 in dimensions 2 through a claimed maximum, one RV64IM program finds a nonzero lattice vector within its claimed length multiplier with at least 99% probability over the program's random choices. Every run must finish within the claimed cycle budget. The Pareto frontier rewards larger dimensions, fewer cycles and smaller length multipliers.",
+  "description": "Certify one RV64IM program at one dimension n from 2 through 1024. For every eligible basis it must find a nonzero lattice vector within gamma times the Gaussian-heuristic radius with at least 99% probability. Every execution must finish within W cycles and S bits of total space. Route by verified n and minimize W, S and gamma within that dimension.",
   "category": "lean",
   "mode": "pareto",
   "objectives": [
-    { "name": "maxDimension", "direction": "+" },
-    { "name": "cycles", "direction": "-" },
-    { "name": "delta", "direction": "-" }
+    { "name": "W", "direction": "-" },
+    { "name": "S", "direction": "-" },
+    { "name": "gamma", "direction": "-" }
   ],
   "editablePaths": ["submission"],
   "setupCommand": ["bash", ".yukon/setup.sh"],

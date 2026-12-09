@@ -1,4 +1,4 @@
-"""Verify a RISC-V program's dimension, cycle and length-multiplier guarantees.
+"""Verify a RISC-V program's fixed dimension, cycle, space and length guarantees.
 
 Adapted from the Gaussian-heuristic Docker verifier and commit.golf's program
 artifact binding.
@@ -39,7 +39,7 @@ FIXED_FILES = (
 )
 TIMEOUT = 900
 MAX_CYCLE_BOUND = 2**48
-MAX_DELTA_COMPONENT = 10**18
+MAX_SPACE_BOUND = 8 * 2**36 + 33 * 64 + 7
 MAX_SUBMISSION_BYTES = 32 * 1024 * 1024
 MAX_SOURCE_FILES = 1000
 
@@ -49,34 +49,35 @@ class InvalidSubmission(ValueError):
 
 
 def read_claim(path):
-    """Validate the four integers used as literals in the trusted Lean certificate."""
+    """Validate the five integers used as literals in the trusted Lean certificate."""
     content = read_regular_file(path, 4096)
     try:
         claim = json.loads(content, object_pairs_hook=unique_json_object,
                            parse_constant=reject_json_constant)
     except RecursionError as error:
         raise ValueError("claim.json nesting is too deep.") from error
-    limits = {
-        "maxDimension": (2, 1024),
-        "cycles": (1, MAX_CYCLE_BOUND),
-        "deltaNumerator": (1, MAX_DELTA_COMPONENT),
-        "deltaDenominator": (1, MAX_DELTA_COMPONENT),
-    }
-    if type(claim) is not dict or claim.keys() != limits.keys():
-        raise ValueError(f"submission/claim.json must contain exactly {', '.join(limits)}.")
+    limits = {"n": (2, 1024), "W": (1, MAX_CYCLE_BOUND), "S": (1, MAX_SPACE_BOUND)}
+    keys = [*limits, "gammaNumerator", "gammaDenominator"]
+    if type(claim) is not dict or claim.keys() != set(keys):
+        raise ValueError(f"submission/claim.json must contain exactly {', '.join(keys)}.")
     for name, (low, high) in limits.items():
         if type(claim[name]) is not int or not low <= claim[name] <= high:
             raise ValueError(f"{name} must be an integer from {low} through {high}.")
+    for name in ("gammaNumerator", "gammaDenominator"):
+        if type(claim[name]) is not int or claim[name] < 1:
+            raise ValueError(f"{name} must be a positive integer.")
+    gamma_score(claim)  # Yukon requires a finite numeric Pareto coordinate.
     return claim
 
 
 def specialize_reference(template, claim):
-    """Bind every score coordinate to the trusted prefix theorem."""
+    """Bind the dimension and every score coordinate to the trusted theorem."""
     for name, marker, key in (
-        ("maxDimension", "max-dimension", "maxDimension"),
-        ("cycleBound", "cycle-bound", "cycles"),
-        ("deltaNumerator", "delta-numerator", "deltaNumerator"),
-        ("deltaDenominator", "delta-denominator", "deltaDenominator"),
+        ("n", "dimension", "n"),
+        ("cycleBound", "cycle-bound", "W"),
+        ("spaceBound", "space-bound", "S"),
+        ("gammaNumerator", "gamma-numerator", "gammaNumerator"),
+        ("gammaDenominator", "gamma-denominator", "gammaDenominator"),
     ):
         pattern = rf"(?m)^(def {name} : Nat := )[0-9]+( -- yukon:{marker})$"
         template, count = re.subn(pattern, lambda m: f"{m[1]}{claim[key]}{m[2]}", template)
@@ -85,13 +86,22 @@ def specialize_reference(template, claim):
     return template
 
 
-def pareto_scores(claim):
-    """Use the smallest binary64 multiplier at least as large as the proven fraction."""
-    delta = Fraction(claim["deltaNumerator"], claim["deltaDenominator"])
-    upper = float(delta)
-    if Fraction.from_float(upper) < delta:
+def gamma_score(claim):
+    """The smallest finite binary64 at least as large as the proven multiplier."""
+    exact = Fraction(claim["gammaNumerator"], claim["gammaDenominator"])
+    try:
+        upper = float(exact)
+    except OverflowError as error:
+        raise ValueError("gamma exceeds Yukon's finite Pareto score range.") from error
+    if Fraction.from_float(upper) < exact:
         upper = math.nextafter(upper, math.inf)
-    return [claim["maxDimension"], claim["cycles"], upper]
+    if not math.isfinite(upper):
+        raise ValueError("gamma exceeds Yukon's finite Pareto score range.")
+    return upper
+
+
+def pareto_scores(claim):
+    return [claim["W"], claim["S"], gamma_score(claim)]
 
 
 def evaluation_fields():
@@ -156,8 +166,7 @@ def source_files(surface, require_main=False):
 
 def fixed_files():
     return ([ROOT / name for name in FIXED_FILES]
-            + source_files(ROOT / "theorem") + source_files(ROOT / "tests")
-            + source_files(ROOT / "incumbent/RiscvCandidate"))
+            + source_files(ROOT / "theorem") + source_files(ROOT / "tests"))
 
 
 def read_submission(source):
@@ -378,6 +387,9 @@ def verify():
             raise
         result = {
             "accepted": True, "claim": claim,
+            "routing": {"n": claim["n"]},
+            "gamma": {"numerator": str(claim["gammaNumerator"]),
+                      "denominator": str(claim["gammaDenominator"])},
             "source_sha256": source_digest.hexdigest(),
             "program_sha256": delivered.digest,
             "program_bytes": delivered.byte_size,
@@ -407,10 +419,11 @@ def benchmark():
     else:
         claim = receipt["claim"]
         payload = {"metrics": {
-            "maxDimension": claim["maxDimension"],
-            "certifiedCycles": claim["cycles"],
-            "deltaNumerator": str(claim["deltaNumerator"]),
-            "deltaDenominator": str(claim["deltaDenominator"]),
+            "n": receipt["routing"]["n"],
+            "W": claim["W"],
+            "S": claim["S"],
+            "gammaNumerator": receipt["gamma"]["numerator"],
+            "gammaDenominator": receipt["gamma"]["denominator"],
             "programBytes": receipt["program_bytes"],
             "program_sha256": receipt["program_sha256"],
             "artifact_source_sha256": receipt["artifact_source_sha256"],

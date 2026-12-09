@@ -5,26 +5,24 @@ import RandomizedExecution
 
 namespace HermiteSVP
 
-/-- A successful deterministic solver's output has probability one. -/
 theorem riscvDimensionSolvesWithin_of_deterministic {n : Nat} {image : Riscv.Image}
-    {cycleBound deltaNumerator deltaDenominator : Nat}
+    {W S a b : Nat}
     (h : ∀ (basis : Basis n), RiscvDimensionInput basis →
-      let result := Riscv.execute image cycleBound (riscvDimensionInitial image basis)
-      result.exit = .success ∧
-        ScaledShortVector deltaNumerator deltaDenominator basis
-          (riscvOutputAt (riscvDimensionOutputBase n) result.state) ∧ result.cycles ≤ cycleBound) :
-    RiscvDimensionSolvesWithin n image cycleBound deltaNumerator deltaDenominator := by
+      let result := Riscv.execute image W (riscvDimensionInitial image basis S a b)
+        (some (dimensionRegions n image S a b))
+      result.exit = .success ∧ GaussianShortVector a b basis
+          (riscvDimensionOutput n a b result.state) ∧ result.cycles ≤ W) :
+    RiscvDimensionSolvesWithin n image W S a b := by
   classical
   intro basis input
   obtain ⟨halted, short, within⟩ := h basis input
   dsimp only
-  rw [Riscv.executeRandomized_eq_pure_of_success _ _ _ halted]
+  rw [Riscv.executeRandomized_eq_pure_of_success _ _ _ halted (regions := some _)]
   constructor
   · intro result hr
     obtain rfl := eq_of_mem_support_pure hr
-    rw [halted]
-    exact ⟨by decide, within⟩
-  · simp only [probEvent_pure, halted, short, true_and, if_true]
+    exact ⟨Or.inl halted, within⟩
+  · simp only [probEvent_pure, halted, short, true_and, if_true, REQUIRED_SUCCESS_PROBABILITY]
     rw [ENNReal.div_le_iff_le_mul (by simp) (by simp)]
     norm_num
 
