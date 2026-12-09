@@ -69,7 +69,7 @@ At entry, `pc` points at the first instruction. For a nonempty embedded-data reg
 
 ## Execution and cycles
 
-Integer multiplication, division and remainder cost four cycles. Other ordinary instructions cost one. `ECALL` with `t0 = 1` halts for one cycle and succeeds when `a0 = 0`. `ECALL` with `t0 = 2` draws a fresh uniform 64-bit word through VCVio, returns it in `a0`, advances the PC by four, and costs one cycle. Save the input pointer before drawing if the program still needs it. Claims require $1\leq W\leq 2^{48}$. [Executor and cycle prices](theorem/RiscvMachine.lean)
+Integer multiplication costs two modeled cycles, including high-half and word multiplies. Division and remainder cost four cycles, including their word variants. Other ordinary instructions cost one. `ECALL` with `t0 = 1` halts for one cycle and succeeds when `a0 = 0`. `ECALL` with `t0 = 2` draws a fresh uniform 64-bit word through VCVio, returns it in `a0`, advances the PC by four, and costs one cycle. Save the input pointer before drawing if the program still needs it. Claims require $1\leq W\leq 2^{48}$. [Executor and cycle prices](theorem/RiscvMachine.lean)
 
 ## Make a submission
 
