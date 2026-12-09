@@ -19,7 +19,7 @@ theorem RiscvPrefixCertificate.exists_shortVector {n k W S a b : Nat} {image : R
   have positive : 0 < REQUIRED_SUCCESS_PROBABILITY := by
     unfold REQUIRED_SUCCESS_PROBABILITY
     exact ENNReal.div_pos (by norm_num) (by simp)
-  obtain ⟨result, _, _, short⟩ := probEvent_pos_iff.mp (positive.trans_le success)
+  obtain ⟨result, _, _, short⟩ := (OracleComp.prEvent_pos_iff _ _).mp (positive.trans_le success)
   exact ⟨riscvDimensionOutput n k a b result.state, short⟩
 
 end HermiteSVP

@@ -2,6 +2,7 @@ import RandomizedExecution
 import OutputCapacity
 import PrefixCertificate
 import Mathlib.Order.Interval.Finset.Fin
+import VCVio.OracleComp.Constructions.SampleableType.Measure
 
 /-! Kernel-checked regressions for the lattice contract and the RISC-V interface. -/
 
@@ -78,11 +79,11 @@ example : ¬ RiscvPrefixCertificate 2 rvHaltImage 3 (fixedSpaceBits 2 2 rvHaltIm
   have success : result.exit = .success := by decide
   have zero : riscvDimensionOutput 2 2 1 1 result.state = 0 := by funext i; fin_cases i <;> decide
   have qualifies := ((certificate.covered 2 2 (by decide) (by decide) (by decide)).2 skew skew_admitted).2
-  change REQUIRED_SUCCESS_PROBABILITY ≤ Pr[fun r => r.exit = .success ∧
-    HermiteShortVector 1 1 skew (riscvDimensionOutput 2 2 1 1 r.state) |
-    Riscv.executeRandomized rvHaltImage 3 initial regions] at qualifies
+  change REQUIRED_SUCCESS_PROBABILITY ≤
+    Pr{let r ← Riscv.executeRandomized rvHaltImage 3 initial regions}[r.exit = .success ∧
+      HermiteShortVector 1 1 skew (riscvDimensionOutput 2 2 1 1 r.state)] at qualifies
   classical
-  rw [Riscv.executeRandomized_eq_pure_of_success _ _ _ success, probEvent_pure] at qualifies
+  rw [Riscv.executeRandomized_eq_pure_of_success _ _ _ success, prEvent_pure] at qualifies
   change REQUIRED_SUCCESS_PROBABILITY ≤ (if result.exit = .success ∧
     HermiteShortVector 1 1 skew (riscvDimensionOutput 2 2 1 1 result.state) then 1 else 0) at qualifies
   simp [zero, HermiteShortVector, REQUIRED_SUCCESS_PROBABILITY] at qualifies
@@ -261,12 +262,12 @@ example {n p k W S a b : Nat} {image : Riscv.Image} (h : RiscvPrefixCertificate 
 example {image : Riscv.Image} {W S a b : Nat} (h : RiscvPrefixCertificate 2 image W S a b) :
     let run := Riscv.executeRandomized image W (riscvDimensionInitial 2 image widthLimits S a b)
       (some (dimensionRegions 2 2 image S a b))
-    REQUIRED_SUCCESS_PROBABILITY ≤ Pr[fun r => r.exit = .success ∧
-      HermiteShortVector a b widthLimits (riscvDimensionOutput 2 2 a b r.state) | run] :=
+    REQUIRED_SUCCESS_PROBABILITY ≤ Pr{let r ← run}[r.exit = .success ∧
+      HermiteShortVector a b widthLimits (riscvDimensionOutput 2 2 a b r.state)] :=
   ((h.covered 2 2 (by decide) (by decide) (by decide)).2 widthLimits widthLimits_admitted).2
 
-example : Pr[fun i : Fin 100 => i.val < 99 | $ᵗ Fin 100] = REQUIRED_SUCCESS_PROBABILITY := by
-  rw [REQUIRED_SUCCESS_PROBABILITY, probEvent_uniformSample, Fintype.card_fin]
+example : Pr{let i ← $ᵗ Fin 100}[i.val < 99] = REQUIRED_SUCCESS_PROBABILITY := by
+  rw [REQUIRED_SUCCESS_PROBABILITY, SampleableType.prEvent_uniformSample, Fintype.card_fin]
   congr 2
 
 namespace Rand64Probability
@@ -347,16 +348,17 @@ private theorem success_iff (limit word : BitVec 64) :
   exact Nat.le_of_not_gt h
 
 private theorem chance (limit : BitVec 64) :
-    Pr[fun r => r.exit = .success | run limit] = ((2 ^ 64 - limit.toNat : Nat) : ℝ≥0∞) / 2 ^ 64 := by
-  rw [run_eq, probEvent_map]
-  have criterion : (fun r : Execution => r.exit = .success) ∘ result limit =
+    Pr{let r ← run limit}[r.exit = .success] = ((2 ^ 64 - limit.toNat : Nat) : ℝ≥0∞) / 2 ^ 64 := by
+  rw [run_eq, prEvent_map]
+  have criterion : (fun w => (result limit w).exit = .success) =
       (fun w : BitVec 64 => limit.toNat ≤ w.toNat) := by funext w; exact propext (success_iff limit w)
-  rw [criterion, probEvent_uniformSample, card_ge, ← FinEnum.card_eq_fintypeCard, FinEnum.card_bitVec]
+  rw [criterion, SampleableType.prEvent_uniformSample, card_ge, ← FinEnum.card_eq_fintypeCard,
+    FinEnum.card_bitVec]
   norm_num
 
 /-- The same instructions pass at 127/128 and fail at 63/64. -/
-example : REQUIRED_SUCCESS_PROBABILITY ≤ Pr[fun r => r.exit = .success | run (2 ^ 57)] ∧
-    ¬ REQUIRED_SUCCESS_PROBABILITY ≤ Pr[fun r => r.exit = .success | run (2 ^ 58)] := by
+example : REQUIRED_SUCCESS_PROBABILITY ≤ Pr{let r ← run (2 ^ 57)}[r.exit = .success] ∧
+    ¬ REQUIRED_SUCCESS_PROBABILITY ≤ Pr{let r ← run (2 ^ 58)}[r.exit = .success] := by
   rw [chance, chance]
   change REQUIRED_SUCCESS_PROBABILITY ≤ ((2^64 - 2^57 : Nat) : ℝ≥0∞) / 2^64 ∧
       ¬ REQUIRED_SUCCESS_PROBABILITY ≤ ((2^64 - 2^58 : Nat) : ℝ≥0∞) / 2^64

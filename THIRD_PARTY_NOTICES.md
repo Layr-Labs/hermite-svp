@@ -22,13 +22,14 @@ certificate uses VCVio's event probability to express the 99% success bound.
 The input-memory layout follows the byte-loading approach in
 `CommitGolf/Programs.lean`; the Hermite-SVP ABI and input family are defined here.
 
-The executor imports [riscv-zkvm](https://github.com/Verified-zkEVM/riscv-zkvm)
-at commit `4634e41b229da4256e4a1f1688b94133fffa4af0`, the same revision pinned by
-the inspected commit.golf version. Mathlib, riscv-zkvm, VCVio and their transitive
-dependencies are pinned in `lake-manifest.json`;
-their licenses remain with those repositories. Lean, its Comparator, and
-lean4export are downloaded or built at the versions in `.yukon/verify.py` and
-`.yukon/Dockerfile`; their licenses remain with their upstream projects.
+The executor uses riscv-zkvm v0.5.0 and VCVio v4.36.0. `lake-manifest.json`
+pins their exact revisions along with Mathlib and the transitive dependencies.
+Their licenses remain with the upstream repositories.
+[riscv-zkvm](https://github.com/Verified-zkEVM/riscv-zkvm/tree/v0.5.0) · [VCVio](https://github.com/Verified-zkEVM/VCVio/tree/v4.36.0)
+
+The verifier gets `leanexport` and Lake's Comparator from the Lean 4.36.0
+release pinned by `.yukon/Dockerfile` and `.yukon/verify.py`.
+[Lean release](https://github.com/leanprover/lean4/releases/tag/v4.36.0) · [Lean license](https://github.com/leanprover/lean4/blob/v4.36.0/LICENSE)
 
 The protected mathematical statement is in `theorem/Challenge.lean`, and the
 RV64IM executor is in `theorem/RiscvMachine.lean`.

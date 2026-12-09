@@ -163,8 +163,8 @@ def RiscvDimensionSolvesWithin (p k : Nat) (image : Riscv.Image) (W S a b : Nat)
     let run := Riscv.executeRandomized image W (riscvDimensionInitial p image basis S a b)
       (some (dimensionRegions p k image S a b))
     (∀ r ∈ support run, r.withinResources W) ∧
-      REQUIRED_SUCCESS_PROBABILITY ≤ Pr[fun r => r.exit = .success ∧
-        HermiteShortVector a b basis (riscvDimensionOutput p k a b r.state) | run]
+      REQUIRED_SUCCESS_PROBABILITY ≤ Pr{let r ← run}[r.exit = .success ∧
+        HermiteShortVector a b basis (riscvDimensionOutput p k a b r.state)]
 
 /-- One tuple certifies the same image and budgets through cutoff `n`.
 `p = n` covers the full `b(n)` input precision at each dimension. Smaller `p`

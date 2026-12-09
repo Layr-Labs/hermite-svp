@@ -39,29 +39,35 @@ set_option maxRecDepth 4096 in
 example : ∃ r ∈ support (executeRandomized twoDraws 7 (initialMachine.setReg .x5 2)),
     r.exit = .success ∧ r.cycles = 7 ∧ r.state.getReg .x6 = 42 ∧ r.state.getReg .x7 = 123 := by
   let s0 := initialMachine.setReg .x5 2
-  let s1 := (s0.setReg .x10 42).setPC 0x1004
+  let s1 := (s0.setReg .x10 42).setPC (s0.pc + 4)
   let s2 := execInstrBr s1 (.ADDI .x6 .x10 0)
-  let s3 := (s2.setReg .x10 123).setPC 0x100c
+  let s3 := (s2.setReg .x10 123).setPC (s2.pc + 4)
   let done := execute twoDraws 4 s3
   refine ⟨((done.charge 1).charge 1).charge 1, ?_, by decide⟩
   change _ ∈ support (($ᵗ BitVec 64) >>= _)
   refine (mem_support_bind_iff _ _ _).mpr ⟨42, by simp, ?_⟩
   refine (mem_support_bind_iff _ _ _).mpr ⟨(done.charge 1).charge 1, ?_, by simp⟩
-  change _ ∈ support ((fun r : Execution => r.charge 1) <$> executeRandomized twoDraws 5 s2)
-  rw [support_map]
+  have move : executeRandomized twoDraws 6 s1 =
+      (fun r : Execution => r.charge 1) <$> executeRandomized twoDraws 5 s2 := by
+    have pc : s1.pc = 0x1004 := by decide
+    have fetched : fetch twoDraws s1 = some (.base (.ADDI .x6 .x10 0)) := by
+      simp only [fetch, pc]
+      rfl
+    rw [executeRandomized, fetched]
+    rfl
+  rw [move, support_map]
   refine ⟨done.charge 1, ?_, rfl⟩
   have f2 : fetch twoDraws s2 = some (.base .ECALL) := by
     have pc : s2.pc = 0x1008 := by decide
     simp only [fetch, pc]
     rfl
   have sel2 : s2.getReg .x5 = 2 := by decide
-  rw [executeRandomized, f2, if_pos sel2]
+  rw [executeRandomized, f2, ite_eq_left sel2]
   change _ ∈ support (($ᵗ BitVec 64) >>= _)
   refine (mem_support_bind_iff _ _ _).mpr ⟨123, by simp, ?_⟩
   refine (mem_support_bind_iff _ _ _).mpr ⟨done, ?_, by simp⟩
-  change done ∈ support (executeRandomized twoDraws 4 s3)
   rw [executeRandomized_eq_pure_of_success _ _ _ (by decide)]
-  simp [done]
+  exact (mem_support_pure_iff _ _).mpr rfl
 
 example : ∀ r ∈ support (executeRandomized haltImage 1 (initialMachine.setReg .x5 2)),
     r.exit = .unfinished ∧ r.cycles = 1 := by
@@ -75,8 +81,9 @@ example : ∀ r ∈ support (executeRandomized haltImage 1 (initialMachine.setRe
 example : executeRandomized haltImage 1 (initialMachine.setReg .x5 3) =
     pure ({ exit := .failure, state := initialMachine.setReg .x5 3, cycles := 1 } : Execution) := by rfl
 
-example : decodeInstruction 0x00101073 = none := by
-  rfl
+-- Reject CSR instructions and ECALL/EBREAK encodings with a nonzero register field.
+example : [0x00101073, 0x00102073, 0x000000f3, 0x00008073, 0x001000f3].all
+    (fun word => (decodeInstruction word).isNone) = true := by decide
 
 example : (execute { code := [0x00100073], data := [] } 1 haltReady).exit = .failure := by
   decide
@@ -128,6 +135,13 @@ example : [0x02000033, 0x02001033, 0x02002033, 0x02003033, 0x0200003b].all
 example : [0x02004033, 0x02005033, 0x02006033, 0x02007033,
            0x0200403b, 0x0200503b, 0x0200603b, 0x0200703b].all
     (fun word => (decodeInstruction word).map instructionCycles == some 4) = true := by decide
+
+-- Native word instructions also carry the same prices when used directly in proofs.
+example (rd rs1 rs2 : Reg) : instructionCycles (.base (.MULW rd rs1 rs2)) = 2 ∧
+    instructionCycles (.base (.DIVW rd rs1 rs2)) = 4 ∧
+    instructionCycles (.base (.DIVUW rd rs1 rs2)) = 4 ∧
+    instructionCycles (.base (.REMW rd rs1 rs2)) = 4 ∧
+    instructionCycles (.base (.REMUW rd rs1 rs2)) = 4 := ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-! The reference's word-operation division-by-zero corrections are retained. -/
 
@@ -200,16 +214,15 @@ set_option maxRecDepth 4096 in
 example : ¬ ∀ r ∈ support (executeRandomized rareMultiply 5 randomReady (some regions)),
     r.withinResources 5 := by
   intro allPaths
-  let afterDraw := (randomReady.setReg .x10 0).setPC 0x1004
+  let afterDraw := (randomReady.setReg .x10 0).setPC (randomReady.pc + 4)
   let bad := execute rareMultiply 4 afterDraw (some regions)
   have inSupport : bad.charge 1 ∈
       support (executeRandomized rareMultiply 5 randomReady (some regions)) := by
     change _ ∈ support (($ᵗ BitVec 64) >>= _)
     refine (mem_support_bind_iff _ _ _).mpr ⟨0, by simp, ?_⟩
     refine (mem_support_bind_iff _ _ _).mpr ⟨bad, ?_, by simp⟩
-    change bad ∈ support (executeRandomized rareMultiply 4 afterDraw (some regions))
     rw [executeRandomized_eq_pure_of_success _ _ _ (by decide)]
-    simp [bad]
+    exact (mem_support_pure_iff _ _).mpr rfl
   have denied : ¬ (bad.charge 1).withinResources 5 := by unfold Execution.withinResources; decide
   exact denied (allPaths _ inSupport)
 
