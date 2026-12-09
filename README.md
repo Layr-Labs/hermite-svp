@@ -1,6 +1,6 @@
 # Hermite-SVP on RISC-V
 
-Certify one RV64IM program at one lattice dimension $n$, from 2 through 1024. The dimension selects the leaderboard. Within that dimension, the Pareto frontier minimizes **cycles $W$**, **peak total space $S$ in bits**, and **length multiplier $\gamma$**. A certificate at dimension 400 covers dimension 400 only. The same program can earn a different point in another dimension with a separate claim and proof. [Lean contract](theorem/Challenge.lean) · [Manifest](benchmark.json)
+Certify one RV64IM program at one lattice dimension $n$, from 2 through 1024. Each dimension has its own Yukon track, `dim-2` through `dim-1024`. Within that track, the Pareto frontier minimizes **cycles $W$**, **peak total space $S$ in bits**, and **length multiplier $\gamma$**. A certificate at dimension 400 covers dimension 400 only. The same program can earn a point on another track with a separate claim and proof. [Lean contract](theorem/Challenge.lean) · [Manifest](benchmark.json)
 
 ## What the proof guarantees
 
@@ -71,7 +71,20 @@ Integer multiplication, division and remainder cost four cycles. Other ordinary 
 
 ## Make a submission
 
-Edit `submission/`. Supply the exact instruction words and embedded bytes in `programs.json`, the tuple in `claim.json`, and its proof in `RiscvMain.lean`. Supporting proofs can go under `submission/Submission/`. For the trusted input-buffer lemmas, use `import InputLayout`. For the deterministic certificate bridge, use `import DeterministicCertificate`. The expanded submission limit is 32 MiB. [Trusted helper theorems](theorem/helper_theorems/)
+Choose a track and edit its directory, for example `submission/dim-400/`. Create that directory for the first entry at an unsolved dimension. Supply the exact instruction words and embedded bytes in `programs.json`, the tuple in `claim.json`, and its proof in `RiscvMain.lean`. Supporting proofs can go under `Submission/` inside the same directory. The claimed `n` must match the selected track. For the trusted input-buffer lemmas, use `import InputLayout`. For the deterministic certificate bridge, use `import DeterministicCertificate`. The expanded submission limit is 32 MiB. [Trusted helper theorems](theorem/helper_theorems/)
+
+From a Yukon checkout, `yukon switch` selects the track while preserving your Git branch and worktree. For dimension 400, run these commands.
+
+```sh
+yukon switch dim-400
+mkdir -p submission/dim-400
+# Write programs.json, claim.json and RiscvMain.lean in submission/dim-400/.
+yukon setup --track dim-400
+yukon run --track dim-400
+yukon submit --track dim-400
+```
+
+The checked-in dimension-2 starter uses this claim.
 
 ```json
 {"n": 2, "W": 16, "S": 2880, "gammaNumerator": 1048576, "gammaDenominator": 1}
@@ -88,7 +101,7 @@ The same 40-byte deterministic starter copies the first basis column, which is n
 | 2 | 16 | 2,880 | 1,048,576/1 |
 | 4 | 28 | 3,776 | 1,048,576/1 |
 
-Both dimensions use one limb for input and output at this multiplier. For dimension 4 the space claim is `33*64 + 8*(40 + 136 + 32) = 3776`. To submit the second point, set `n`, `W`, `S` to `4`, `28`, `3776` in `claim.json` and set `n`, `cycleBound`, `spaceBound` to the corresponding values in `RiscvMain.lean`. Both points use identical `programs.json` bytes. [Starter proof](submission/RiscvMain.lean) · [Program image](submission/programs.json)
+Both dimensions use one limb for input and output at this multiplier. For dimension 4 the space claim is `33*64 + 8*(40 + 136 + 32) = 3776`. The two directories contain identical `programs.json` bytes and their respective claims. The other 1,021 tracks start with an empty frontier. Their pinned import baselines report `scores: null` and earn no score. The first scored entry in each of those dimensions needs its own certificate. [Dimension 2 starter](submission/dim-2/) · [Dimension 4 starter](submission/dim-4/)
 
 ## Build and verify
 
@@ -96,11 +109,15 @@ Both dimensions use one limb for input and output at this multiplier. For dimens
 lake exe cache get
 lake build
 python3 -m unittest discover -s .yukon -p 'test_*.py'
-python3 .yukon/verify.py check-submission
-python3 .yukon/generate_artifact.py
-lake build +RiscvMain:olean
+python3 .yukon/generate_manifest.py --check
+track=dim-4
+python3 .yukon/verify.py check-submission --track "$track"
+python3 .yukon/generate_artifact.py --track "$track"
+lake -f ".yukon/$track/lakefile.toml" build +RiscvMain:olean
 ```
 
-Official verification requires Linux x86-64, Docker and Bubblewrap. Run `yukon setup` and `yukon run` from a Yukon checkout, or `bash .yukon/setup.sh` followed by `bash .yukon/run.sh` in a plain Git checkout. The judge compiles the candidate and reference in separate containers. Acceptance produces `.yukon/accepted.json` with the verified routing dimension, image digest and exact claim. `.yukon/score.json` carries `metrics.n` and scores `[W, S, gamma]`. When a space bound or length multiplier cannot be represented exactly as a binary64 score, the verifier rounds that coordinate up to the next representable value. Both the receipt and score metrics preserve `spaceBitsExact` and the original gamma numerator and denominator as decimal strings. The JSON claim may occupy up to 4,096 bytes and its positive fraction must have a finite upper binary64 score. One manifest and one verifier serve all dimensions. [Verifier](.yukon/verify.py) · [Scoring workflow](.github/workflows/benchmark.yml)
+Official verification requires Linux x86-64, Docker and Bubblewrap. In a plain Git checkout, run `bash .yukon/setup.sh --track "$track"` followed by `bash .yukon/run.sh --track "$track"`. The judge compiles the candidate and reference in separate containers. For `dim-4`, acceptance writes `.yukon/dim-4/accepted.json` with the verified dimension, image digest and exact claim. `.yukon/dim-4/dim-4-score.json` carries `metrics.n` and scores `[W, S, gamma]`. When a space bound or length multiplier cannot be represented exactly as a binary64 score, the verifier rounds that coordinate up to the next representable value. Both the receipt and score metrics preserve `spaceBitsExact` and the original gamma numerator and denominator as decimal strings. The JSON claim may occupy up to 4,096 bytes and its positive fraction must have a finite upper binary64 score. [Verifier](.yukon/verify.py) · [Scoring workflow](.github/workflows/benchmark.yml)
+
+Yukon imports the schema-v2 manifest as one challenge and queues one baseline run per track. A submission runs only on its selected track. All tracks share the Lean contract, Comparator and workflow. Regenerate the manifest with `python3 .yukon/generate_manifest.py` after changing the track configuration. [Manifest generator](.yukon/generate_manifest.py)
 
 [Third-party notices](THIRD_PARTY_NOTICES.md) · [License](LICENSE)

@@ -89,7 +89,7 @@ class RiscvArtifact:
         data_lines, data_root = packed_declarations(self.data, "data")
         return "\n".join([
             "import Challenge", "",
-            "/-! Generated from the validated submission/programs.json.",
+            "/-! Generated from the selected track's validated programs.json.",
             "Code entries are exact 32-bit instruction words; data entries are bytes. -/",
             "namespace HermiteSVP.RiscvArtifact", "",
             *code_lines, *data_lines, "",

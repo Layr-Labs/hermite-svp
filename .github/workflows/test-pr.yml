@@ -3,6 +3,11 @@ name: Test PR
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      track:
+        description: Dimension to verify (defaults to both starter proofs)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -13,25 +18,32 @@ concurrency:
 
 jobs:
   scope:
-    # Yukon opens a PR before dispatching the official run for the same commit.
-    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'submissions/')
     runs-on: blacksmith-16vcpu-ubuntu-2404
     timeout-minutes: 10
     outputs:
-      delegated: ${{ steps.scope.outputs.delegated }}
+      batches: ${{ steps.scope.outputs.batches }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Check whether the official Yukon run covers this PR
+      - name: Test the shared harness
+        run: python3 -m unittest discover -s .yukon -p 'test_*.py'
+      - name: Select the dimensions to verify
         id: scope
+        env:
+          INPUT_TRACK: ${{ inputs.track }}
         run: python3 .yukon/pr_scope.py
 
   verify:
     needs: scope
-    if: ${{ !cancelled() && (needs.scope.result == 'skipped' || needs.scope.outputs.delegated == 'false') }}
+    if: needs.scope.outputs.batches != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        tracks: ${{ fromJSON(needs.scope.outputs.batches) }}
     uses: ./.github/workflows/benchmark.yml
     with:
-      require_receipt: true
+      pr_tracks: ${{ matrix.tracks }}

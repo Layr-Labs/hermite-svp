@@ -23,6 +23,7 @@ import urllib.request
 import uuid
 
 from artifact import load_artifact, read_regular_file, reject_json_constant, unique_json_object
+from tracks import get_track
 
 ROOT = Path(__file__).resolve().parent.parent
 JUDGE_VERSION = "4.36.0"
@@ -31,7 +32,7 @@ JUDGE = ROOT / f".yukon/tools/lean-{JUDGE_VERSION}-linux"
 TEMPLATE = ".yukon/RiscvReference.lean.in"
 COMPARATOR = ".yukon/comparator-riscv.json"
 FIXED_FILES = (
-    ".yukon/Dockerfile", ".yukon/verify.py", ".yukon/export.py",
+    ".yukon/Dockerfile", ".yukon/verify.py", ".yukon/tracks.py", ".yukon/export.py",
     ".yukon/artifact.py", ".yukon/generate_artifact.py", ".yukon/export-primitives.txt",
     "lean-toolchain", "lakefile.toml", "lake-manifest.json",
     "benchmark.json", "LICENSE", "THIRD_PARTY_NOTICES.md",
@@ -59,7 +60,7 @@ def read_claim(path):
     limits = {"n": (2, 1024), "W": (1, MAX_CYCLE_BOUND), "S": (1, MAX_SPACE_BOUND)}
     keys = [*limits, "gammaNumerator", "gammaDenominator"]
     if type(claim) is not dict or claim.keys() != set(keys):
-        raise ValueError(f"submission/claim.json must contain exactly {', '.join(keys)}.")
+        raise ValueError(f"claim.json must contain exactly {', '.join(keys)}.")
     for name, (low, high) in limits.items():
         if type(claim[name]) is not int or not low <= claim[name] <= high:
             raise ValueError(f"{name} must be an integer from {low} through {high}.")
@@ -108,16 +109,21 @@ def pareto_scores(claim):
     return [claim["W"], space, gamma_score(claim)]
 
 
-def evaluation_fields():
-    """Use the same default scoring and validity policies as the public manifest."""
+def evaluation_fields(track):
+    """Both dispatched policies must select the same dimension as the verifier."""
     raw = os.environ.get("YUKON_EVALUATION")
     if not raw:
         return {"scores": True, "validity": True}
     request = json.loads(raw, object_pairs_hook=unique_json_object,
                          parse_constant=reject_json_constant)
-    if (type(request) is not dict or request.get("policies") != {"scoring": None, "validity": None}
-            or request.get("admission") is not None or "retained_result" in request):
+    if type(request) is not dict or request.get("admission") is not None or "retained_result" in request:
         raise ValueError("Unsupported Yukon evaluation policy or admission.")
+    policies = request.get("policies")
+    if (type(policies) is not dict or set(policies) != {"scoring", "validity"}
+            or any(type(policy) is not dict or set(policy) != {"n"}
+                   or type(policy["n"]) is not int or policy["n"] != track.dimension
+                   for policy in policies.values())):
+        raise ValueError(f"Yukon's scoring and validity policies must both select {track.name}.")
     fields = request.get("fields")
     if (type(fields) is not dict or set(fields) != {"scores", "validity"}
             or any(type(value) is not bool for value in fields.values()) or not any(fields.values())):
@@ -173,19 +179,21 @@ def fixed_files():
             + source_files(ROOT / "theorem") + source_files(ROOT / "tests"))
 
 
-def read_submission(source):
+def read_submission(source, track):
     """Only malformed candidate sources or manifests establish invalidity here."""
     try:
         sources = source_files(source, require_main=True)
         claim = read_claim(source / "claim.json")
+        if claim["n"] != track.dimension:
+            raise ValueError(f"{track.name} requires n = {track.dimension}, but claim.json specifies {claim['n']}.")
         delivered = load_artifact(source / "programs.json")
     except ValueError as error:
         raise InvalidSubmission(str(error)) from error
     return sources, claim, delivered
 
 
-def check_submission():
-    _, claim, delivered = read_submission(ROOT / "submission")
+def check_submission(track):
+    _, claim, delivered = read_submission(ROOT / track.source, track)
     return {"claim": claim, "program_sha256": delivered.digest}
 
 
@@ -250,7 +258,7 @@ def container(image, command, *, source=None, reference=None, artifact=None, bui
         "--env=LEAN_ABORT_ON_PANIC=1", "--env=XDG_CACHE_HOME=/tmp/cache",
     ]
     if source is not None:
-        args += ["--mount", f"type=bind,src={source},dst=/workspace/submission,readonly"]
+        args += ["--mount", f"type=bind,src={source},dst=/workspace/submission/dim-2,readonly"]
     if reference is not None:
         args += ["--mount",
                  f"type=bind,src={reference},dst=/workspace/.yukon/reference-generated,readonly"]
@@ -269,7 +277,6 @@ def container(image, command, *, source=None, reference=None, artifact=None, bui
 
 def setup():
     state_path = ROOT / ".yukon/image.json"
-    state_path.unlink(missing_ok=True)
     prerequisites()
     install_judge()
     with tempfile.TemporaryDirectory(prefix="hermite-verifier-image-") as temporary:
@@ -294,6 +301,7 @@ def setup():
 
 
 def write_json_atomic(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent,
                                      delete=False, prefix=f"{path.stem}-") as output:
         json.dump(value, output, indent=2)
@@ -301,13 +309,13 @@ def write_json_atomic(path, value):
     os.replace(output.name, path)
 
 
-def clear_results():
-    (ROOT / ".yukon/accepted.json").unlink(missing_ok=True)
-    (ROOT / ".yukon/score.json").unlink(missing_ok=True)
+def clear_results(track):
+    (ROOT / track.receipt).unlink(missing_ok=True)
+    (ROOT / track.score).unlink(missing_ok=True)
 
 
-def verify():
-    clear_results()
+def verify(track):
+    clear_results(track)
     prerequisites()
     state = json.loads((ROOT / ".yukon/image.json").read_text())
     if state.get("fingerprint") != fingerprint():
@@ -316,15 +324,15 @@ def verify():
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
         raise RuntimeError("Setup must record an immutable Docker image ID.")
     try:
-        source_files(ROOT / "submission", require_main=True)
+        source_files(ROOT / track.source, require_main=True)
     except ValueError as error:
         raise InvalidSubmission(str(error)) from error
     with tempfile.TemporaryDirectory(prefix="hermite-submission-") as temporary:
         directory = Path(temporary)
         directory.chmod(0o755)
         source = directory / "candidate"
-        shutil.copytree(ROOT / "submission", source, symlinks=True)
-        sources, claim, delivered = read_submission(source)
+        shutil.copytree(ROOT / track.source, source, symlinks=True)
+        sources, claim, delivered = read_submission(source, track)
         source_digest = hashlib.sha256()
         for path in sources:
             source_digest.update(str(path.relative_to(source)).encode() + b"\0")
@@ -391,7 +399,7 @@ def verify():
             raise
         result = {
             "accepted": True, "claim": claim,
-            "routing": {"n": claim["n"]},
+            "routing": {"n": track.dimension},
             "spaceBitsExact": str(claim["S"]),
             "gamma": {"numerator": str(claim["gammaNumerator"]),
                       "denominator": str(claim["gammaDenominator"])},
@@ -405,16 +413,16 @@ def verify():
             "solution_export_sha256": file_sha256(solution_export),
             "comparator_version": JUDGE_VERSION,
         }
-        write_json_atomic(ROOT / ".yukon/accepted.json", result)
+        write_json_atomic(ROOT / track.receipt, result)
         return result
 
 
-def benchmark():
+def benchmark(track):
     """Recheck the proof even when Yukon asks only for its Pareto coordinates."""
-    clear_results()
-    fields = evaluation_fields()
+    clear_results(track)
+    fields = evaluation_fields(track)
     try:
-        receipt = verify()
+        receipt = verify(track)
     except InvalidSubmission as error:
         if not fields["validity"]:
             raise
@@ -442,7 +450,7 @@ def benchmark():
             payload["valid"] = True
         if fields["scores"]:
             payload["scores"] = pareto_scores(claim)
-    write_json_atomic(ROOT / ".yukon/score.json", payload)
+    write_json_atomic(ROOT / track.score, payload)
     return payload
 
 
@@ -450,10 +458,16 @@ if __name__ == "__main__":
     try:
         parser = argparse.ArgumentParser()
         parser.add_argument("action", choices=("setup", "verify", "benchmark", "check-submission"))
+        parser.add_argument("--track", metavar="dim-N", help="Dimension track from dim-2 through dim-1024")
         args = parser.parse_args()
-        action = {"setup": setup, "verify": verify, "benchmark": benchmark,
-                  "check-submission": check_submission}[args.action]
-        result = action()
+        if args.action != "setup" and args.track is None:
+            parser.error(f"{args.action} requires --track dim-N")
+        track = get_track(args.track) if args.track is not None else None
+        if args.action == "setup":
+            result = setup()
+        else:
+            action = {"verify": verify, "benchmark": benchmark, "check-submission": check_submission}[args.action]
+            result = action(track)
         if result is not None:
             print(json.dumps(result, indent=2))
     except (OSError, ValueError, KeyError, IndexError, RuntimeError,
