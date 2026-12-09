@@ -20,7 +20,7 @@ TEMPLATE = ("def n : Nat := 2 -- yukon:dimension\n"
             "def spaceBound : Nat := 1 -- yukon:space-bound\n"
             "def gammaNumerator : Nat := 1 -- yukon:gamma-numerator\n"
             "def gammaDenominator : Nat := 1 -- yukon:gamma-denominator\n"
-            "theorem certificate : RiscvDimensionCertificate n image cycleBound spaceBound "
+            "theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound "
             "gammaNumerator gammaDenominator := by\n")
 IMAGE = "sha256:" + "a" * 64
 CLAIM = {"n": 8, "W": 13835494, "S": 41728, "gammaNumerator": 4, "gammaDenominator": 3}
@@ -102,7 +102,7 @@ class ClaimTests(unittest.TestCase):
                 self.read(json.dumps({name: value for name, value in CLAIM.items() if name != field}))
 
     def test_trusted_reference_binds_dimension_and_all_scores(self):
-        template = "def other : Nat := 1\n" + TEMPLATE
+        template = "def other : Nat := 1\n" + (verifier.ROOT / verifier.TEMPLATE).read_text()
         claim = {**CLAIM, "gammaNumerator": 10**18 - 1, "gammaDenominator": 10**18}
         reference = verifier.specialize_reference(template, claim)
         self.assertIn("def other : Nat := 1\n", reference)
@@ -122,7 +122,7 @@ class ClaimTests(unittest.TestCase):
         self.assertIn("import Challenge", template)
         self.assertIn("import RiscvArtifact", template)
         reference = verifier.specialize_reference(template, {**CLAIM, "n": 1024, "W": 987})
-        self.assertIn("RiscvDimensionCertificate n image cycleBound spaceBound gammaNumerator gammaDenominator", reference)
+        self.assertIn("RiscvPrefixCertificate n image cycleBound spaceBound gammaNumerator gammaDenominator", reference)
         self.assertIn("def n : Nat := 1024 -- yukon:dimension", reference)
         self.assertIn("def cycleBound : Nat := 987 -- yukon:cycle-bound", reference)
         self.assertIn("def gammaNumerator : Nat := 4 -- yukon:gamma-numerator", reference)

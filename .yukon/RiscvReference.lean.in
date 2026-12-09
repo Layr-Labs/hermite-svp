@@ -17,7 +17,7 @@ def gammaNumerator : Nat := 1 -- yukon:gamma-numerator
 
 def gammaDenominator : Nat := 1 -- yukon:gamma-denominator
 
-theorem certificate : RiscvDimensionCertificate n image cycleBound spaceBound gammaNumerator gammaDenominator := by
+theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound gammaNumerator gammaDenominator := by
   sorry
 
 theorem image_matches_artifact : image = RiscvArtifact.image := by

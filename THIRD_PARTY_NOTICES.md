@@ -9,7 +9,7 @@ design and Apache-2.0-licensed infrastructure.
 The `.yukon/` Docker/Bubblewrap verifier and workflow structure are adapted from
 the related [Gaussian-heuristic challenge](https://github.com/Layr-Labs/gaussian-heuristic).
 This version binds the delivered RISC-V image to its Lean proof and scores
-the cycle bound, total space and Gaussian-heuristic length multiplier at the certified dimension.
+the cycle bound, total space and determinant-relative length multiplier across all dimensions through the certified cutoff.
 
 `theorem/RiscvMachine.lean` adapts the RV64IM interpreter in
 [`CommitGolf/Riscv.lean`](https://github.com/Layr-Labs/commit.golf/blob/181f74f6b24a913bdca4ea4488709f4b1e8eade7/CommitGolf/Riscv.lean).

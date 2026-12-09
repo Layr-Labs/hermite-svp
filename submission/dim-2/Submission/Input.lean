@@ -65,14 +65,14 @@ theorem GuardedRuns.halt_success {regions : MemoryRegions} {image : Image} {star
   rw [run, execute_guarded_halt_success regions image finish extra fetched halt status]
   rfl
 
-/-- In the starter's two dimensions each entry is encoded by one signed limb. -/
-theorem initial_firstColumn {n : Nat} (image : Image) (basis : Basis n)
-    (dims : n = 2 ∨ n = 4) (S : Nat) (i : Fin n) :
-    (riscvDimensionInitial image basis S 1048576 1).getMem
+/-- Through cutoff four the input format uses one signed limb per entry. -/
+theorem initial_firstColumn {p n : Nat} (image : Image) (basis : Basis n)
+    (hn : n ≤ p) (hp : p ≤ 4) (S : Nat) (i : Fin n) :
+    (riscvDimensionInitial p image basis S 262144 1).getMem
       (BitVec.ofNat 64 (DIMENSION_INPUT_BASE + 8 * (1 + n * i.val))) =
         BitVec.ofInt 64 (basis i ⟨0, Nat.zero_lt_of_lt i.isLt⟩) := by
-  have width : inputLimbs n = 1 := by rcases dims with rfl | rfl <;> decide
-  have limb := dimensionInitial_limb (by omega : n ≤ 1024) image basis S 1048576 1 i
+  have width : inputLimbs p = 1 := by interval_cases p <;> decide
+  have limb := dimensionInitial_limb (by omega : p ≤ 1024) hn image basis S 262144 1 i
     ⟨0, Nat.zero_lt_of_lt i.isLt⟩ 0 (by omega)
   simpa only [width, Nat.add_zero, Nat.mul_one, Nat.add_comm 1, signedLimb] using limb
 

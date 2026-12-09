@@ -1,4 +1,4 @@
-"""Verify a RISC-V program's fixed dimension, cycle, space and length guarantees.
+"""Verify a RISC-V program's cycle, space and length guarantees through its dimension cutoff.
 
 Adapted from the Gaussian-heuristic Docker verifier and commit.golf's program
 artifact binding.
@@ -72,7 +72,7 @@ def read_claim(path):
 
 
 def specialize_reference(template, claim):
-    """Bind the dimension and every score coordinate to the trusted theorem."""
+    """Bind the cutoff and every score coordinate to the trusted theorem."""
     for name, marker, key in (
         ("n", "dimension", "n"),
         ("cycleBound", "cycle-bound", "W"),
@@ -110,7 +110,7 @@ def pareto_scores(claim):
 
 
 def evaluation_fields(track):
-    """Both dispatched policies must select the same dimension as the verifier."""
+    """Both dispatched policies must select the same cutoff as the verifier."""
     raw = os.environ.get("YUKON_EVALUATION")
     if not raw:
         return {"scores": True, "validity": True}
