@@ -53,11 +53,11 @@ If `S < fixed_bits` the claim fails. Otherwise the machine reserves `floor((S - 
 | Input | `0x200000` | `input_bytes` | Read and write |
 | Output | `input_base + input_bytes` | `output_bytes` | Read and write |
 | Scratch | `output_base + output_bytes` | `R` | Read and write |
-| Embedded data | `16 * floor((2^36 - data_bytes) / 16)` | `data_bytes` | Read only |
+| Embedded data | `16 * floor((2^64 - data_bytes) / 16)` | `data_bytes` | Read only |
 
-Each interval includes its base and excludes its end. The scratch end must be at or below the embedded-data base. Every fetch, load and store must fit wholly within one region that permits it. The 64 GiB address space has inaccessible gaps, including alignment padding. Subword instructions retain their natural alignment requirements. A misaligned access wholly inside an allowed region is an ordinary machine fault. An access outside a permitted region violates the space guarantee.
+The modeled RV64 byte addresses run from `0` through `0xffffffffffffffff` ($2^{64}$ bytes, or 16 EiB). Each region includes its base and excludes its end. The scratch end must be at or below the embedded-data base. Every fetch, load and store must fit wholly within one region that permits it. Range checks use integer byte counts, so an access cannot straddle the top of memory and continue at zero. Gaps between regions and alignment padding remain inaccessible. Subword instructions retain their natural alignment requirements. A misaligned access wholly inside an allowed region is an ordinary machine fault. An access outside a permitted region violates the space guarantee.
 
-At entry, `pc` points at the first instruction, `sp` (`x2`) points at embedded data, and the argument registers have the following values. Output, scratch and unspecified registers start at zero.
+At entry, `pc` points at the first instruction. For a nonempty embedded-data region, `sp` (`x2`) points to its base. With empty embedded data, scratch may extend to the exclusive endpoint $2^{64}$, whose RV64 register value is zero. A zero `sp` grants no access to address zero. The argument registers have the following values. Output, scratch and unspecified registers start at zero.
 
 | Register | Value |
 | --- | --- |
@@ -101,6 +101,6 @@ python3 .yukon/generate_artifact.py
 lake build +RiscvMain:olean
 ```
 
-Official verification requires Linux x86-64, Docker and Bubblewrap. Run `yukon setup` and `yukon run` from a Yukon checkout, or `bash .yukon/setup.sh` followed by `bash .yukon/run.sh` in a plain Git checkout. The judge compiles the candidate and reference in separate containers. Acceptance produces `.yukon/accepted.json` with the verified routing dimension, image digest, and exact fraction. `.yukon/score.json` carries `metrics.n` and scores `[W, S, gamma]`. The numeric gamma score rounds upward if necessary for Yukon’s binary64 format. The JSON claim may occupy up to 4,096 bytes and its positive fraction must have a finite upper binary64 score. The receipt preserves the original numerator and denominator as decimal strings. One manifest and one verifier serve all dimensions. [Verifier](.yukon/verify.py) · [Scoring workflow](.github/workflows/benchmark.yml)
+Official verification requires Linux x86-64, Docker and Bubblewrap. Run `yukon setup` and `yukon run` from a Yukon checkout, or `bash .yukon/setup.sh` followed by `bash .yukon/run.sh` in a plain Git checkout. The judge compiles the candidate and reference in separate containers. Acceptance produces `.yukon/accepted.json` with the verified routing dimension, image digest and exact claim. `.yukon/score.json` carries `metrics.n` and scores `[W, S, gamma]`. When a space bound or length multiplier cannot be represented exactly as a binary64 score, the verifier rounds that coordinate up to the next representable value. Both the receipt and score metrics preserve `spaceBitsExact` and the original gamma numerator and denominator as decimal strings. The JSON claim may occupy up to 4,096 bytes and its positive fraction must have a finite upper binary64 score. One manifest and one verifier serve all dimensions. [Verifier](.yukon/verify.py) · [Scoring workflow](.github/workflows/benchmark.yml)
 
 [Third-party notices](THIRD_PARTY_NOTICES.md) · [License](LICENSE)

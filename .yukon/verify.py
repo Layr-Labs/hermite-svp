@@ -39,7 +39,7 @@ FIXED_FILES = (
 )
 TIMEOUT = 900
 MAX_CYCLE_BOUND = 2**48
-MAX_SPACE_BOUND = 8 * 2**36 + 33 * 64 + 7
+MAX_SPACE_BOUND = 8 * 2**64 + 33 * 64 + 7
 MAX_SUBMISSION_BYTES = 32 * 1024 * 1024
 MAX_SOURCE_FILES = 1000
 
@@ -86,22 +86,26 @@ def specialize_reference(template, claim):
     return template
 
 
-def gamma_score(claim):
-    """The smallest finite binary64 at least as large as the proven multiplier."""
-    exact = Fraction(claim["gammaNumerator"], claim["gammaDenominator"])
+def upper_binary64_score(exact, name):
+    """Round a certified upper bound up to the nearest finite leaderboard value."""
     try:
         upper = float(exact)
     except OverflowError as error:
-        raise ValueError("gamma exceeds Yukon's finite Pareto score range.") from error
-    if Fraction.from_float(upper) < exact:
+        raise ValueError(f"{name} exceeds Yukon's finite Pareto score range.") from error
+    if upper < exact:
         upper = math.nextafter(upper, math.inf)
     if not math.isfinite(upper):
-        raise ValueError("gamma exceeds Yukon's finite Pareto score range.")
+        raise ValueError(f"{name} exceeds Yukon's finite Pareto score range.")
     return upper
 
 
+def gamma_score(claim):
+    return upper_binary64_score(Fraction(claim["gammaNumerator"], claim["gammaDenominator"]), "gamma")
+
+
 def pareto_scores(claim):
-    return [claim["W"], claim["S"], gamma_score(claim)]
+    space = int(upper_binary64_score(claim["S"], "S"))
+    return [claim["W"], space, gamma_score(claim)]
 
 
 def evaluation_fields():
@@ -388,6 +392,7 @@ def verify():
         result = {
             "accepted": True, "claim": claim,
             "routing": {"n": claim["n"]},
+            "spaceBitsExact": str(claim["S"]),
             "gamma": {"numerator": str(claim["gammaNumerator"]),
                       "denominator": str(claim["gammaDenominator"])},
             "source_sha256": source_digest.hexdigest(),
@@ -422,6 +427,7 @@ def benchmark():
             "n": receipt["routing"]["n"],
             "W": claim["W"],
             "S": claim["S"],
+            "spaceBitsExact": receipt["spaceBitsExact"],
             "gammaNumerator": receipt["gamma"]["numerator"],
             "gammaDenominator": receipt["gamma"]["denominator"],
             "programBytes": receipt["program_bytes"],
