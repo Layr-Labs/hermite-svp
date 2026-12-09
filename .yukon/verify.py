@@ -5,6 +5,7 @@ artifact binding.
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import errno
 from fractions import Fraction
 import hashlib
@@ -43,6 +44,18 @@ MAX_CYCLE_BOUND = 2**48
 MAX_SPACE_BOUND = 8 * 2**64 + 33 * 64 + 7
 MAX_SUBMISSION_BYTES = 32 * 1024 * 1024
 MAX_SOURCE_FILES = 1000
+CANDIDATE_MOUNT = "submission/dim-2"
+# Pinned Lean parser, elaborator and tactic diagnostics. I/O and toolchain
+# errors can also carry a source position, so a position alone is insufficient.
+LEAN_SOURCE_ERROR = re.compile(
+    r"(?:unexpected (?:token|identifier|end of input|command)|unterminated (?:string|comment)|"
+    r"(?:application )?type mismatch|function expected|invalid (?:field|argument|pattern|constructor)|"
+    r"unknown (?:identifier|constant|namespace|tactic)|failed to synthesize|"
+    r"unsolved goals|no goals to be solved|tactic(?: [`'][^`']+[`'])? failed|[`'][^`']+[`'] tactic failed|"
+    r"omega could not prove the goal|linarith failed to find a contradiction|"
+    r"(?:`d?simp`|simp_all) made no progress|failed to rewrite using equation theorems)\b",
+    re.IGNORECASE,
+)
 
 
 class InvalidSubmission(ValueError):
@@ -258,7 +271,7 @@ def container(image, command, *, source=None, reference=None, artifact=None, bui
         "--env=LEAN_ABORT_ON_PANIC=1", "--env=XDG_CACHE_HOME=/tmp/cache",
     ]
     if source is not None:
-        args += ["--mount", f"type=bind,src={source},dst=/workspace/submission/dim-2,readonly"]
+        args += ["--mount", f"type=bind,src={source},dst=/workspace/{CANDIDATE_MOUNT},readonly"]
     if reference is not None:
         args += ["--mount",
                  f"type=bind,src={reference},dst=/workspace/.yukon/reference-generated,readonly"]
@@ -314,6 +327,64 @@ def clear_results(track):
     (ROOT / track.score).unlink(missing_ok=True)
 
 
+def candidate_build_reason(stream, track, files):
+    """Read Lake 4.36's build log. Every failed target must have a submitted source diagnostic."""
+    errors = {}
+    failed = set()
+    other_error = in_summary = False
+    # Lean messages may contain arbitrarily long lines. Keep just the start for
+    # classification and forward the full log to Actions in bounded chunks.
+    while first := stream.readline(8192):
+        chunk = first
+        while chunk:
+            sys.stdout.buffer.write(chunk)
+            if chunk.endswith(b"\n"):
+                break
+            chunk = stream.readline(65536)
+        line = first.decode("utf-8", errors="replace").rstrip("\r\n")
+        if line == "Some required targets logged failures:":
+            in_summary = True
+        elif in_summary:
+            if line.startswith("- ") and line[2:] in errors:
+                failed.add(line[2:])
+            else:
+                other_error = True
+        elif line.startswith("error: "):
+            match = re.fullmatch(r"error: (.+\.lean):([0-9]+):([0-9]+): (.+)", line)
+            if match is None or match[1] not in files or not LEAN_SOURCE_ERROR.match(match[4]):
+                # Includes an unexpected Lean process exit or an infrastructure error.
+                other_error = True
+                continue
+            relative = files[match[1]]
+            module = ".".join(relative.with_suffix("").parts)
+            reason = f"Lean compilation failed at {track.source}/{relative}:{match[2]}:{match[3]}: {match[4]}"
+            errors.setdefault(module, reason[:4000])
+    sys.stdout.buffer.flush()
+    if failed and failed == errors.keys() and not other_error:
+        return next(iter(errors.values()))
+    return None
+
+
+def build_candidate(image, track, source, sources, artifact, build):
+    files = {f"{CANDIDATE_MOUNT}/{path.relative_to(source)}": path.relative_to(source)
+             for path in sources if path.suffix == ".lean"}
+    # Read stdout while Docker runs, including on timeout. Stderr stays in the
+    # job log. Only an ordinary failed build with attributable errors is a verdict.
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, "rb") as output, ThreadPoolExecutor(max_workers=1) as reader:
+        reason = reader.submit(candidate_build_reason, output, track, files)
+        try:
+            with os.fdopen(write_fd, "wb", buffering=0) as log:
+                container(image, ["lake", "--quiet", "--no-ansi", "build", "+RiscvMain:olean"],
+                          source=source, artifact=artifact, build=build, writable_build=True, stdout=log)
+        except subprocess.CalledProcessError as error:
+            diagnostic = reason.result()
+            if error.returncode == 1 and diagnostic:
+                raise InvalidSubmission(diagnostic) from error
+            raise
+        reason.result()
+
+
 def verify(track):
     clear_results(track)
     prerequisites()
@@ -366,8 +437,7 @@ def verify(track):
             container(image, ["python3", "/opt/export.py", "RiscvReference"],
                       reference=reference, artifact=artifact, build=reference_build,
                       stdout=output)
-        container(image, ["lake", "build", "+RiscvMain:olean"],
-                  source=source, artifact=artifact, build=build, writable_build=True)
+        build_candidate(image, track, source, sources, artifact, build)
         with solution_export.open("wb") as output:
             container(image, ["python3", "/opt/export.py", "RiscvMain"],
                       source=source, artifact=artifact, build=build, stdout=output)
