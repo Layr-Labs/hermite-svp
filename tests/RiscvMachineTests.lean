@@ -1,4 +1,5 @@
 import RandomizedExecution
+import MemoryAccessTests
 
 /-! Kernel-checked regressions for the reused RV64IM executor. -/
 

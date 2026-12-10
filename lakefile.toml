@@ -33,7 +33,7 @@ roots = ["ContractTests"]
 [[lean_lib]]
 name = "RiscvMachineTests"
 srcDir = "tests"
-roots = ["RiscvMachineTests"]
+roots = ["RiscvMachineTests", "MemoryAccessTests"]
 
 [[lean_lib]]
 name = "SignedEncoding"
