@@ -130,3 +130,25 @@ exact prefix comparison and the final transfer depend only on
 `propext`, `Classical.choice`, and `Quot.sound`. These modules are
 outside the scored judge and do not change an eligible input, machine
 budget, or score.
+
+## Optional Hex preprocessing check
+
+The optional preprocessing bridge uses Hex's native LLL at delta
+99/100 and eta 1/2. It clears rational denominators, transports the
+integer row-lattice result to a unimodular column change of basis, and
+converts the reducedness inequalities into the real triangular
+conditions above. Undoing the common scale gives the rational-input
+version of the transfer theorem.
+
+The standalone check above includes the rational and QR lemmas without
+Hex. To check the native LLL bridge as well, supply an external
+Hex LLL theory checkout built with the same Lean and Mathlib pins as
+Hermite-SVP.
+
+    bash docs/bounded-precision/check-hex.sh /path/to/hex-lll-theory
+
+The released Hex theory pin uses Lean v4.35.0-rc3, so the external
+checkout needs a compatibility port before this command can run
+under v4.36.0. The pinned external setup and the three patches are in the
+[Hex compatibility notes](hex-compat/README.md). None of these imports enters
+the challenge or judge.

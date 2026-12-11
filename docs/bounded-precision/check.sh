@@ -12,5 +12,8 @@ lake env bash -c '
   proof_root=docs/bounded-precision
   lean -DautoImplicit=false --root="$proof_root" \
     -o "$1/SvpBoundedPrecision.olean" "$proof_root/SvpBoundedPrecision.lean"
-  lean -DautoImplicit=false --root="$proof_root" "$proof_root/SvpTriangularRounding.lean"
+  for module in SvpTriangularRounding SvpRationalBasis SvpQR; do
+    lean -DautoImplicit=false --root="$proof_root" \
+      -o "$1/$module.olean" "$proof_root/$module.lean"
+  done
 ' bash "$proof_dir"
