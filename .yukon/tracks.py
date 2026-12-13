@@ -1,11 +1,17 @@
 """Canonical dimension tracks and their repository-relative paths."""
 
 from dataclasses import dataclass
+import re
+from typing import Union
+
+
+MIN_DIMENSION = 2
+MAX_DIMENSION = 1024
 
 
 @dataclass(frozen=True)
 class Track:
-    dimension: int
+    dimension: Union[int, str]  # The manifest generator uses the same paths with its index placeholder.
 
     @property
     def name(self):
@@ -28,11 +34,10 @@ class Track:
         return f"{self.state}/accepted.json"
 
 
-TRACKS = {track.name: track for track in map(Track, range(2, 1025))}
-
-
 def get_track(name):
-    try:
-        return TRACKS[name]
-    except KeyError as error:
-        raise ValueError(f"Unknown track {name!r}. Expected dim-2 through dim-1024.") from error
+    match = re.fullmatch(r"dim-([1-9][0-9]{0,3})", name)
+    if match:
+        dimension = int(match[1])
+        if MIN_DIMENSION <= dimension <= MAX_DIMENSION:
+            return Track(dimension)
+    raise ValueError(f"Unknown track {name!r}. Expected dim-{MIN_DIMENSION} through dim-{MAX_DIMENSION}.")

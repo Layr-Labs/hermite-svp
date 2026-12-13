@@ -1,17 +1,20 @@
-"""Render the schema-v2 Pareto manifest for all supported cutoffs."""
+"""Render the schema-v3 manifest for indexed Pareto tracks."""
 
 import argparse
 import json
 from pathlib import Path
 
-from tracks import TRACKS
+from tracks import MAX_DIMENSION, MIN_DIMENSION, Track
 
 MANIFEST = Path(__file__).resolve().parent.parent / "benchmark.json"
 
 
-def manifest_track(track):
+INDEX = "${index}"
+
+
+def track_template():
+    track = Track(INDEX)
     return {
-        "name": track.name,
         "description": (
             f"Certify Hermite-SVP in every dimension from 1 through {track.dimension} with at least 99% success "
             "on every eligible basis. Minimize worst-case cycles, space in bits and "
@@ -36,10 +39,16 @@ def manifest_track(track):
 
 
 def render():
-    # One record per line keeps individual track changes visible in a Git diff.
-    rows = [json.dumps(manifest_track(track), separators=(",", ":")) for track in TRACKS.values()]
-    return ('{\n  "schemaVersion": 2,\n  "name": "hermite-svp-pareto",\n  "tracks": [\n    '
-            + ",\n    ".join(rows) + "\n  ]\n}\n")
+    manifest = {
+        "schemaVersion": 3,
+        "name": "hermite-svp-pareto",
+        "indexedTracks": {
+            "index": {"min": MIN_DIMENSION, "max": MAX_DIMENSION, "resultField": "metrics.n"},
+            "nameTemplate": Track(INDEX).name,
+            "trackTemplate": track_template(),
+        },
+    }
+    return json.dumps(manifest, indent=2) + "\n"
 
 
 if __name__ == "__main__":

@@ -2,6 +2,8 @@
 
 import json
 import os
+import re
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -10,32 +12,68 @@ import unittest
 from unittest.mock import patch
 
 from pr_scope import batches, pr_tracks
+from tracks import get_track
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_manifest_runs_each_dimension_on_three_ordered_objectives(self):
+    def test_generated_manifest_declares_one_template_for_all_dimensions(self):
         from generate_manifest import render
 
         content = (ROOT / 'benchmark.json').read_text()
         self.assertEqual(content, render())
         manifest = json.loads(content)
-        self.assertEqual(manifest['schemaVersion'], 2)
-        self.assertEqual(len(manifest['tracks']), 1023)
-        for n, track in enumerate(manifest['tracks'], 2):
-            name = f'dim-{n}'
-            self.assertEqual(track['name'], name)
-            self.assertEqual(track['mode'], 'pareto')
-            self.assertEqual(track['objectives'], [{'name': k, 'direction': '-'} for k in ('W', 'S', 'gamma')])
-            self.assertEqual(track['paretoPolicies'], {'scoring': {'n': n}, 'validity': {'n': n}})
-            self.assertEqual(track['editablePaths'], [f'submission/{name}'])
-            self.assertEqual(track['benchmarkCommand'], ['bash', '.yukon/run.sh', '--track', name])
-            self.assertEqual(track['scorePath'], f'.yukon/{name}/{name}-score.json')
+        self.assertEqual(set(manifest), {'schemaVersion', 'name', 'indexedTracks'})
+        self.assertEqual(manifest['schemaVersion'], 3)
+        self.assertEqual(manifest['name'], 'hermite-svp-pareto')
+        indexed = manifest['indexedTracks']
+        self.assertEqual(indexed['index'], {'min': 2, 'max': 1024, 'resultField': 'metrics.n'})
+        self.assertEqual(indexed['nameTemplate'], 'dim-${index}')
+        track = indexed['trackTemplate']
+        self.assertIn('through ${index} with at least 99% success', track['description'])
+        self.assertEqual(track['mode'], 'pareto')
+        self.assertEqual(track['objectives'], [{'name': k, 'direction': '-'} for k in ('W', 'S', 'gamma')])
+        self.assertEqual(track['paretoPolicies'], {'scoring': {'n': '${index}'}, 'validity': {'n': '${index}'}})
+        self.assertEqual(track['editablePaths'], ['submission/dim-${index}'])
+        self.assertEqual(track['setupCommand'], ['bash', '.yukon/setup.sh', '--track', 'dim-${index}'])
+        self.assertEqual(track['benchmarkCommand'], ['bash', '.yukon/run.sh', '--track', 'dim-${index}'])
+        self.assertEqual(track['scorePath'], '.yukon/dim-${index}/dim-${index}-score.json')
+        self.assertEqual(track['maxSubmissionBytes'], 32 * 1024 * 1024)
+        self.assertEqual(track['runner']['provider'], 'github-actions')
+
+    def test_track_keys_are_canonical_and_independent_of_starter_directories(self):
+        for n in range(2, 1025):
+            track = get_track(f'dim-{n}')
+            self.assertEqual(track.dimension, n)
+            self.assertEqual(track.source, f'submission/dim-{n}')
+        for key in ('dim-1', 'dim-1025', 'dim-0400', 'DIM-400', 'dim-4e2', 'dim-400/extra'):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                get_track(key)
+
+    def test_run_accepts_an_eligible_track_without_a_candidate_and_reports_rejection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory) / '.yukon'
+            work.mkdir()
+            for name in ('run.sh', 'verify.py', 'artifact.py', 'tracks.py'):
+                shutil.copyfile(ROOT / '.yukon' / name, work / name)
+            env = {**os.environ, 'YUKON_EVALUATION': ''}
+            result = subprocess.run(['bash', str(work / 'run.sh'), '--track', 'dim-1024'],
+                                    cwd=directory, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            score = work / 'dim-1024/dim-1024-score.json'
+            judgment = json.loads(score.read_text())
+            self.assertFalse(judgment['valid'])
+            self.assertIsNone(judgment['scores'])
+            self.assertIn('submission/dim-1024', judgment['reason'])
+            self.assertFalse((score.parent / 'accepted.json').exists())
 
     def test_official_workflow_uploads_a_judgment_even_if_the_proof_is_rejected(self):
-        runner = json.loads((ROOT / 'benchmark.json').read_text())['tracks'][0]['runner']
+        manifest = json.loads((ROOT / 'benchmark.json').read_text())
+        runner = manifest['indexedTracks']['trackTemplate']['runner']
         workflow = (ROOT / '.github/workflows' / runner['workflow']).read_text()
+        dispatch = workflow.split('  workflow_dispatch:\n', 1)[1].split('  workflow_call:\n', 1)[0]
+        self.assertEqual(re.findall(r'^      (\w+):$', dispatch, re.MULTILINE), ['yukon_evaluation', 'track'])
         self.assertIn('YUKON_EVALUATION: ${{ inputs.yukon_evaluation }}', workflow)
         self.assertIn('bash .yukon/run.sh --track "$track"', workflow)
         self.assertIn('cp ".yukon/$TRACK/$TRACK-score.json" "$dest/"', workflow)
@@ -63,6 +101,7 @@ class WorkflowTests(unittest.TestCase):
                 (b'submission/dim-400/claim.json\0theorem/Challenge.lean\0', ['dim-2', 'dim-4', 'dim-400']),
                 (b'submission/dim-1024/claim.json\0submission/dim-3/claim.json\0', ['dim-3', 'dim-1024']),
                 (b'submission/RiscvMain.lean\0', ['dim-2', 'dim-4']),
+                (b'submission/dim-0400/claim.json\0submission/dim-1025/claim.json\0', ['dim-2', 'dim-4']),
             ]:
                 with self.subTest(changes=changes):
                     diff.return_value = changes
@@ -133,36 +172,22 @@ class DispatchTests(unittest.TestCase):
 
     def test_submission_routes_from_policy_even_with_identical_or_absent_candidate(self):
         for n in (2, 400, 1024):
-            self.assertEqual(self.route(n, 'submissions/id'), {'track': f'dim-{n}', 'empty': 'false'})
+            self.assertEqual(self.route(n, 'submissions/id'), {'track': f'dim-{n}'})
         self.route(400, 'submissions/id', manual='dim-2', success=False)
         self.route(2, 'submissions/id', policy={'scoring': {'n': 2}, 'validity': {'n': 3}}, success=False)
         self.route(None, 'submissions/id', manual='dim-2', success=False)
+        for n in (1, 1025, '400', 400.0):
+            self.route(n, 'submissions/id', success=False)
         self.assertFalse((self.root / '.yukon').exists())
 
-    def test_only_missing_nonstarter_on_exact_baseline_ref_initializes_without_score(self):
-        for n in (2, 4, 7):
-            self.assertEqual(self.route(n, f'yukon/baseline/{self.sha}/dim-{n}')['empty'], 'false')
-        name = 'dim-1024'
-        ref = f'yukon/baseline/{self.sha}/{name}'
-        self.route(1024, ref.replace(self.sha, '0' * 40), success=False)
-        self.route(400, ref, success=False)
+    def test_evaluation_rejects_baseline_and_non_submission_refs(self):
+        self.route(1024, f'yukon/baseline/{self.sha}/dim-1024', success=False)
+        self.route(400, 'main', success=False)
+        self.route(400, 'submissions/nested/id', success=False)
         self.assertFalse((self.root / '.yukon').exists())
-        for scores, validity in [(True, True), (False, True), (True, False)]:
-            fields = {'scores': scores, 'validity': validity}
-            self.assertEqual(self.route(1024, ref, fields=fields), {'track': name, 'empty': 'true'})
-            directory = self.root / '.yukon' / name
-            data = json.loads((directory / f'{name}-score.json').read_text())
-            self.assertEqual(data['metrics'], {'status': 'empty', 'certified': False, 'n': 1024})
-            self.assertEqual('valid' in data, validity)
-            self.assertEqual('scores' in data, scores)
-            if scores:
-                self.assertIsNone(data['scores'])
-            if validity:
-                self.assertTrue(data['valid'])
-            self.assertFalse((directory / 'accepted.json').exists())
 
     def test_manual_dispatch_accepts_only_a_canonical_explicit_track(self):
-        self.assertEqual(self.route(None, 'main', manual='dim-23'), {'track': 'dim-23', 'empty': 'false'})
+        self.assertEqual(self.route(None, 'main', manual='dim-23'), {'track': 'dim-23'})
         self.route(None, 'main', success=False)
         self.route(None, 'main', manual='dim-023', success=False)
 
