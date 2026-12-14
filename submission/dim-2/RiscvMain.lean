@@ -39,3 +39,5 @@ theorem image_matches_artifact : image = RiscvArtifact.image := by
   rfl
 
 end HermiteSVP.RiscvChallenge
+
+-- YKN-795 dev integration test: comment-only change to the starter; program and proof are unchanged.
