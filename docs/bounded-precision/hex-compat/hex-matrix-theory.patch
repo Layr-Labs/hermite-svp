@@ -1,0 +1,15 @@
+diff --git a/HexMatrixTheory/Literal.lean b/HexMatrixTheory/Literal.lean
+index 0acc29f..79c4527 100644
+--- a/HexMatrixTheory/Literal.lean
++++ b/HexMatrixTheory/Literal.lean
+@@ -259,7 +259,9 @@ private partial def arrayEntries? (xs : Expr) (budget : Nat) : MetaM (Option (Li
+ 
+ /-- Match a `Matrix.ofArray xs h` literal whose array reduces to `n * m` entries. -/
+ def matchOfArray? (n m : Nat) (A : Expr) : MetaM (Option (Array (Array Expr))) := do
+-  let_expr Matrix.ofArray _ _ _ xs _ := A | return none
++  let fn := Name.str (Name.str .anonymous "Matrix") "ofArray"
++  unless A.getAppFn.isConstOf fn do return none
++  let some xs := A.getAppArgs[3]? | return none
+   let some es ← arrayEntries? xs unfoldBudget | return none
+   unless es.length == n * m do return none
+   let es := es.toArray
