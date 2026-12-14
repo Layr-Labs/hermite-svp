@@ -254,6 +254,7 @@ class ContractAndContainerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             sibling = get_track("dim-9")
+            populate(root / TRACK.source)
             for track in (TRACK, sibling):
                 (root / track.state).mkdir(parents=True)
                 for path in (root / track.receipt, root / track.score):

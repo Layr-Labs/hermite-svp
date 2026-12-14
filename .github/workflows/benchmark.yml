@@ -41,19 +41,16 @@ jobs:
         run: python3 .yukon/workflow_tracks.py
 
       - name: Test program binding and Pareto scoring
-        if: ${{ !inputs.pr_tracks && steps.scope.outputs.empty != 'true' }}
+        if: ${{ !inputs.pr_tracks }}
         run: python3 -m unittest discover -s .yukon -p 'test_*.py'
 
       - name: Install runner dependencies and check Bubblewrap
-        if: steps.scope.outputs.empty != 'true'
         run: bash .yukon/install-runner.sh
 
       - name: Set up pinned Lean and Comparator
-        if: steps.scope.outputs.empty != 'true'
         run: bash .yukon/setup.sh
 
       - name: Benchmark selected programs and proofs
-        if: steps.scope.outputs.empty != 'true'
         env:
           YUKON_EVALUATION: ${{ inputs.yukon_evaluation }}
           TRACKS: ${{ inputs.pr_tracks || steps.scope.outputs.track }}

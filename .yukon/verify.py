@@ -387,6 +387,10 @@ def build_candidate(image, track, source, sources, artifact, build):
 
 def verify(track):
     clear_results(track)
+    try:
+        source_files(ROOT / track.source, require_main=True)
+    except ValueError as error:
+        raise InvalidSubmission(str(error)) from error
     prerequisites()
     state = json.loads((ROOT / ".yukon/image.json").read_text())
     if state.get("fingerprint") != fingerprint():
@@ -394,10 +398,6 @@ def verify(track):
     image = state.get("image", "")
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
         raise RuntimeError("Setup must record an immutable Docker image ID.")
-    try:
-        source_files(ROOT / track.source, require_main=True)
-    except ValueError as error:
-        raise InvalidSubmission(str(error)) from error
     with tempfile.TemporaryDirectory(prefix="hermite-submission-") as temporary:
         directory = Path(temporary)
         directory.chmod(0o755)

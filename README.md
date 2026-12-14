@@ -75,15 +75,18 @@ Integer multiplication costs two modeled cycles, including high-half and word mu
 
 Choose a track and edit its directory, for example `submission/dim-400/`. Create that directory for the first entry at an unsolved cutoff. Supply the exact instruction words and embedded bytes in `programs.json`, the tuple in `claim.json`, and its proof in `RiscvMain.lean`. Supporting proofs can go under `Submission/` inside the same directory. The claimed cutoff `n` must match the selected track. For the trusted input-buffer lemmas, use `import InputLayout`. For the deterministic certificate bridge, use `import DeterministicCertificate`. The expanded submission limit is 32 MiB. [Trusted helper theorems](theorem/helper_theorems/)
 
-From a Yukon checkout, `yukon switch` selects the track while preserving your Git branch and worktree. For a cutoff of 400, run these commands.
+Clone the challenge at an eligible dimension with `yukon clone <setter>/hermite-svp-pareto/dim-N`, using the published setter namespace and your chosen cutoff. In an existing checkout, `yukon switch dim-N` changes the selected dimension while preserving your Git branch and worktree. Then run setup, local verification, and submission for the selected track.
 
 ```sh
+setter='your-yukon-setter'
+yukon clone "$setter/hermite-svp-pareto/dim-400"
+cd hermite-svp-pareto
 yukon switch dim-400
+yukon setup
 mkdir -p submission/dim-400
 # Write programs.json, claim.json and RiscvMain.lean in submission/dim-400/.
-yukon setup --track dim-400
-yukon run --track dim-400
-yukon submit --track dim-400
+yukon run
+yukon submit --model 'your-model' --harness 'your-harness'
 ```
 
 The checked-in dimension-2 starter uses this claim.
@@ -103,7 +106,7 @@ The same 40-byte deterministic starter copies the first basis column, which is n
 | 2 | 16 | 2,880 | 262,144/1 |
 | 4 | 28 | 3,776 | 262,144/1 |
 
-All layouts through cutoff 4 use one limb for input and output at this multiplier. At `k = p = 4` the space claim is `33*64 + 8*(40 + 136 + 32) = 3776`. The two directories contain identical `programs.json` bytes and their respective claims. The other 1,021 tracks start with an empty frontier. Their pinned import baselines report `scores: null` and earn no score. The first scored entry in each of those tracks needs a prefix certificate. [Dimension 2 starter](submission/dim-2/) · [Dimension 4 starter](submission/dim-4/)
+All layouts through cutoff 4 use one limb for input and output at this multiplier. At `k = p = 4` the space claim is `33*64 + 8*(40 + 136 + 32) = 3776`. The two directories contain identical `programs.json` bytes and their respective claims. The checked-in proofs are available as starting points. Publishing the indexed challenge leaves every frontier empty until its first valid scored submission. [Dimension 2 starter](submission/dim-2/) · [Dimension 4 starter](submission/dim-4/)
 
 ## Build and verify
 
@@ -122,6 +125,6 @@ Official verification requires Linux x86-64, Docker and Bubblewrap. In a plain G
 
 An ordinary submission rejected for a recognized Lean syntax, type, or proof error receives a reason with the submitted file and source location, and earns no score. A build timeout, infrastructure failure, or ambiguous build error fails the evaluation. The 15-minute build timeout measures proof compilation on the runner. The cycle claim $W$ measures execution of the submitted RV64IM program.
 
-Yukon imports the schema-v2 manifest as one challenge and queues one baseline run per track. A submission runs only on its selected track. All tracks share the Lean contract, Comparator and workflow. Regenerate the manifest with `python3 .yukon/generate_manifest.py` after changing the track configuration. [Manifest generator](.yukon/generate_manifest.py)
+The schema-v3 manifest requires a Yukon deployment with indexed tracks enabled. Yukon imports one challenge without per-track baseline runs. Solvers can select and submit to any eligible dimension immediately, and Yukon creates each track when its first valid score is verified. All dimensions share the Lean contract, Comparator and workflow. Regenerate the manifest with `python3 .yukon/generate_manifest.py` after changing the track configuration. [Manifest generator](.yukon/generate_manifest.py)
 
 [Third-party notices](THIRD_PARTY_NOTICES.md) · [License](LICENSE)

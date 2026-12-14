@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       track:
-        description: Dimension to verify (defaults to both starter proofs)
+        description: Track key from dim-2 through dim-1024 (defaults to both starter proofs)
         required: false
         type: string
 

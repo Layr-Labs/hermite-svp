@@ -6,12 +6,11 @@ from pathlib import Path
 import re
 import subprocess
 
-from tracks import TRACKS, get_track
+from tracks import get_track
 
 
 STARTERS = ("dim-2", "dim-4")
 MAX_MATRIX_JOBS = 256
-SOURCE_TRACKS = {track.source.encode(): track.name for track in TRACKS.values()}
 
 
 def pr_tracks(event):
@@ -24,19 +23,23 @@ def pr_tracks(event):
     tracks = set()
     shared = False
     for path in changes.split(b"\0"):
-        if path:
-            source = b"/".join(path.split(b"/", 2)[:2])
-            if source in SOURCE_TRACKS:
-                tracks.add(SOURCE_TRACKS[source])
-            else:
-                shared = True
+        if not path:
+            continue
+        directory, _, remainder = path.partition(b"/")
+        if directory == b"submission":
+            try:
+                tracks.add(get_track(os.fsdecode(remainder.split(b"/", 1)[0])))
+                continue
+            except ValueError:
+                pass
+        shared = True
     if (len(tracks) == 1 and not shared and pr["user"]["type"] == "Bot"
             and head["repo"]["full_name"].casefold() == event["repository"]["full_name"].casefold()
             and re.fullmatch(r"submissions/[^/]+", head["ref"])):
         return []  # Yukon dispatches the official run for the same single-track PR.
     if shared:
-        tracks.update(STARTERS)
-    return sorted(tracks, key=lambda name: TRACKS[name].dimension)
+        tracks.update(map(get_track, STARTERS))
+    return [track.name for track in sorted(tracks, key=lambda track: track.dimension)]
 
 
 def batches(tracks):
