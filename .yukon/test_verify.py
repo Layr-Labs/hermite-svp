@@ -62,7 +62,8 @@ class ClaimTests(unittest.TestCase):
 
     def test_coordinates_are_exact_bounded_integers(self):
         for dimension in (2, 8, 1024):
-            for cycles in (1, CLAIM["W"], 2**48, 2**53 + 1, 2**140 - 1, 2**140):
+            for cycles in (1, CLAIM["W"], 2**48, 2**53 + 1, 2**140, 2**140 + 1,
+                           2**256 - 1, 2**256):
                 claim = {**CLAIM, "n": dimension, "W": cycles}
                 self.assertEqual(self.read(json.dumps(claim)), claim)
         for numerator, denominator in ((1, 10**18), (10**18, 1), (10**350, 10**350), (4, 5)):
@@ -70,7 +71,7 @@ class ClaimTests(unittest.TestCase):
             self.assertEqual(self.read(json.dumps(claim)), claim)
         invalid_component = (0, -1, True, 1.0, "1", None)
         for name, invalid in (("n", (1, 1025, True, 2.0, "2", None)),
-                              ("W", (0, -1, 2**140 + 1, True, 1.0, "1", None)),
+                              ("W", (0, -1, 2**256 + 1, True, 1.0, "1", None)),
                               ("S", (0, -1, verifier.MAX_SPACE_BOUND + 1, True, 1.0, "1", None)),
                               ("gammaNumerator", invalid_component), ("gammaDenominator", invalid_component)):
             for value in invalid:
@@ -85,7 +86,8 @@ class ClaimTests(unittest.TestCase):
 
     def test_cycle_bound_rounds_scores_up_without_rounding_the_proof_claim(self):
         for cycles in (1, CLAIM["W"], 2**48 + 1, 2**53, 2**53 + 1, 2**53 + 3,
-                       2**120 + 1, 2**139 + 1, 2**140 - 1, 2**140):
+                       2**120 + 1, 2**140 - 1, 2**140, 2**140 + 1,
+                       2**255 + 1, 2**256 - 1, 2**256):
             with self.subTest(cycles=cycles):
                 claim = self.read(json.dumps({**CLAIM, "W": cycles}))
                 self.assertIn(f"def cycleBound : Nat := {cycles} -- yukon:cycle-bound",
@@ -443,7 +445,9 @@ class AcceptanceTests(unittest.TestCase):
 
     def test_exact_cycle_metadata_survives_binary64_json_parsers(self):
         for cycles, expected_score in ((2**120 + 1, 2**120 + 2**68),
-                                       (2**140 - 1, 2**140), (2**140, 2**140)):
+                                       (2**140 + 1, 2**140 + 2**88),
+                                       (2**255 + 1, 2**255 + 2**203),
+                                       (2**256 - 1, 2**256), (2**256, 2**256)):
             for scores, validity in ((True, True), (True, False), (False, True)):
                 with self.subTest(cycles=cycles, scores=scores, validity=validity), \
                      patch.dict(CLAIM, W=cycles):

@@ -69,7 +69,9 @@ At entry, `pc` points at the first instruction. For a nonempty embedded-data reg
 
 ## Execution and cycles
 
-Integer multiplication costs two modeled cycles, including high-half and word multiplies. Division and remainder cost four cycles, including their word variants. Other ordinary instructions cost one. `ECALL` with `t0 = 1` halts for one cycle and succeeds when `a0 = 0`. `ECALL` with `t0 = 2` draws a fresh uniform 64-bit word through VCVio, returns it in `a0`, advances the PC by four, and costs one cycle. Save the input pointer before drawing if the program still needs it. Claims require $1\leq W\leq 2^{140}$. This ceiling admits large finite runtime guarantees for exploring time, space and length tradeoffs. The verifier checks a proof of the bound; it does not need to execute that many cycles. [Executor and cycle prices](theorem/RiscvMachine.lean)
+Integer multiplication costs two modeled cycles, including high-half and word multiplies. Division and remainder cost four cycles, including their word variants. Other ordinary instructions cost one. `ECALL` with `t0 = 1` halts for one cycle and succeeds when `a0 = 0`. `ECALL` with `t0 = 2` draws a fresh uniform 64-bit word through VCVio, returns it in `a0`, advances the PC by four, and costs one cycle. Save the input pointer before drawing if the program still needs it. [Executor and cycle prices](theorem/RiscvMachine.lean)
+
+Claims require $1\leq W\leq 2^{256}$. This ceiling allows large worst-case bounds for algorithms such as block enumeration. The verifier checks the proof without executing all $W$ cycles.
 
 ## Make a submission
 
