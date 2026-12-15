@@ -62,16 +62,15 @@ class ClaimTests(unittest.TestCase):
 
     def test_coordinates_are_exact_bounded_integers(self):
         for dimension in (2, 8, 1024):
-            for cycles in (1, CLAIM["W"], 2**48):
+            for cycles in (1, CLAIM["W"], 2**48, 2**53 + 1, 2**140 - 1, 2**140):
                 claim = {**CLAIM, "n": dimension, "W": cycles}
                 self.assertEqual(self.read(json.dumps(claim)), claim)
-                self.assertEqual(int(float(cycles)), cycles)
         for numerator, denominator in ((1, 10**18), (10**18, 1), (10**350, 10**350), (4, 5)):
             claim = {**CLAIM, "gammaNumerator": numerator, "gammaDenominator": denominator}
             self.assertEqual(self.read(json.dumps(claim)), claim)
         invalid_component = (0, -1, True, 1.0, "1", None)
         for name, invalid in (("n", (1, 1025, True, 2.0, "2", None)),
-                              ("W", (0, -1, 2**48 + 1, True, 1.0, "1", None)),
+                              ("W", (0, -1, 2**140 + 1, True, 1.0, "1", None)),
                               ("S", (0, -1, verifier.MAX_SPACE_BOUND + 1, True, 1.0, "1", None)),
                               ("gammaNumerator", invalid_component), ("gammaDenominator", invalid_component)):
             for value in invalid:
@@ -83,6 +82,17 @@ class ClaimTests(unittest.TestCase):
         self.assertEqual(verifier.pareto_scores(dim400), verifier.pareto_scores(dim401))
         self.assertNotEqual(verifier.specialize_reference(TEMPLATE, dim400),
                             verifier.specialize_reference(TEMPLATE, dim401))
+
+    def test_cycle_bound_rounds_scores_up_without_rounding_the_proof_claim(self):
+        for cycles in (1, CLAIM["W"], 2**48 + 1, 2**53, 2**53 + 1, 2**53 + 3,
+                       2**120 + 1, 2**139 + 1, 2**140 - 1, 2**140):
+            with self.subTest(cycles=cycles):
+                claim = self.read(json.dumps({**CLAIM, "W": cycles}))
+                self.assertIn(f"def cycleBound : Nat := {cycles} -- yukon:cycle-bound",
+                              verifier.specialize_reference(TEMPLATE, claim))
+                scores = json.loads(json.dumps(verifier.pareto_scores(claim)), parse_int=float)
+                self.assertGreaterEqual(scores[0], cycles)
+                self.assertLess(math.nextafter(scores[0], -math.inf), cycles)
 
     def test_space_bound_admits_rv64_capacity_and_rounds_scores_up(self):
         maximum = 8 * 2**64 + 33 * 64 + 7
@@ -281,7 +291,8 @@ class AcceptanceTests(unittest.TestCase):
 
     def run_fixture(self, failure=None, fingerprint="fixed", scores=True, validity=True,
                     missing=False, comparator_error="", invalid_input=False, wrong_dimension=False,
-                    expected_space_score=CLAIM["S"], build_log=None, build_status=1, rejected_at=None):
+                    expected_space_score=CLAIM["S"], expected_cycle_score=CLAIM["W"],
+                    build_log=None, build_status=1, rejected_at=None):
         with tempfile.TemporaryDirectory() as temporary, open(os.devnull, "w") as job_output:
             root = Path(temporary)
             state = root / ".yukon"
@@ -393,6 +404,8 @@ class AcceptanceTests(unittest.TestCase):
                     self.assertIs(receipt["accepted"], True)
                     self.assertEqual(receipt["claim"], CLAIM)
                     self.assertEqual(receipt["routing"], {"n": CLAIM["n"]})
+                    wire_receipt = json.loads(accepted.read_text(), parse_int=float)
+                    self.assertEqual(wire_receipt["cyclesExact"], str(CLAIM["W"]))
                     self.assertEqual(receipt["spaceBitsExact"], str(CLAIM["S"]))
                     self.assertEqual(receipt["gamma"], {"numerator": "4", "denominator": "3"})
                     self.assertEqual(receipt["program_sha256"], placeholder_artifact().digest)
@@ -402,7 +415,7 @@ class AcceptanceTests(unittest.TestCase):
                     self.assertEqual("valid" in result, validity)
                     if scores:
                         self.assertEqual(result["scores"], [
-                            CLAIM["W"], expected_space_score, math.nextafter(4 / 3, math.inf),
+                            expected_cycle_score, expected_space_score, math.nextafter(4 / 3, math.inf),
                         ])
                     if validity:
                         self.assertIs(result["valid"], True)
@@ -410,6 +423,7 @@ class AcceptanceTests(unittest.TestCase):
                     self.assertEqual(result["metrics"]["W"], CLAIM["W"])
                     self.assertEqual(result["metrics"]["S"], CLAIM["S"])
                     wire_metrics = json.loads(score.read_text(), parse_int=float)["metrics"]
+                    self.assertEqual(wire_metrics["cyclesExact"], str(CLAIM["W"]))
                     self.assertEqual(wire_metrics["spaceBitsExact"], str(CLAIM["S"]))
                     self.assertEqual(result["metrics"]["gammaNumerator"], str(CLAIM["gammaNumerator"]))
                     self.assertEqual(result["metrics"]["gammaDenominator"], str(CLAIM["gammaDenominator"]))
@@ -426,6 +440,15 @@ class AcceptanceTests(unittest.TestCase):
     def test_exact_space_metadata_survives_binary64_json_parsers(self):
         with patch.dict(CLAIM, S=2**60 + 1):
             self.assertEqual(self.run_fixture(expected_space_score=2**60 + 256), self.STAGES)
+
+    def test_exact_cycle_metadata_survives_binary64_json_parsers(self):
+        for cycles, expected_score in ((2**120 + 1, 2**120 + 2**68),
+                                       (2**140 - 1, 2**140), (2**140, 2**140)):
+            for scores, validity in ((True, True), (True, False), (False, True)):
+                with self.subTest(cycles=cycles, scores=scores, validity=validity), \
+                     patch.dict(CLAIM, W=cycles):
+                    self.assertEqual(self.run_fixture(expected_cycle_score=expected_score,
+                                                      scores=scores, validity=validity), self.STAGES)
 
     def test_every_failed_stage_removes_stale_acceptance_and_score(self):
         for stage in self.STAGES:
