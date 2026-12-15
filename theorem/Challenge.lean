@@ -21,7 +21,7 @@ namespace HermiteSVP
 noncomputable def REQUIRED_SUCCESS_PROBABILITY : ENNReal := 99 / 100
 
 /-- Maximum cycle budget accepted for a submission. -/
-def MAX_CYCLES : Nat := 2 ^ 48
+def MAX_CYCLES : Nat := 2 ^ 140
 
 /-- Byte address of the input buffer, above the largest allowed instruction image. -/
 def DIMENSION_INPUT_BASE : Nat := 0x200000

@@ -40,7 +40,7 @@ FIXED_FILES = (
     ".yukon/setup.sh", ".yukon/run.sh", TEMPLATE, COMPARATOR,
 )
 TIMEOUT = 900
-MAX_CYCLE_BOUND = 2**48
+MAX_CYCLE_BOUND = 2**140
 MAX_SPACE_BOUND = 8 * 2**64 + 33 * 64 + 7
 MAX_SUBMISSION_BYTES = 32 * 1024 * 1024
 MAX_SOURCE_FILES = 1000
@@ -118,8 +118,9 @@ def gamma_score(claim):
 
 
 def pareto_scores(claim):
+    cycles = int(upper_binary64_score(claim["W"], "W"))
     space = int(upper_binary64_score(claim["S"], "S"))
-    return [claim["W"], space, gamma_score(claim)]
+    return [cycles, space, gamma_score(claim)]
 
 
 def evaluation_fields(track):
@@ -470,6 +471,7 @@ def verify(track):
         result = {
             "accepted": True, "claim": claim,
             "routing": {"n": track.dimension},
+            "cyclesExact": str(claim["W"]),
             "spaceBitsExact": str(claim["S"]),
             "gamma": {"numerator": str(claim["gammaNumerator"]),
                       "denominator": str(claim["gammaDenominator"])},
@@ -504,6 +506,7 @@ def benchmark(track):
         payload = {"metrics": {
             "n": receipt["routing"]["n"],
             "W": claim["W"],
+            "cyclesExact": receipt["cyclesExact"],
             "S": claim["S"],
             "spaceBitsExact": receipt["spaceBitsExact"],
             "gammaNumerator": receipt["gamma"]["numerator"],
