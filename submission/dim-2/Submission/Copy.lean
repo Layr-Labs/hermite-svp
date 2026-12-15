@@ -23,7 +23,7 @@ private def source (n row : Nat) := DIMENSION_INPUT_BASE + 8 * (1 + n * row)
 private def destination (n row : Nat) := DIMENSION_INPUT_BASE + 8 * (1 + n * n) + 8 * row
 private abbrev word := BitVec.ofNat 64
 
-private theorem address_bounds {n i j : Nat} (dims : n ≤ 4) (hi : i < n) (hj : j < n) :
+private theorem address_bounds {n i j : Nat} (dims : n ≤ 2) (hi : i < n) (hj : j < n) :
     source n i + 8 ≤ destination n j ∧ destination n j + 8 ≤ MEMORY_BYTES := by
   have hrow := Nat.mul_lt_mul_of_pos_left hi (show 0 < n by omega)
   have hsize := Nat.mul_le_mul dims dims
@@ -39,10 +39,10 @@ private structure CopyAccess (n : Nat) (regions : MemoryRegions) : Prop where
   load : ∀ i < n, regions.permits image (word (source n i)).toNat 8 false = true
   store : ∀ i < n, regions.permits image (word (destination n i)).toNat 8 true = true
 
-private theorem copyAccess {p n : Nat} (hn : n ≤ p) (hp : p ≤ 4) (S : Nat) :
-    CopyAccess n (dimensionRegions p n image S 262144 1) := by
-  have iw : inputLimbs p = 1 := by interval_cases p <;> decide
-  have ow : outputLimbs p 262144 1 = 1 := by interval_cases p <;> decide
+private theorem copyAccess {p n : Nat} (hn : n ≤ p) (hp : p ≤ 2) (S : Nat) :
+    CopyAccess n (dimensionRegions p n image S 185363 1) := by
+  have iw : inputLimbs p = 1 := inputWidth hp
+  have ow : outputLimbs p 185363 1 = 1 := outputWidth hp
   constructor
   · intro i hi
     obtain ⟨hsep, hend⟩ := address_bounds (by omega) hi hi
@@ -55,7 +55,7 @@ private theorem copyAccess {p n : Nat} (hn : n ≤ p) (hp : p ≤ 4) (S : Nat) :
   · intro i hi
     obtain ⟨_, hend⟩ := address_bounds (by omega) hi hi
     have haddr : destination n i < 2^64 := by unfold MEMORY_BYTES at hend; omega
-    have allowed : regionContains (riscvDimensionOutputBase p n, outputBytes p n 262144 1)
+    have allowed : regionContains (riscvDimensionOutputBase p n, outputBytes p n 185363 1)
         (destination n i) 8 = true := by
       simp [regionContains, destination, riscvDimensionOutputBase, inputBytes, outputBytes, iw, ow]; omega
     simp only [word, BitVec.toNat_ofNat, Nat.mod_eq_of_lt haddr]
@@ -74,7 +74,7 @@ private theorem encoded_ne {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (h : 
   simp only [word, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at this
   exact h this
 
-private theorem read_write_separate {n i j : Nat} (dims : n ≤ 4) (hi : i < n) (hj : j < n) :
+private theorem read_write_separate {n i j : Nat} (dims : n ≤ 2) (hi : i < n) (hj : j < n) :
     word (source n i) ≠ word (destination n j) := by
   obtain ⟨h, h64⟩ := address_bounds dims hi hj
   unfold MEMORY_BYTES at h64
@@ -107,7 +107,7 @@ private structure AtRow (n index : Nat) (input : Fin n → Word) (s : State) : P
   outputs : ∀ i : Fin n, i.val < index → s.getMem (word (destination n i.val)) = input i
 
 private theorem row_step {n index : Nat} {input : Fin n → Word} {s : State}
-    {regions : MemoryRegions} (access : CopyAccess n regions) (dims : n ≤ 4) (hi : index < n) (row : AtRow n index input s) :
+    {regions : MemoryRegions} (access : CopyAccess n regions) (dims : n ≤ 2) (hi : index < n) (row : AtRow n index input s) :
     ∃ next, GuardedRuns regions image s next 6 6 ∧ AtRow n (index + 1) input next := by
   let s1 := execInstrBr s (.LD .x7 .x10 8)
   let s2 := execInstrBr s1 (.SD .x11 .x7 0)
@@ -198,7 +198,7 @@ private theorem row_step {n index : Nat} {input : Fin n → Word} {s : State}
 
 /-- Compose the checked six-instruction loop one row at a time. -/
 private theorem copy_rows {n : Nat} {input : Fin n → Word} {start : State}
-    {regions : MemoryRegions} (access : CopyAccess n regions) (dims : n ≤ 4) (initial : AtRow n 0 input start) (k : Nat) (hk : k ≤ n) :
+    {regions : MemoryRegions} (access : CopyAccess n regions) (dims : n ≤ 2) (initial : AtRow n 0 input start) (k : Nat) (hk : k ≤ n) :
     ∃ finish, GuardedRuns regions image start finish (6 * k) (6 * k) ∧ AtRow n k input finish := by
   induction k with
   | zero => exact ⟨start, GuardedRuns.zero _ _ _, initial⟩
@@ -208,7 +208,7 @@ private theorem copy_rows {n : Nat} {input : Fin n → Word} {start : State}
     exact ⟨finish, by simpa only [Nat.mul_succ] using previous.thenDo step, row'⟩
 
 private theorem execute_copy {n fuel : Nat} (s : State) (input : Fin n → Word)
-    {regions : MemoryRegions} (access : CopyAccess n regions) (pos : 0 < n) (dims : n ≤ 4)
+    {regions : MemoryRegions} (access : CopyAccess n regions) (pos : 0 < n) (dims : n ≤ 2)
     (enough : 6 * n + 4 ≤ fuel)
     (pc : s.pc = 0x1000) (src : s.getReg .x10 = word DIMENSION_INPUT_BASE)
     (dst : s.getReg .x11 = word (destination n 0)) (count : s.getReg .x12 = word n)
@@ -245,15 +245,15 @@ private theorem execute_copy {n fuel : Nat} (s : State) (input : Fin n → Word)
   exact ⟨rfl, fun i => copied.outputs i i.isLt, by dsimp; omega⟩
 
 /-- The same copy loop fits the common budget at every dimension and precision
-through four. Additional reserved scratch and unused cycle fuel do not affect the output. -/
-theorem run {p n W : Nat} (basis : Basis n) (pos : 0 < n) (hn : n ≤ p) (hp : p ≤ 4)
+through 2. Additional reserved scratch and unused cycle fuel do not affect the output. -/
+theorem run {p n W : Nat} (basis : Basis n) (pos : 0 < n) (hn : n ≤ p) (hp : p ≤ 2)
     (S : Nat) (enough : 6 * n + 4 ≤ W) (input : RiscvDimensionInput p basis) :
-    let result := execute image W (riscvDimensionInitial p image basis S 262144 1)
-      (some (dimensionRegions p n image S 262144 1))
-    result.exit = .success ∧ riscvDimensionOutput p n 262144 1 result.state =
+    let result := execute image W (riscvDimensionInitial p image basis S 185363 1)
+      (some (dimensionRegions p n image S 185363 1))
+    result.exit = .success ∧ riscvDimensionOutput p n 185363 1 result.state =
         (fun i : Fin n => basis i ⟨0, pos⟩) ∧ result.cycles = 6 * n + 4 := by
-  let initial := riscvDimensionInitial p image basis S 262144 1
-  have iw : inputLimbs p = 1 := by interval_cases p <;> decide
+  let initial := riscvDimensionInitial p image basis S 185363 1
+  have iw : inputLimbs p = 1 := inputWidth hp
   have base : riscvDimensionOutputBase p n = destination n 0 := by
     simp [riscvDimensionOutputBase, inputBytes, iw, destination]
   obtain ⟨succeeded, outputs, cycles⟩ := execute_copy initial
@@ -261,14 +261,13 @@ theorem run {p n W : Nat} (basis : Basis n) (pos : 0 < n) (hn : n ≤ p) (hp : p
     rfl rfl (congrArg word base) rfl (Starter.initial_firstColumn image basis hn hp S)
   refine ⟨succeeded, ?_, cycles⟩
   funext i
-  have ow : outputLimbs p 262144 1 = 1 := by interval_cases p <;> decide
+  have ow : outputLimbs p 185363 1 = 1 := outputWidth hp
   simp only [riscvDimensionOutput, ow, decodeSigned, Nat.mul_one, Nat.add_zero, base]
   refine (congrArg BitVec.toInt (outputs i)).trans ?_
   have entry := input.2 i ⟨0, pos⟩
-  have bits : riscvDimensionEntryBits p = 17 := by
-    have : 0 < p := by omega
-    interval_cases p <;> rfl
-  rw [bits] at entry
+  have power : 2 ^ riscvDimensionEntryBits p ≤ 2 ^ 17 :=
+    Nat.pow_le_pow_right (by decide) (entryBits_le hp)
+  have entryCap := entry.trans_le power
   apply BitVec.toInt_ofInt_eq_self (by decide) <;> omega
 
 end HermiteSVP.FirstColumnCopy

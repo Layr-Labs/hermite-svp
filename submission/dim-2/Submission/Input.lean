@@ -65,14 +65,39 @@ theorem GuardedRuns.halt_success {regions : MemoryRegions} {image : Image} {star
   rw [run, execute_guarded_halt_success regions image finish extra fetched halt status]
   rfl
 
-/-- Through cutoff four the input format uses one signed limb per entry. -/
+/-- All precisions through cutoff 2 fit one signed input limb. -/
+theorem entryBits_le {p : Nat} (hp : p ≤ 2) :
+    riscvDimensionEntryBits p ≤ 17 := by
+  change (p ⌈/⌉ 4) + 16 ≤ 17
+  rw [Nat.ceilDiv_eq_add_pred_div]
+  omega
+
+theorem inputWidth {p : Nat} (hp : p ≤ 2) : inputLimbs p = 1 := by
+  have upper := entryBits_le hp
+  have lower : 16 ≤ riscvDimensionEntryBits p := by
+    unfold riscvDimensionEntryBits BASIS_ROUNDING_BITS
+    omega
+  change (riscvDimensionEntryBits p + 1) ⌈/⌉ 64 = 1
+  rw [Nat.ceilDiv_eq_add_pred_div]
+  omega
+
+theorem outputWidth {p : Nat} (hp : p ≤ 2) : outputLimbs p 185363 1 = 1 := by
+  have upper := entryBits_le hp
+  have lower : 16 ≤ riscvDimensionEntryBits p := by
+    unfold riscvDimensionEntryBits BASIS_ROUNDING_BITS
+    omega
+  change (riscvDimensionEntryBits p + 10 + 18 + 1) ⌈/⌉ 64 = 1
+  rw [Nat.ceilDiv_eq_add_pred_div]
+  omega
+
+/-- Through cutoff 2 the input format uses one signed limb per entry. -/
 theorem initial_firstColumn {p n : Nat} (image : Image) (basis : Basis n)
-    (hn : n ≤ p) (hp : p ≤ 4) (S : Nat) (i : Fin n) :
-    (riscvDimensionInitial p image basis S 262144 1).getMem
+    (hn : n ≤ p) (hp : p ≤ 2) (S : Nat) (i : Fin n) :
+    (riscvDimensionInitial p image basis S 185363 1).getMem
       (BitVec.ofNat 64 (DIMENSION_INPUT_BASE + 8 * (1 + n * i.val))) =
         BitVec.ofInt 64 (basis i ⟨0, Nat.zero_lt_of_lt i.isLt⟩) := by
-  have width : inputLimbs p = 1 := by interval_cases p <;> decide
-  have limb := dimensionInitial_limb (by omega : p ≤ 1024) hn image basis S 262144 1 i
+  have width : inputLimbs p = 1 := inputWidth hp
+  have limb := dimensionInitial_limb (by omega : p ≤ 1024) hn image basis S 185363 1 i
     ⟨0, Nat.zero_lt_of_lt i.isLt⟩ 0 (by omega)
   simpa only [width, Nat.add_zero, Nat.mul_one, Nat.add_comm 1, signedLimb] using limb
 
