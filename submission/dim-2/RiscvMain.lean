@@ -6,18 +6,14 @@ import Submission.FirstColumn
 namespace HermiteSVP.RiscvChallenge
 
 def image : Riscv.Image := RiscvArtifact.image
-
 def n : Nat := 2
+def cycleBound : Nat := 8
+def spaceBound : Nat := 2816
+def gammaNumerator : Nat := 322324057653
+def gammaDenominator : Nat := 1738886
 
-def cycleBound : Nat := 16
-
-def spaceBound : Nat := 2880
-
-def gammaNumerator : Nat := 262144
-
-def gammaDenominator : Nat := 1
-
-/-- One image and one budget cover every admitted dimension and encoding. -/
+/-- Unrolled 8-instruction first-column copy on dim-2: W = 8, S = 2816,
+    and binary64-optimal first-column multiplier `sqrt(2)*(2^17 - 1)`. -/
 theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
     gammaNumerator gammaDenominator := by
   refine ⟨by unfold SupportedDimension; decide, by decide, by decide, by decide, ?_⟩
@@ -28,14 +24,23 @@ theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
     interval_cases p <;> interval_cases k <;> decide
   · apply riscvDimensionSolvesWithin_of_deterministic
     intro basis input
-    have fuel : 6 * k + 4 ≤ cycleBound := by unfold cycleBound; omega
-    obtain ⟨halted, output, cycles⟩ := FirstColumnCopy.run basis hk hkp (by omega) spaceBound fuel input
     rw [show image = FirstColumnCopy.image by rfl]
-    refine ⟨halted, ?_, cycles.le.trans fuel⟩
-    rw [show gammaNumerator = 262144 by rfl, show gammaDenominator = 1 by rfl, output]
-    exact firstColumn_short hk hkp (by omega) basis input
+    have lower : 1 ≤ k := by omega
+    have upper : k ≤ 2 := by omega
+    interval_cases k
+    · obtain ⟨halted, output, cycles⟩ := FirstColumnCopy.run_one hkp hpn basis input
+      dsimp only [cycleBound, spaceBound, gammaNumerator, gammaDenominator]
+      refine ⟨halted, ?_, cycles⟩
+      rw [output]
+      exact firstColumn_short hk hkp hpn basis input
+    · have hp2 : p = 2 := by omega
+      subst p
+      obtain ⟨halted, output, cycles⟩ := FirstColumnCopy.run_two basis input
+      dsimp only [cycleBound, spaceBound, gammaNumerator, gammaDenominator]
+      refine ⟨halted, ?_, cycles⟩
+      rw [output]
+      exact firstColumn_short hk hkp hpn basis input
 
-theorem image_matches_artifact : image = RiscvArtifact.image := by
-  rfl
+theorem image_matches_artifact : image = RiscvArtifact.image := by rfl
 
 end HermiteSVP.RiscvChallenge

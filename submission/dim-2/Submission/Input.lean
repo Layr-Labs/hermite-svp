@@ -5,8 +5,6 @@ namespace HermiteSVP.Starter
 
 open Riscv RiscvZkvm.Rv64 RiscvCandidate
 
-/-- A block runs for exactly `steps` ordinary instructions and charges `cycles`,
-then leaves all remaining fuel to its continuation. -/
 def GuardedRuns (regions : MemoryRegions) (image : Image) (start finish : State) (steps cycles : Nat) : Prop :=
   ∀ fuel, execute image (steps + fuel) start (some regions) =
     (execute image fuel finish (some regions)).charge cycles
@@ -23,7 +21,6 @@ theorem GuardedRuns.thenDo {regions : MemoryRegions} {image : Image} {start midd
   intro fuel
   rw [Nat.add_assoc, first, second, charge_add]
 
-/-- One checked ordinary instruction with its precise modeled price. -/
 theorem execute_allowed_step (regions : MemoryRegions) (image : Image) (instruction : Instruction)
     (state next : State) (fuel : Nat)
     (fetched : fetch image state = some instruction)
@@ -47,7 +44,6 @@ theorem GuardedRuns.ordinary {regions : MemoryRegions} {image : Image} {instruct
   rw [Nat.add_comm 1 fuel]
   exact execute_allowed_step regions image instruction state next fuel fetched allowed stepped
 
-/-- HALT success requires the exact syscall and exit status from the contract. -/
 theorem execute_guarded_halt_success (regions : MemoryRegions) (image : Image) (state : State) (fuel : Nat)
     (fetched : fetch image state = some (.base .ECALL))
     (halt : state.getReg .x5 = 1) (status : state.getReg .x10 = 0) :
@@ -65,14 +61,28 @@ theorem GuardedRuns.halt_success {regions : MemoryRegions} {image : Image} {star
   rw [run, execute_guarded_halt_success regions image finish extra fetched halt status]
   rfl
 
-/-- Through cutoff four the input format uses one signed limb per entry. -/
-theorem initial_firstColumn {p n : Nat} (image : Image) (basis : Basis n)
-    (hn : n ≤ p) (hp : p ≤ 4) (S : Nat) (i : Fin n) :
-    (riscvDimensionInitial p image basis S 262144 1).getMem
-      (BitVec.ofNat 64 (DIMENSION_INPUT_BASE + 8 * (1 + n * i.val))) =
+theorem firstColumn_entryBits_le {p : Nat} (hp : p ≤ 2) :
+    riscvDimensionEntryBits p ≤ 17 := by
+  change (p ⌈/⌉ 4) + 16 ≤ 17
+  rw [Nat.ceilDiv_eq_add_pred_div]
+  omega
+
+theorem inputWidth {p : Nat} (hp : p ≤ 2) : inputLimbs p = 1 := by
+  have upper := firstColumn_entryBits_le hp
+  have lower : 16 ≤ riscvDimensionEntryBits p := by
+    unfold riscvDimensionEntryBits BASIS_ROUNDING_BITS
+    omega
+  change (riscvDimensionEntryBits p + 1) ⌈/⌉ 64 = 1
+  rw [Nat.ceilDiv_eq_add_pred_div]
+  omega
+
+theorem initial_firstColumn {p k : Nat} (image : Image) (basis : Basis k)
+    (hk : k ≤ p) (hp : p ≤ 2) (S : Nat) (i : Fin k) :
+    (riscvDimensionInitial p image basis S 322324057653 1738886).getMem
+      (BitVec.ofNat 64 (DIMENSION_INPUT_BASE + 8 * (1 + k * i.val))) =
         BitVec.ofInt 64 (basis i ⟨0, Nat.zero_lt_of_lt i.isLt⟩) := by
-  have width : inputLimbs p = 1 := by interval_cases p <;> decide
-  have limb := dimensionInitial_limb (by omega : p ≤ 1024) hn image basis S 262144 1 i
+  have width : inputLimbs p = 1 := inputWidth hp
+  have limb := dimensionInitial_limb (by omega : p ≤ 1024) hk image basis S 322324057653 1738886 i
     ⟨0, Nat.zero_lt_of_lt i.isLt⟩ 0 (by omega)
   simpa only [width, Nat.add_zero, Nat.mul_one, Nat.add_comm 1, signedLimb] using limb
 
