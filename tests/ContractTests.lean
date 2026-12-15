@@ -92,10 +92,10 @@ example : ¬ RiscvPrefixCertificate 2 rvHaltImage 3 (fixedSpaceBits 2 2 rvHaltIm
 
 /-! The cycle ceiling admits large finite guarantees while still rejecting excess work. -/
 
-example : (2 : Nat) ^ 48 + 1 ≤ MAX_CYCLES ∧ (2 : Nat) ^ 140 ≤ MAX_CYCLES := by decide
+example : (2 : Nat) ^ 140 + 1 ≤ MAX_CYCLES ∧ (2 : Nat) ^ 256 ≤ MAX_CYCLES := by decide
 
 example (n : Nat) (image : Riscv.Image) (S a b : Nat) :
-    ¬ RiscvPrefixCertificate n image (2 ^ 140 + 1) S a b := by
+    ¬ RiscvPrefixCertificate n image (2 ^ 256 + 1) S a b := by
   intro h
   have bound := h.cycles.2
   norm_num [MAX_CYCLES] at bound
