@@ -309,7 +309,9 @@ class AcceptanceTests(unittest.TestCase):
                     (source / "claim.json").write_text('{"W": 1}')
                 if wrong_dimension:
                     (source / "claim.json").write_text(json.dumps({**CLAIM, "n": 9}))
-            (state / "image.json").write_text(json.dumps({"image": IMAGE, "fingerprint": "fixed"}))
+            (state / "image.json").write_text(json.dumps({
+                "image": IMAGE, "image_source": "built", "fingerprint": "fixed",
+            }))
             (root / TRACK.state).mkdir()
             accepted = root / TRACK.receipt
             score = root / TRACK.score
@@ -438,6 +440,43 @@ class AcceptanceTests(unittest.TestCase):
         for scores, validity in ((True, True), (True, False), (False, True)):
             with self.subTest(scores=scores, validity=validity):
                 self.assertEqual(self.run_fixture(scores=scores, validity=validity), self.STAGES)
+
+    def test_receipts_distinguish_pull_and_rebuild_with_the_same_pin(self):
+        built_id = "sha256:" + "b" * 64
+        with tempfile.TemporaryDirectory() as tmp, patch.object(verifier, "ROOT", Path(tmp)), \
+             patch.object(verifier, "prerequisites"), patch.object(verifier, "install_judge"), \
+             patch.object(verifier, "build_image", return_value=built_id) as build, \
+             patch.object(verifier, "container") as container, \
+             patch.object(subprocess, "run"), patch.object(subprocess, "check_output") as inspect, \
+             patch.dict(os.environ, {"YUKON_EVALUATION": ""}):
+            root = Path(tmp)
+            populate(root / TRACK.source)
+            template = root / verifier.TEMPLATE
+            template.parent.mkdir()
+            template.write_text(TEMPLATE)
+            container.return_value.stdout = template.read_bytes()
+            with patch.object(verifier, "fixed_files", side_effect=lambda: [template]):
+                inputs = verifier.fingerprint(include_pin=False)
+                (root / verifier.IMAGE_PIN).write_text(json.dumps({
+                    "inputs": inputs, "digest": "sha256:" + "d" * 64,
+                }))
+                inspect.return_value = json.dumps([{
+                    "Id": IMAGE, "Os": "linux", "Architecture": "amd64",
+                    "Config": {"Labels": {verifier.INPUT_LABEL: inputs}},
+                }])
+                trusted = verifier.fingerprint()
+                for rebuild, image, source in [(False, IMAGE, "pulled"), (True, built_id, "built")]:
+                    container.reset_mock()
+                    verifier.setup(rebuild=rebuild)
+                    metrics = verifier.benchmark(TRACK)["metrics"]
+                    receipt = json.loads((root / TRACK.receipt).read_text())
+                    self.assertEqual({c.args[0] for c in container.call_args_list}, {image})
+                    for record in (receipt, metrics):
+                        self.assertEqual(record["trusted_sha256"], trusted)
+                        self.assertEqual(record["docker_image_id"], image)
+                        self.assertEqual(record["docker_image_source"], source)
+                build.assert_called_once_with(inputs)
+                inspect.assert_called_once()
 
     def test_exact_space_metadata_survives_binary64_json_parsers(self):
         with patch.dict(CLAIM, S=2**60 + 1):

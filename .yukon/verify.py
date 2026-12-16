@@ -314,20 +314,24 @@ def build_image(inputs):
         return iid.read_text().strip()
 
 
-def resolve_image(inputs, *, rebuild=False):
-    pin = ROOT / IMAGE_PIN
-    if rebuild or not pin.exists():
-        return build_image(inputs)
-    lock = json.loads(read_regular_file(pin, 4096), object_pairs_hook=unique_json_object)
+def read_image_pin():
+    lock = json.loads(read_regular_file(ROOT / IMAGE_PIN, 4096), object_pairs_hook=unique_json_object)
     if (not isinstance(lock, dict) or set(lock) != {"inputs", "digest"}
             or not all(isinstance(value, str) for value in lock.values())
             or not re.fullmatch(r"[0-9a-f]{64}", lock["inputs"])
             or not re.fullmatch(r"sha256:[0-9a-f]{64}", lock["digest"])):
         raise RuntimeError("Invalid verifier image pin.")
+    return lock
+
+
+def resolve_image(inputs, *, rebuild=False):
+    if rebuild or not os.path.lexists(ROOT / IMAGE_PIN):
+        return build_image(inputs), "built"
+    lock = read_image_pin()
     if lock["inputs"] != inputs:
         # A change to a trusted source must be testable before a new pin exists.
         print("Verifier inputs changed. Building the current sources.", file=sys.stderr)
-        return build_image(inputs)
+        return build_image(inputs), "built"
 
     # A registry manifest digest and a Docker image ID are different identifiers.
     ref = f"{IMAGE_REPOSITORY}@{lock['digest']}"
@@ -336,13 +340,13 @@ def resolve_image(inputs, *, rebuild=False):
     labels = info["Config"].get("Labels") or {}
     if (info["Os"], info["Architecture"], labels.get(INPUT_LABEL)) != ("linux", "amd64", inputs):
         raise RuntimeError("Pinned image does not match the trusted verifier inputs or platform.")
-    return info["Id"]
+    return info["Id"], "pulled"
 
 
 def setup(*, rebuild=False):
     prerequisites()
     inputs = fingerprint(include_pin=False)
-    image = resolve_image(inputs, rebuild=rebuild)
+    image, image_source = resolve_image(inputs, rebuild=rebuild)
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
         raise RuntimeError("Expected an immutable Docker image ID.")
     install_judge(image)
@@ -351,7 +355,7 @@ def setup(*, rebuild=False):
                       "+ContractTests:olean", "+RiscvMachineTests:olean",
                       "+RiscvReference:olean"])
     write_json_atomic(ROOT / ".yukon/image.json", {
-        "image": image, "fingerprint": fingerprint(), "inputs": inputs,
+        "image": image, "image_source": image_source, "fingerprint": fingerprint(), "inputs": inputs,
     })
 
 
@@ -440,6 +444,9 @@ def verify(track):
     image = state.get("image", "")
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
         raise RuntimeError("Setup must record an immutable Docker image ID.")
+    image_source = state.get("image_source")
+    if image_source not in ("pulled", "built"):
+        raise RuntimeError("Missing or invalid Docker image source. Rerun .yukon/setup.sh.")
     with tempfile.TemporaryDirectory(prefix="hermite-submission-") as temporary:
         directory = Path(temporary)
         directory.chmod(0o755)
@@ -521,6 +528,8 @@ def verify(track):
             "program_bytes": delivered.byte_size,
             "artifact_source_sha256": hashlib.sha256(artifact_source.encode()).hexdigest(),
             "trusted_sha256": state["fingerprint"],
+            "docker_image_id": image,
+            "docker_image_source": image_source,
             "reference_source_sha256": hashlib.sha256(reference_text.encode()).hexdigest(),
             "challenge_export_sha256": file_sha256(challenge_export),
             "solution_export_sha256": file_sha256(solution_export),
@@ -557,6 +566,8 @@ def benchmark(track):
             "artifact_source_sha256": receipt["artifact_source_sha256"],
             "source_sha256": receipt["source_sha256"],
             "trusted_sha256": receipt["trusted_sha256"],
+            "docker_image_id": receipt["docker_image_id"],
+            "docker_image_source": receipt["docker_image_source"],
             "reference_source_sha256": receipt["reference_source_sha256"],
             "comparatorVersion": receipt["comparator_version"],
         }}

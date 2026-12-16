@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import verify
+from pr_scope import pr_tracks
 
 
 INPUTS = "a" * 64
@@ -45,13 +46,32 @@ class ImageTests(unittest.TestCase):
 
     def test_bootstrap_source_change_and_explicit_rebuild_use_fixed_context(self):
         with patch.object(verify, "build_image", return_value=IMAGE) as build:
-            self.assertEqual(verify.resolve_image(INPUTS), IMAGE)
+            self.assertEqual(verify.resolve_image(INPUTS), (IMAGE, "built"))
             self.pin_image("d" * 64)
-            self.assertEqual(verify.resolve_image(INPUTS), IMAGE)
+            self.assertEqual(verify.resolve_image(INPUTS), (IMAGE, "built"))
             self.pin_image()
-            self.assertEqual(verify.resolve_image(INPUTS, rebuild=True), IMAGE)
+            self.assertEqual(verify.resolve_image(INPUTS, rebuild=True), (IMAGE, "built"))
             self.assertEqual(build.call_count, 3)
             build.assert_called_with(INPUTS)
+
+    def test_pin_update_pr_requires_matching_inputs_before_running_starters(self):
+        event = {"pull_request": {"base": {"sha": "a" * 40}, "head": {"sha": "b" * 40}}}
+        source = self.root / "trusted.lean"
+        source.write_text("original")
+        with patch.object(verify, "fixed_files", side_effect=lambda: [source]), \
+             patch.object(subprocess, "check_output") as diff:
+            self.pin_image(verify.fingerprint(include_pin=False))
+            diff.return_value = b".yukon/verifier-image.json\0"
+            self.assertEqual(pr_tracks(event), ["dim-2", "dim-4"])
+            source.write_text("changed")
+            with self.assertRaisesRegex(ValueError, "Stale verifier-image.json"):
+                pr_tracks(event)
+            # The same stale pin is allowed when only a trusted source changed.
+            diff.return_value = b"theorem/Challenge.lean\0"
+            self.assertEqual(pr_tracks(event), ["dim-2", "dim-4"])
+            diff.return_value += b".yukon/verifier-image.json\0"
+            with self.assertRaisesRegex(ValueError, "Stale verifier-image.json"):
+                pr_tracks(event)
 
     def test_matching_pin_pulls_by_digest_and_records_local_id(self):
         self.pin_image()
@@ -69,7 +89,8 @@ class ImageTests(unittest.TestCase):
             judge.assert_called_once_with(IMAGE)
             self.assertIn("--no-build", container.call_args.args[1])
         state = json.loads((self.pin.parent / "image.json").read_text())
-        self.assertEqual(state, {"image": IMAGE, "inputs": INPUTS, "fingerprint": "with-pin"})
+        self.assertEqual(state, {"image": IMAGE, "image_source": "pulled",
+                                 "inputs": INPUTS, "fingerprint": "with-pin"})
 
     def test_never_accept_a_tag_bad_label_wrong_platform_or_failed_pull(self):
         with patch.object(verify, "build_image") as build, patch.object(subprocess, "run") as run, \

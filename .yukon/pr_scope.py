@@ -7,6 +7,7 @@ import re
 import subprocess
 
 from tracks import get_track
+import verify
 
 
 STARTERS = ("dim-2", "dim-4")
@@ -25,6 +26,11 @@ def pr_tracks(event):
     for path in changes.split(b"\0"):
         if not path:
             continue
+        # Check a proposed pin before either starter can fall back to a local build.
+        # An unchanged pin may legitimately lag a PR that edits trusted sources.
+        if path == os.fsencode(verify.IMAGE_PIN) and os.path.lexists(verify.ROOT / verify.IMAGE_PIN):
+            if verify.read_image_pin()["inputs"] != verify.fingerprint(include_pin=False):
+                raise ValueError("Stale verifier-image.json. Regenerate the pin for these trusted inputs.")
         directory, _, remainder = path.partition(b"/")
         if directory == b"submission":
             try:

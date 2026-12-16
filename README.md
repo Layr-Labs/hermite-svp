@@ -133,6 +133,10 @@ The schema-v3 manifest requires a Yukon deployment with indexed tracks enabled. 
 
 A matching `.yukon/verifier-image.json` lets setup pull the Linux amd64 image from GHCR by immutable digest. If the package is private, sign in with `docker login ghcr.io` or run `bash .yukon/setup.sh --rebuild` to build locally. With no pin or changed trusted inputs, setup builds from the current checkout. A malformed pin, a failed pull or a mismatched image stops setup.
 
+When a PR adds or updates the pin, Test PR checks its input fingerprint before running either starter. A stale pin fails this check. A source-only change can still use the local build fallback.
+
+The acceptance receipt and score metrics record the resolved Docker image ID in `docker_image_id` and the setup method in `docker_image_source` (`pulled` or `built`). The `trusted_sha256` field identifies the trusted checkout, including any pin, and stays the same when `--rebuild` selects a different image for that checkout.
+
 Each image includes Mathlib, trusted Lean modules and the pinned Lean release archive. The host verifies the archive's SHA-256 before extracting Comparator. Each evaluation copies the trusted modules into separate writable build directories, generates the submitted image and specialized reference, compiles both proofs and compares fresh exports. The placeholder used to check the build is excluded from these copies.
 
 #### Publishing a new pin
