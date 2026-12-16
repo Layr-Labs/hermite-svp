@@ -20,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   benchmark:
@@ -48,7 +49,18 @@ jobs:
         run: bash .yukon/install-runner.sh
 
       - name: Set up pinned Lean and Comparator
-        run: bash .yukon/setup.sh
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ -f .yukon/verifier-image.json ]]; then
+            DOCKER_CONFIG=$(mktemp -d)
+            export DOCKER_CONFIG
+            trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+            printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          fi
+          unset GH_TOKEN
+          bash .yukon/setup.sh
 
       - name: Benchmark selected programs and proofs
         env:

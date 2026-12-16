@@ -129,4 +129,20 @@ An ordinary submission rejected for a recognized Lean syntax, type, or proof err
 
 The schema-v3 manifest requires a Yukon deployment with indexed tracks enabled. Yukon imports one challenge without per-track baseline runs. Solvers can select and submit to any eligible dimension immediately, and Yukon creates each track when its first valid score is verified. All dimensions share the Lean contract, Comparator and workflow. Regenerate the manifest with `python3 .yukon/generate_manifest.py` after changing the track configuration. [Manifest generator](.yukon/generate_manifest.py)
 
+### Reusing the verifier image
+
+A matching `.yukon/verifier-image.json` lets setup pull the Linux amd64 image from GHCR by immutable digest. If the package is private, sign in with `docker login ghcr.io` or run `bash .yukon/setup.sh --rebuild` to build locally. With no pin or changed trusted inputs, setup builds from the current checkout. A malformed pin, a failed pull or a mismatched image stops setup.
+
+When a PR adds or updates the pin, Test PR checks its input fingerprint before running either starter. A stale pin fails this check. A source-only change can still use the local build fallback.
+
+The acceptance receipt and score metrics record the resolved Docker image ID in `docker_image_id` and the setup method in `docker_image_source` (`pulled` or `built`). The `trusted_sha256` field identifies the trusted checkout, including any pin, and stays the same when `--rebuild` selects a different image for that checkout.
+
+Each image includes Mathlib, trusted Lean modules and the pinned Lean release archive. The host verifies the archive's SHA-256 before extracting Comparator. Each evaluation copies the trusted modules into separate writable build directories, generates the submitted image and specialized reference, compiles both proofs and compares fresh exports. The placeholder used to check the build is excluded from these copies.
+
+#### Publishing a new pin
+
+1. Merge the trusted changes into `master`. [Prebuild Hermite-SVP verifier](.github/workflows/prebuild-verifier.yml) runs there on changes to the build inputs. Maintainers can also dispatch it on `master`. Only that job needs GHCR package write access.
+2. Download `verifier-image-pin` from the successful run. Check the run's commit and registry digest, then open a follow-up PR containing the generated `.yukon/verifier-image.json`. The image cannot include its own digest. The input fingerprint covers the trusted build sources, and the verification receipt additionally covers the reviewed pin.
+3. Confirm that Test PR pulls the pinned image and verifies both starters. Point Yukon at the merged revision containing the pin. Keep the referenced digest available for as long as that revision is in use.
+
 [Third-party notices](THIRD_PARTY_NOTICES.md) · [License](LICENSE)
