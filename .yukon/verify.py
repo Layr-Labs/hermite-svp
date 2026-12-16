@@ -20,7 +20,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import urllib.request
 import uuid
 
 from artifact import load_artifact, read_regular_file, reject_json_constant, unique_json_object
@@ -32,6 +31,9 @@ JUDGE_SHA256 = "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb
 JUDGE = ROOT / f".yukon/tools/lean-{JUDGE_VERSION}-linux"
 TEMPLATE = ".yukon/RiscvReference.lean.in"
 COMPARATOR = ".yukon/comparator-riscv.json"
+IMAGE_PIN = ".yukon/verifier-image.json"
+IMAGE_REPOSITORY = "ghcr.io/layr-labs/hermite-svp-verifier"
+INPUT_LABEL = "org.yukon.hermite-svp.inputs"
 FIXED_FILES = (
     ".yukon/Dockerfile", ".yukon/verify.py", ".yukon/tracks.py", ".yukon/export.py",
     ".yukon/artifact.py", ".yukon/generate_artifact.py", ".yukon/export-primitives.txt",
@@ -211,9 +213,13 @@ def check_submission(track):
     return {"claim": claim, "program_sha256": delivered.digest}
 
 
-def fingerprint():
+def fingerprint(*, include_pin=True):
+    # The build cannot contain its own digest. The verification receipt binds both.
     digest = hashlib.sha256()
-    for path in fixed_files():
+    files = fixed_files()
+    if include_pin and (ROOT / IMAGE_PIN).exists():
+        files.append(ROOT / IMAGE_PIN)
+    for path in files:
         digest.update(str(path.relative_to(ROOT)).encode() + b"\0")
         digest.update(hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
@@ -239,16 +245,15 @@ def prerequisites():
     )
 
 
-def install_judge():
+def install_judge(image):
     if (JUDGE / "bin/lake").is_file():
         return
     JUDGE.parent.mkdir(parents=True, exist_ok=True)
     archive_name = f"lean-{JUDGE_VERSION}-linux.tar.zst"
     with tempfile.TemporaryDirectory(dir=JUDGE.parent) as temporary:
         archive = Path(temporary) / archive_name
-        url = f"https://github.com/leanprover/lean4/releases/download/v{JUDGE_VERSION}/{archive_name}"
-        with urllib.request.urlopen(url, timeout=60) as response, archive.open("wb") as output:
-            shutil.copyfileobj(response, output)
+        with archive.open("wb") as output:
+            container(image, ["cat", "/opt/lean.tar.zst"], stdout=output)
         if file_sha256(archive) != JUDGE_SHA256:
             raise RuntimeError("Comparator toolchain checksum mismatch.")
         subprocess.run(["tar", "--zstd", "-xf", str(archive), "-C", temporary], check=True)
@@ -281,6 +286,10 @@ def container(image, command, *, source=None, reference=None, artifact=None, bui
     if build is not None:
         suffix = "" if writable_build else ",readonly"
         args += ["--mount", f"type=bind,src={build},dst=/workspace/.lake/build{suffix}"]
+        if writable_build:
+            # Start each isolated build with a private copy of the trusted oleans.
+            command = ["sh", "-ec", 'cp -R /opt/trusted-build/. /workspace/.lake/build/; exec "$@"',
+                       "build", *command]
     try:
         return subprocess.run(args + [image] + command, check=True, stdout=stdout, timeout=TIMEOUT)
     finally:
@@ -289,10 +298,7 @@ def container(image, command, *, source=None, reference=None, artifact=None, bui
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
 
 
-def setup():
-    state_path = ROOT / ".yukon/image.json"
-    prerequisites()
-    install_judge()
+def build_image(inputs):
     with tempfile.TemporaryDirectory(prefix="hermite-verifier-image-") as temporary:
         context = Path(temporary)
         for source in fixed_files():
@@ -302,16 +308,51 @@ def setup():
         iid = context / "image-id"
         subprocess.run(
             ["docker", "build", "--platform=linux/amd64", "--iidfile", str(iid),
+             "--label", f"{INPUT_LABEL}={inputs}",
              "-f", str(context / ".yukon/Dockerfile"), str(context)], check=True,
         )
-        image = iid.read_text().strip()
-        container(image, ["lake", "--no-build", "build",
-                          "+Mathlib:olean", "+Challenge:olean",
-                          "+ContractTests:olean", "+RiscvMachineTests:olean",
-                          "+RiscvReference:olean"])
-        write_json_atomic(state_path, {
-            "image": image, "fingerprint": fingerprint(),
-        })
+        return iid.read_text().strip()
+
+
+def resolve_image(inputs, *, rebuild=False):
+    pin = ROOT / IMAGE_PIN
+    if rebuild or not pin.exists():
+        return build_image(inputs)
+    lock = json.loads(read_regular_file(pin, 4096), object_pairs_hook=unique_json_object)
+    if (not isinstance(lock, dict) or set(lock) != {"inputs", "digest"}
+            or not all(isinstance(value, str) for value in lock.values())
+            or not re.fullmatch(r"[0-9a-f]{64}", lock["inputs"])
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", lock["digest"])):
+        raise RuntimeError("Invalid verifier image pin.")
+    if lock["inputs"] != inputs:
+        # A change to a trusted source must be testable before a new pin exists.
+        print("Verifier inputs changed. Building the current sources.", file=sys.stderr)
+        return build_image(inputs)
+
+    # A registry manifest digest and a Docker image ID are different identifiers.
+    ref = f"{IMAGE_REPOSITORY}@{lock['digest']}"
+    subprocess.run(["docker", "pull", "--platform=linux/amd64", ref], check=True)
+    info, = json.loads(subprocess.check_output(["docker", "image", "inspect", ref]))
+    labels = info["Config"].get("Labels") or {}
+    if (info["Os"], info["Architecture"], labels.get(INPUT_LABEL)) != ("linux", "amd64", inputs):
+        raise RuntimeError("Pinned image does not match the trusted verifier inputs or platform.")
+    return info["Id"]
+
+
+def setup(*, rebuild=False):
+    prerequisites()
+    inputs = fingerprint(include_pin=False)
+    image = resolve_image(inputs, rebuild=rebuild)
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+        raise RuntimeError("Expected an immutable Docker image ID.")
+    install_judge(image)
+    container(image, ["lake", "--no-build", "build",
+                      "+Mathlib:olean", "+Challenge:olean",
+                      "+ContractTests:olean", "+RiscvMachineTests:olean",
+                      "+RiscvReference:olean"])
+    write_json_atomic(ROOT / ".yukon/image.json", {
+        "image": image, "fingerprint": fingerprint(), "inputs": inputs,
+    })
 
 
 def write_json_atomic(path, value):
@@ -532,12 +573,15 @@ if __name__ == "__main__":
         parser = argparse.ArgumentParser()
         parser.add_argument("action", choices=("setup", "verify", "benchmark", "check-submission"))
         parser.add_argument("--track", metavar="dim-N", help="Dimension track from dim-2 through dim-1024")
+        parser.add_argument("--rebuild", action="store_true", help="Build the verifier locally during setup")
         args = parser.parse_args()
+        if args.rebuild and args.action != "setup":
+            parser.error("--rebuild requires setup")
         if args.action != "setup" and args.track is None:
             parser.error(f"{args.action} requires --track dim-N")
         track = get_track(args.track) if args.track is not None else None
         if args.action == "setup":
-            result = setup()
+            result = setup(rebuild=args.rebuild)
         else:
             action = {"verify": verify, "benchmark": benchmark, "check-submission": check_submission}[args.action]
             result = action(track)

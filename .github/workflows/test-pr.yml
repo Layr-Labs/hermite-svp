@@ -38,6 +38,9 @@ jobs:
 
   verify:
     needs: scope
+    permissions:
+      contents: read
+      packages: read
     if: needs.scope.outputs.batches != '[]'
     strategy:
       fail-fast: false
