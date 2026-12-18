@@ -1,7 +1,6 @@
 import DeterministicCertificate
 import RiscvArtifact
-import Submission.Copy
-import Submission.FirstColumn
+import Submission.Cramer2D
 
 namespace HermiteSVP.RiscvChallenge
 
@@ -9,15 +8,15 @@ def image : Riscv.Image := RiscvArtifact.image
 
 def n : Nat := 2
 
-def cycleBound : Nat := 16
+def cycleBound : Nat := 20
 
-def spaceBound : Nat := 2880
+def spaceBound : Nat := 3136
 
-def gammaNumerator : Nat := 262144
+def gammaNumerator : Nat := 431757
 
-def gammaDenominator : Nat := 1
+def gammaDenominator : Nat := 1000
 
-/-- One image and one budget cover every admitted dimension and encoding. -/
+-- One 18-instruction RV64IM image certifies dim-2 with W = 20, S = 3136, gamma = 431757/1000.
 theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
     gammaNumerator gammaDenominator := by
   refine ⟨by unfold SupportedDimension; decide, by decide, by decide, by decide, ?_⟩
@@ -28,12 +27,8 @@ theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
     interval_cases p <;> interval_cases k <;> decide
   · apply riscvDimensionSolvesWithin_of_deterministic
     intro basis input
-    have fuel : 6 * k + 4 ≤ cycleBound := by unfold cycleBound; omega
-    obtain ⟨halted, output, cycles⟩ := FirstColumnCopy.run basis hk hkp (by omega) spaceBound fuel input
-    rw [show image = FirstColumnCopy.image by rfl]
-    refine ⟨halted, ?_, cycles.le.trans fuel⟩
-    rw [show gammaNumerator = 262144 by rfl, show gammaDenominator = 1 by rfl, output]
-    exact firstColumn_short hk hkp (by omega) basis input
+    rw [show image = Cramer2D.image by rfl]
+    exact Cramer2D.run hk hkp hpn basis input
 
 theorem image_matches_artifact : image = RiscvArtifact.image := by
   rfl
