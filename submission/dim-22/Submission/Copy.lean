@@ -1,0 +1,899 @@
+import Submission.Input
+
+namespace HermiteSVP.FirstColumnCopy
+open Riscv RiscvCandidate RiscvZkvm.Rv64 Starter
+
+set_option maxRecDepth 30000
+set_option maxHeartbeats 16000000
+
+/-- Load all slots before storing. The common allocation covers the extra words. -/
+def image : Image := ⟨[
+  0x00361313, -- .SLLI .x6 .x12 3
+  0x00853083, -- .LD .x1 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853103, -- .LD .x2 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853183, -- .LD .x3 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853203, -- .LD .x4 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853283, -- .LD .x5 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853383, -- .LD .x7 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853403, -- .LD .x8 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853483, -- .LD .x9 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853603, -- .LD .x12 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853683, -- .LD .x13 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853703, -- .LD .x14 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853783, -- .LD .x15 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853803, -- .LD .x16 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853883, -- .LD .x17 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853903, -- .LD .x18 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853983, -- .LD .x19 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853a03, -- .LD .x20 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853a83, -- .LD .x21 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853b03, -- .LD .x22 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853b83, -- .LD .x23 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853c03, -- .LD .x24 .x10 8
+  0x00650533, -- .ADD .x10 .x10 .x6
+  0x00853c83, -- .LD .x25 .x10 8
+  0x0015b023, -- .SD .x11 .x1 0
+  0x0025b423, -- .SD .x11 .x2 8
+  0x0035b823, -- .SD .x11 .x3 16
+  0x0045bc23, -- .SD .x11 .x4 24
+  0x0255b023, -- .SD .x11 .x5 32
+  0x0275b423, -- .SD .x11 .x7 40
+  0x0285b823, -- .SD .x11 .x8 48
+  0x0295bc23, -- .SD .x11 .x9 56
+  0x04c5b023, -- .SD .x11 .x12 64
+  0x04d5b423, -- .SD .x11 .x13 72
+  0x04e5b823, -- .SD .x11 .x14 80
+  0x04f5bc23, -- .SD .x11 .x15 88
+  0x0705b023, -- .SD .x11 .x16 96
+  0x0715b423, -- .SD .x11 .x17 104
+  0x0725b823, -- .SD .x11 .x18 112
+  0x0735bc23, -- .SD .x11 .x19 120
+  0x0945b023, -- .SD .x11 .x20 128
+  0x0955b423, -- .SD .x11 .x21 136
+  0x0965b823, -- .SD .x11 .x22 144
+  0x0975bc23, -- .SD .x11 .x23 152
+  0x0b85b023, -- .SD .x11 .x24 160
+  0x0b95b423, -- .SD .x11 .x25 168
+  0x00100293, -- .ADDI .x5 .x0 1
+  0x00000513, -- .ADDI .x10 .x0 0
+  0x00000073 -- .ECALL
+], []⟩
+
+private def source (n row : Nat) := DIMENSION_INPUT_BASE + 8 * (1 + n * row)
+private def destination (n row : Nat) := DIMENSION_INPUT_BASE + 8 * (1 + n * n) + 8 * row
+private abbrev word := BitVec.ofNat 64
+
+private theorem read_write (s : State) (a b v : Word) :
+    (s.setMem a v).getMem b = if b = a then v else s.getMem b := by
+  simp [MachineState.getMem, MachineState.setMem]
+
+private theorem copy {p n : Nat} (s : State) (pos : 0 < n) (hn : n ≤ p) (hp : p ≤ 22)
+    (pc : s.pc = 0x1000) (src : s.getReg .x10 = word DIMENSION_INPUT_BASE)
+    (dst : s.getReg .x11 = word (destination n 0)) (dim : s.getReg .x12 = word n) :
+    let result := execute image 69 s (some (dimensionRegions p n image 36768 196730248926746901 10000000000))
+    result.exit = .success ∧
+      (∀ i : Fin n, result.state.getMem (word (destination n i.val)) =
+        s.getMem (word (source n i.val))) ∧ result.cycles = 69 := by
+  let regions := dimensionRegions p n image 36768 196730248926746901 10000000000
+  have layout : regions = dimensionRegions 1 n image 36768 196730248926746901 10000000000 := by
+    unfold regions; interval_cases p <;> rfl
+  have boundN : n ≤ 22 := by omega
+  let s1 := execInstrBr s (.SLLI .x6 .x12 3)
+  have pc1 : s1.pc = 4100 := by change s.pc + 4 = _; rw [pc]; rfl
+  have step0 : GuardedRuns regions image s s1 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s 0 (.base (.SLLI .x6 .x12 3)) (by decide) pc rfl)
+    · rfl
+    · rfl
+  let s2 := execInstrBr s1 (.LD .x1 .x10 8)
+  have pc2 : s2.pc = 4104 := by change s1.pc + 4 = _; rw [pc1]; rfl
+  have step1 : GuardedRuns regions image s1 s2 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s1 1 (.base (.LD .x1 .x10 8)) (by decide) pc1 rfl)
+    · change regions.permits image (s.getReg .x10 + 8#64).toNat 8 false = true
+      rw [src]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + 8#64) 8 = true := by
+        rw [src]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + 8#64) 8 then some s2 else none) = _
+      rw [ok]; rfl
+  let s3 := execInstrBr s2 (.ADD .x10 .x10 .x6)
+  have pc3 : s3.pc = 4108 := by change s2.pc + 4 = _; rw [pc2]; rfl
+  have step2 : GuardedRuns regions image s2 s3 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s2 2 (.base (.ADD .x10 .x10 .x6)) (by decide) pc2 rfl)
+    · rfl
+    · rfl
+  let s4 := execInstrBr s3 (.LD .x2 .x10 8)
+  have pc4 : s4.pc = 4112 := by change s3.pc + 4 = _; rw [pc3]; rfl
+  have step3 : GuardedRuns regions image s3 s4 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s3 3 (.base (.LD .x2 .x10 8)) (by decide) pc3 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + 8#64) 8 then some s4 else none) = _
+      rw [ok]; rfl
+  let s5 := execInstrBr s4 (.ADD .x10 .x10 .x6)
+  have pc5 : s5.pc = 4116 := by change s4.pc + 4 = _; rw [pc4]; rfl
+  have step4 : GuardedRuns regions image s4 s5 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s4 4 (.base (.ADD .x10 .x10 .x6)) (by decide) pc4 rfl)
+    · rfl
+    · rfl
+  let s6 := execInstrBr s5 (.LD .x3 .x10 8)
+  have pc6 : s6.pc = 4120 := by change s5.pc + 4 = _; rw [pc5]; rfl
+  have step5 : GuardedRuns regions image s5 s6 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s5 5 (.base (.LD .x3 .x10 8)) (by decide) pc5 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s6 else none) = _
+      rw [ok]; rfl
+  let s7 := execInstrBr s6 (.ADD .x10 .x10 .x6)
+  have pc7 : s7.pc = 4124 := by change s6.pc + 4 = _; rw [pc6]; rfl
+  have step6 : GuardedRuns regions image s6 s7 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s6 6 (.base (.ADD .x10 .x10 .x6)) (by decide) pc6 rfl)
+    · rfl
+    · rfl
+  let s8 := execInstrBr s7 (.LD .x4 .x10 8)
+  have pc8 : s8.pc = 4128 := by change s7.pc + 4 = _; rw [pc7]; rfl
+  have step7 : GuardedRuns regions image s7 s8 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s7 7 (.base (.LD .x4 .x10 8)) (by decide) pc7 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s8 else none) = _
+      rw [ok]; rfl
+  let s9 := execInstrBr s8 (.ADD .x10 .x10 .x6)
+  have pc9 : s9.pc = 4132 := by change s8.pc + 4 = _; rw [pc8]; rfl
+  have step8 : GuardedRuns regions image s8 s9 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s8 8 (.base (.ADD .x10 .x10 .x6)) (by decide) pc8 rfl)
+    · rfl
+    · rfl
+  let s10 := execInstrBr s9 (.LD .x5 .x10 8)
+  have pc10 : s10.pc = 4136 := by change s9.pc + 4 = _; rw [pc9]; rfl
+  have step9 : GuardedRuns regions image s9 s10 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s9 9 (.base (.LD .x5 .x10 8)) (by decide) pc9 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s10 else none) = _
+      rw [ok]; rfl
+  let s11 := execInstrBr s10 (.ADD .x10 .x10 .x6)
+  have pc11 : s11.pc = 4140 := by change s10.pc + 4 = _; rw [pc10]; rfl
+  have step10 : GuardedRuns regions image s10 s11 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s10 10 (.base (.ADD .x10 .x10 .x6)) (by decide) pc10 rfl)
+    · rfl
+    · rfl
+  let s12 := execInstrBr s11 (.LD .x7 .x10 8)
+  have pc12 : s12.pc = 4144 := by change s11.pc + 4 = _; rw [pc11]; rfl
+  have step11 : GuardedRuns regions image s11 s12 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s11 11 (.base (.LD .x7 .x10 8)) (by decide) pc11 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s12 else none) = _
+      rw [ok]; rfl
+  let s13 := execInstrBr s12 (.ADD .x10 .x10 .x6)
+  have pc13 : s13.pc = 4148 := by change s12.pc + 4 = _; rw [pc12]; rfl
+  have step12 : GuardedRuns regions image s12 s13 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s12 12 (.base (.ADD .x10 .x10 .x6)) (by decide) pc12 rfl)
+    · rfl
+    · rfl
+  let s14 := execInstrBr s13 (.LD .x8 .x10 8)
+  have pc14 : s14.pc = 4152 := by change s13.pc + 4 = _; rw [pc13]; rfl
+  have step13 : GuardedRuns regions image s13 s14 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s13 13 (.base (.LD .x8 .x10 8)) (by decide) pc13 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s14 else none) = _
+      rw [ok]; rfl
+  let s15 := execInstrBr s14 (.ADD .x10 .x10 .x6)
+  have pc15 : s15.pc = 4156 := by change s14.pc + 4 = _; rw [pc14]; rfl
+  have step14 : GuardedRuns regions image s14 s15 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s14 14 (.base (.ADD .x10 .x10 .x6)) (by decide) pc14 rfl)
+    · rfl
+    · rfl
+  let s16 := execInstrBr s15 (.LD .x9 .x10 8)
+  have pc16 : s16.pc = 4160 := by change s15.pc + 4 = _; rw [pc15]; rfl
+  have step15 : GuardedRuns regions image s15 s16 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s15 15 (.base (.LD .x9 .x10 8)) (by decide) pc15 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s16 else none) = _
+      rw [ok]; rfl
+  let s17 := execInstrBr s16 (.ADD .x10 .x10 .x6)
+  have pc17 : s17.pc = 4164 := by change s16.pc + 4 = _; rw [pc16]; rfl
+  have step16 : GuardedRuns regions image s16 s17 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s16 16 (.base (.ADD .x10 .x10 .x6)) (by decide) pc16 rfl)
+    · rfl
+    · rfl
+  let s18 := execInstrBr s17 (.LD .x12 .x10 8)
+  have pc18 : s18.pc = 4168 := by change s17.pc + 4 = _; rw [pc17]; rfl
+  have step17 : GuardedRuns regions image s17 s18 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s17 17 (.base (.LD .x12 .x10 8)) (by decide) pc17 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s18 else none) = _
+      rw [ok]; rfl
+  let s19 := execInstrBr s18 (.ADD .x10 .x10 .x6)
+  have pc19 : s19.pc = 4172 := by change s18.pc + 4 = _; rw [pc18]; rfl
+  have step18 : GuardedRuns regions image s18 s19 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s18 18 (.base (.ADD .x10 .x10 .x6)) (by decide) pc18 rfl)
+    · rfl
+    · rfl
+  let s20 := execInstrBr s19 (.LD .x13 .x10 8)
+  have pc20 : s20.pc = 4176 := by change s19.pc + 4 = _; rw [pc19]; rfl
+  have step19 : GuardedRuns regions image s19 s20 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s19 19 (.base (.LD .x13 .x10 8)) (by decide) pc19 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s20 else none) = _
+      rw [ok]; rfl
+  let s21 := execInstrBr s20 (.ADD .x10 .x10 .x6)
+  have pc21 : s21.pc = 4180 := by change s20.pc + 4 = _; rw [pc20]; rfl
+  have step20 : GuardedRuns regions image s20 s21 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s20 20 (.base (.ADD .x10 .x10 .x6)) (by decide) pc20 rfl)
+    · rfl
+    · rfl
+  let s22 := execInstrBr s21 (.LD .x14 .x10 8)
+  have pc22 : s22.pc = 4184 := by change s21.pc + 4 = _; rw [pc21]; rfl
+  have step21 : GuardedRuns regions image s21 s22 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s21 21 (.base (.LD .x14 .x10 8)) (by decide) pc21 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s22 else none) = _
+      rw [ok]; rfl
+  let s23 := execInstrBr s22 (.ADD .x10 .x10 .x6)
+  have pc23 : s23.pc = 4188 := by change s22.pc + 4 = _; rw [pc22]; rfl
+  have step22 : GuardedRuns regions image s22 s23 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s22 22 (.base (.ADD .x10 .x10 .x6)) (by decide) pc22 rfl)
+    · rfl
+    · rfl
+  let s24 := execInstrBr s23 (.LD .x15 .x10 8)
+  have pc24 : s24.pc = 4192 := by change s23.pc + 4 = _; rw [pc23]; rfl
+  have step23 : GuardedRuns regions image s23 s24 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s23 23 (.base (.LD .x15 .x10 8)) (by decide) pc23 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s24 else none) = _
+      rw [ok]; rfl
+  let s25 := execInstrBr s24 (.ADD .x10 .x10 .x6)
+  have pc25 : s25.pc = 4196 := by change s24.pc + 4 = _; rw [pc24]; rfl
+  have step24 : GuardedRuns regions image s24 s25 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s24 24 (.base (.ADD .x10 .x10 .x6)) (by decide) pc24 rfl)
+    · rfl
+    · rfl
+  let s26 := execInstrBr s25 (.LD .x16 .x10 8)
+  have pc26 : s26.pc = 4200 := by change s25.pc + 4 = _; rw [pc25]; rfl
+  have step25 : GuardedRuns regions image s25 s26 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s25 25 (.base (.LD .x16 .x10 8)) (by decide) pc25 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s26 else none) = _
+      rw [ok]; rfl
+  let s27 := execInstrBr s26 (.ADD .x10 .x10 .x6)
+  have pc27 : s27.pc = 4204 := by change s26.pc + 4 = _; rw [pc26]; rfl
+  have step26 : GuardedRuns regions image s26 s27 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s26 26 (.base (.ADD .x10 .x10 .x6)) (by decide) pc26 rfl)
+    · rfl
+    · rfl
+  let s28 := execInstrBr s27 (.LD .x17 .x10 8)
+  have pc28 : s28.pc = 4208 := by change s27.pc + 4 = _; rw [pc27]; rfl
+  have step27 : GuardedRuns regions image s27 s28 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s27 27 (.base (.LD .x17 .x10 8)) (by decide) pc27 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s28 else none) = _
+      rw [ok]; rfl
+  let s29 := execInstrBr s28 (.ADD .x10 .x10 .x6)
+  have pc29 : s29.pc = 4212 := by change s28.pc + 4 = _; rw [pc28]; rfl
+  have step28 : GuardedRuns regions image s28 s29 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s28 28 (.base (.ADD .x10 .x10 .x6)) (by decide) pc28 rfl)
+    · rfl
+    · rfl
+  let s30 := execInstrBr s29 (.LD .x18 .x10 8)
+  have pc30 : s30.pc = 4216 := by change s29.pc + 4 = _; rw [pc29]; rfl
+  have step29 : GuardedRuns regions image s29 s30 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s29 29 (.base (.LD .x18 .x10 8)) (by decide) pc29 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s30 else none) = _
+      rw [ok]; rfl
+  let s31 := execInstrBr s30 (.ADD .x10 .x10 .x6)
+  have pc31 : s31.pc = 4220 := by change s30.pc + 4 = _; rw [pc30]; rfl
+  have step30 : GuardedRuns regions image s30 s31 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s30 30 (.base (.ADD .x10 .x10 .x6)) (by decide) pc30 rfl)
+    · rfl
+    · rfl
+  let s32 := execInstrBr s31 (.LD .x19 .x10 8)
+  have pc32 : s32.pc = 4224 := by change s31.pc + 4 = _; rw [pc31]; rfl
+  have step31 : GuardedRuns regions image s31 s32 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s31 31 (.base (.LD .x19 .x10 8)) (by decide) pc31 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s32 else none) = _
+      rw [ok]; rfl
+  let s33 := execInstrBr s32 (.ADD .x10 .x10 .x6)
+  have pc33 : s33.pc = 4228 := by change s32.pc + 4 = _; rw [pc32]; rfl
+  have step32 : GuardedRuns regions image s32 s33 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s32 32 (.base (.ADD .x10 .x10 .x6)) (by decide) pc32 rfl)
+    · rfl
+    · rfl
+  let s34 := execInstrBr s33 (.LD .x20 .x10 8)
+  have pc34 : s34.pc = 4232 := by change s33.pc + 4 = _; rw [pc33]; rfl
+  have step33 : GuardedRuns regions image s33 s34 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s33 33 (.base (.LD .x20 .x10 8)) (by decide) pc33 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s34 else none) = _
+      rw [ok]; rfl
+  let s35 := execInstrBr s34 (.ADD .x10 .x10 .x6)
+  have pc35 : s35.pc = 4236 := by change s34.pc + 4 = _; rw [pc34]; rfl
+  have step34 : GuardedRuns regions image s34 s35 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s34 34 (.base (.ADD .x10 .x10 .x6)) (by decide) pc34 rfl)
+    · rfl
+    · rfl
+  let s36 := execInstrBr s35 (.LD .x21 .x10 8)
+  have pc36 : s36.pc = 4240 := by change s35.pc + 4 = _; rw [pc35]; rfl
+  have step35 : GuardedRuns regions image s35 s36 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s35 35 (.base (.LD .x21 .x10 8)) (by decide) pc35 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s36 else none) = _
+      rw [ok]; rfl
+  let s37 := execInstrBr s36 (.ADD .x10 .x10 .x6)
+  have pc37 : s37.pc = 4244 := by change s36.pc + 4 = _; rw [pc36]; rfl
+  have step36 : GuardedRuns regions image s36 s37 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s36 36 (.base (.ADD .x10 .x10 .x6)) (by decide) pc36 rfl)
+    · rfl
+    · rfl
+  let s38 := execInstrBr s37 (.LD .x22 .x10 8)
+  have pc38 : s38.pc = 4248 := by change s37.pc + 4 = _; rw [pc37]; rfl
+  have step37 : GuardedRuns regions image s37 s38 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s37 37 (.base (.LD .x22 .x10 8)) (by decide) pc37 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s38 else none) = _
+      rw [ok]; rfl
+  let s39 := execInstrBr s38 (.ADD .x10 .x10 .x6)
+  have pc39 : s39.pc = 4252 := by change s38.pc + 4 = _; rw [pc38]; rfl
+  have step38 : GuardedRuns regions image s38 s39 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s38 38 (.base (.ADD .x10 .x10 .x6)) (by decide) pc38 rfl)
+    · rfl
+    · rfl
+  let s40 := execInstrBr s39 (.LD .x23 .x10 8)
+  have pc40 : s40.pc = 4256 := by change s39.pc + 4 = _; rw [pc39]; rfl
+  have step39 : GuardedRuns regions image s39 s40 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s39 39 (.base (.LD .x23 .x10 8)) (by decide) pc39 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s40 else none) = _
+      rw [ok]; rfl
+  let s41 := execInstrBr s40 (.ADD .x10 .x10 .x6)
+  have pc41 : s41.pc = 4260 := by change s40.pc + 4 = _; rw [pc40]; rfl
+  have step40 : GuardedRuns regions image s40 s41 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s40 40 (.base (.ADD .x10 .x10 .x6)) (by decide) pc40 rfl)
+    · rfl
+    · rfl
+  let s42 := execInstrBr s41 (.LD .x24 .x10 8)
+  have pc42 : s42.pc = 4264 := by change s41.pc + 4 = _; rw [pc41]; rfl
+  have step41 : GuardedRuns regions image s41 s42 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s41 41 (.base (.LD .x24 .x10 8)) (by decide) pc41 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s42 else none) = _
+      rw [ok]; rfl
+  let s43 := execInstrBr s42 (.ADD .x10 .x10 .x6)
+  have pc43 : s43.pc = 4268 := by change s42.pc + 4 = _; rw [pc42]; rfl
+  have step42 : GuardedRuns regions image s42 s43 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s42 42 (.base (.ADD .x10 .x10 .x6)) (by decide) pc42 rfl)
+    · rfl
+    · rfl
+  let s44 := execInstrBr s43 (.LD .x25 .x10 8)
+  have pc44 : s44.pc = 4272 := by change s43.pc + 4 = _; rw [pc43]; rfl
+  have step43 : GuardedRuns regions image s43 s44 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s43 43 (.base (.LD .x25 .x10 8)) (by decide) pc43 rfl)
+    · change regions.permits image (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64).toNat 8 false = true
+      rw [src, dim]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 = true := by
+        rw [src, dim]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64) 8 then some s44 else none) = _
+      rw [ok]; rfl
+  let s45 := execInstrBr s44 (.SD .x11 .x1 0)
+  have pc45 : s45.pc = 4276 := by change s44.pc + 4 = _; rw [pc44]; rfl
+  have step44 : GuardedRuns regions image s44 s45 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s44 44 (.base (.SD .x11 .x1 0)) (by decide) pc44 rfl)
+    · change regions.permits image (s.getReg .x11 + 0#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 0#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 0#64) 8 then some s45 else none) = _
+      rw [ok]; rfl
+  let s46 := execInstrBr s45 (.SD .x11 .x2 8)
+  have pc46 : s46.pc = 4280 := by change s45.pc + 4 = _; rw [pc45]; rfl
+  have step45 : GuardedRuns regions image s45 s46 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s45 45 (.base (.SD .x11 .x2 8)) (by decide) pc45 rfl)
+    · change regions.permits image (s.getReg .x11 + 8#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 8#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 8#64) 8 then some s46 else none) = _
+      rw [ok]; rfl
+  let s47 := execInstrBr s46 (.SD .x11 .x3 16)
+  have pc47 : s47.pc = 4284 := by change s46.pc + 4 = _; rw [pc46]; rfl
+  have step46 : GuardedRuns regions image s46 s47 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s46 46 (.base (.SD .x11 .x3 16)) (by decide) pc46 rfl)
+    · change regions.permits image (s.getReg .x11 + 16#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 16#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 16#64) 8 then some s47 else none) = _
+      rw [ok]; rfl
+  let s48 := execInstrBr s47 (.SD .x11 .x4 24)
+  have pc48 : s48.pc = 4288 := by change s47.pc + 4 = _; rw [pc47]; rfl
+  have step47 : GuardedRuns regions image s47 s48 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s47 47 (.base (.SD .x11 .x4 24)) (by decide) pc47 rfl)
+    · change regions.permits image (s.getReg .x11 + 24#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 24#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 24#64) 8 then some s48 else none) = _
+      rw [ok]; rfl
+  let s49 := execInstrBr s48 (.SD .x11 .x5 32)
+  have pc49 : s49.pc = 4292 := by change s48.pc + 4 = _; rw [pc48]; rfl
+  have step48 : GuardedRuns regions image s48 s49 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s48 48 (.base (.SD .x11 .x5 32)) (by decide) pc48 rfl)
+    · change regions.permits image (s.getReg .x11 + 32#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 32#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 32#64) 8 then some s49 else none) = _
+      rw [ok]; rfl
+  let s50 := execInstrBr s49 (.SD .x11 .x7 40)
+  have pc50 : s50.pc = 4296 := by change s49.pc + 4 = _; rw [pc49]; rfl
+  have step49 : GuardedRuns regions image s49 s50 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s49 49 (.base (.SD .x11 .x7 40)) (by decide) pc49 rfl)
+    · change regions.permits image (s.getReg .x11 + 40#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 40#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 40#64) 8 then some s50 else none) = _
+      rw [ok]; rfl
+  let s51 := execInstrBr s50 (.SD .x11 .x8 48)
+  have pc51 : s51.pc = 4300 := by change s50.pc + 4 = _; rw [pc50]; rfl
+  have step50 : GuardedRuns regions image s50 s51 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s50 50 (.base (.SD .x11 .x8 48)) (by decide) pc50 rfl)
+    · change regions.permits image (s.getReg .x11 + 48#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 48#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 48#64) 8 then some s51 else none) = _
+      rw [ok]; rfl
+  let s52 := execInstrBr s51 (.SD .x11 .x9 56)
+  have pc52 : s52.pc = 4304 := by change s51.pc + 4 = _; rw [pc51]; rfl
+  have step51 : GuardedRuns regions image s51 s52 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s51 51 (.base (.SD .x11 .x9 56)) (by decide) pc51 rfl)
+    · change regions.permits image (s.getReg .x11 + 56#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 56#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 56#64) 8 then some s52 else none) = _
+      rw [ok]; rfl
+  let s53 := execInstrBr s52 (.SD .x11 .x12 64)
+  have pc53 : s53.pc = 4308 := by change s52.pc + 4 = _; rw [pc52]; rfl
+  have step52 : GuardedRuns regions image s52 s53 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s52 52 (.base (.SD .x11 .x12 64)) (by decide) pc52 rfl)
+    · change regions.permits image (s.getReg .x11 + 64#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 64#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 64#64) 8 then some s53 else none) = _
+      rw [ok]; rfl
+  let s54 := execInstrBr s53 (.SD .x11 .x13 72)
+  have pc54 : s54.pc = 4312 := by change s53.pc + 4 = _; rw [pc53]; rfl
+  have step53 : GuardedRuns regions image s53 s54 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s53 53 (.base (.SD .x11 .x13 72)) (by decide) pc53 rfl)
+    · change regions.permits image (s.getReg .x11 + 72#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 72#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 72#64) 8 then some s54 else none) = _
+      rw [ok]; rfl
+  let s55 := execInstrBr s54 (.SD .x11 .x14 80)
+  have pc55 : s55.pc = 4316 := by change s54.pc + 4 = _; rw [pc54]; rfl
+  have step54 : GuardedRuns regions image s54 s55 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s54 54 (.base (.SD .x11 .x14 80)) (by decide) pc54 rfl)
+    · change regions.permits image (s.getReg .x11 + 80#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 80#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 80#64) 8 then some s55 else none) = _
+      rw [ok]; rfl
+  let s56 := execInstrBr s55 (.SD .x11 .x15 88)
+  have pc56 : s56.pc = 4320 := by change s55.pc + 4 = _; rw [pc55]; rfl
+  have step55 : GuardedRuns regions image s55 s56 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s55 55 (.base (.SD .x11 .x15 88)) (by decide) pc55 rfl)
+    · change regions.permits image (s.getReg .x11 + 88#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 88#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 88#64) 8 then some s56 else none) = _
+      rw [ok]; rfl
+  let s57 := execInstrBr s56 (.SD .x11 .x16 96)
+  have pc57 : s57.pc = 4324 := by change s56.pc + 4 = _; rw [pc56]; rfl
+  have step56 : GuardedRuns regions image s56 s57 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s56 56 (.base (.SD .x11 .x16 96)) (by decide) pc56 rfl)
+    · change regions.permits image (s.getReg .x11 + 96#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 96#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 96#64) 8 then some s57 else none) = _
+      rw [ok]; rfl
+  let s58 := execInstrBr s57 (.SD .x11 .x17 104)
+  have pc58 : s58.pc = 4328 := by change s57.pc + 4 = _; rw [pc57]; rfl
+  have step57 : GuardedRuns regions image s57 s58 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s57 57 (.base (.SD .x11 .x17 104)) (by decide) pc57 rfl)
+    · change regions.permits image (s.getReg .x11 + 104#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 104#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 104#64) 8 then some s58 else none) = _
+      rw [ok]; rfl
+  let s59 := execInstrBr s58 (.SD .x11 .x18 112)
+  have pc59 : s59.pc = 4332 := by change s58.pc + 4 = _; rw [pc58]; rfl
+  have step58 : GuardedRuns regions image s58 s59 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s58 58 (.base (.SD .x11 .x18 112)) (by decide) pc58 rfl)
+    · change regions.permits image (s.getReg .x11 + 112#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 112#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 112#64) 8 then some s59 else none) = _
+      rw [ok]; rfl
+  let s60 := execInstrBr s59 (.SD .x11 .x19 120)
+  have pc60 : s60.pc = 4336 := by change s59.pc + 4 = _; rw [pc59]; rfl
+  have step59 : GuardedRuns regions image s59 s60 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s59 59 (.base (.SD .x11 .x19 120)) (by decide) pc59 rfl)
+    · change regions.permits image (s.getReg .x11 + 120#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 120#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 120#64) 8 then some s60 else none) = _
+      rw [ok]; rfl
+  let s61 := execInstrBr s60 (.SD .x11 .x20 128)
+  have pc61 : s61.pc = 4340 := by change s60.pc + 4 = _; rw [pc60]; rfl
+  have step60 : GuardedRuns regions image s60 s61 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s60 60 (.base (.SD .x11 .x20 128)) (by decide) pc60 rfl)
+    · change regions.permits image (s.getReg .x11 + 128#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 128#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 128#64) 8 then some s61 else none) = _
+      rw [ok]; rfl
+  let s62 := execInstrBr s61 (.SD .x11 .x21 136)
+  have pc62 : s62.pc = 4344 := by change s61.pc + 4 = _; rw [pc61]; rfl
+  have step61 : GuardedRuns regions image s61 s62 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s61 61 (.base (.SD .x11 .x21 136)) (by decide) pc61 rfl)
+    · change regions.permits image (s.getReg .x11 + 136#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 136#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 136#64) 8 then some s62 else none) = _
+      rw [ok]; rfl
+  let s63 := execInstrBr s62 (.SD .x11 .x22 144)
+  have pc63 : s63.pc = 4348 := by change s62.pc + 4 = _; rw [pc62]; rfl
+  have step62 : GuardedRuns regions image s62 s63 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s62 62 (.base (.SD .x11 .x22 144)) (by decide) pc62 rfl)
+    · change regions.permits image (s.getReg .x11 + 144#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 144#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 144#64) 8 then some s63 else none) = _
+      rw [ok]; rfl
+  let s64 := execInstrBr s63 (.SD .x11 .x23 152)
+  have pc64 : s64.pc = 4352 := by change s63.pc + 4 = _; rw [pc63]; rfl
+  have step63 : GuardedRuns regions image s63 s64 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s63 63 (.base (.SD .x11 .x23 152)) (by decide) pc63 rfl)
+    · change regions.permits image (s.getReg .x11 + 152#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 152#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 152#64) 8 then some s64 else none) = _
+      rw [ok]; rfl
+  let s65 := execInstrBr s64 (.SD .x11 .x24 160)
+  have pc65 : s65.pc = 4356 := by change s64.pc + 4 = _; rw [pc64]; rfl
+  have step64 : GuardedRuns regions image s64 s65 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s64 64 (.base (.SD .x11 .x24 160)) (by decide) pc64 rfl)
+    · change regions.permits image (s.getReg .x11 + 160#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 160#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 160#64) 8 then some s65 else none) = _
+      rw [ok]; rfl
+  let s66 := execInstrBr s65 (.SD .x11 .x25 168)
+  have pc66 : s66.pc = 4360 := by change s65.pc + 4 = _; rw [pc65]; rfl
+  have step65 : GuardedRuns regions image s65 s66 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s65 65 (.base (.SD .x11 .x25 168)) (by decide) pc65 rfl)
+    · change regions.permits image (s.getReg .x11 + 168#64).toNat 8 true = true
+      rw [dst]
+      rw [layout]
+      interval_cases n <;> decide
+    · have ok : accessValid (s.getReg .x11 + 168#64) 8 = true := by
+        rw [dst]
+        have h : n ≤ 22 := by omega
+        interval_cases n <;> decide
+      change (if accessValid (s.getReg .x11 + 168#64) 8 then some s66 else none) = _
+      rw [ok]; rfl
+  let s67 := execInstrBr s66 (.ADDI .x5 .x0 1)
+  have pc67 : s67.pc = 4364 := by change s66.pc + 4 = _; rw [pc66]; rfl
+  have step66 : GuardedRuns regions image s66 s67 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s66 66 (.base (.ADDI .x5 .x0 1)) (by decide) pc66 rfl)
+    · rfl
+    · rfl
+  let s68 := execInstrBr s67 (.ADDI .x10 .x0 0)
+  have pc68 : s68.pc = 4368 := by change s67.pc + 4 = _; rw [pc67]; rfl
+  have step67 : GuardedRuns regions image s67 s68 1 1 := by
+    apply GuardedRuns.ordinary (fetch_of_code image s67 67 (.base (.ADDI .x10 .x0 0)) (by decide) pc67 rfl)
+    · rfl
+    · rfl
+  have steps := step0.thenDo step1 |>.thenDo step2 |>.thenDo step3 |>.thenDo step4 |>.thenDo step5 |>.thenDo step6 |>.thenDo step7 |>.thenDo step8 |>.thenDo step9 |>.thenDo step10 |>.thenDo step11 |>.thenDo step12 |>.thenDo step13 |>.thenDo step14 |>.thenDo step15 |>.thenDo step16 |>.thenDo step17 |>.thenDo step18 |>.thenDo step19 |>.thenDo step20 |>.thenDo step21 |>.thenDo step22 |>.thenDo step23 |>.thenDo step24 |>.thenDo step25 |>.thenDo step26 |>.thenDo step27 |>.thenDo step28 |>.thenDo step29 |>.thenDo step30 |>.thenDo step31 |>.thenDo step32 |>.thenDo step33 |>.thenDo step34 |>.thenDo step35 |>.thenDo step36 |>.thenDo step37 |>.thenDo step38 |>.thenDo step39 |>.thenDo step40 |>.thenDo step41 |>.thenDo step42 |>.thenDo step43 |>.thenDo step44 |>.thenDo step45 |>.thenDo step46 |>.thenDo step47 |>.thenDo step48 |>.thenDo step49 |>.thenDo step50 |>.thenDo step51 |>.thenDo step52 |>.thenDo step53 |>.thenDo step54 |>.thenDo step55 |>.thenDo step56 |>.thenDo step57 |>.thenDo step58 |>.thenDo step59 |>.thenDo step60 |>.thenDo step61 |>.thenDo step62 |>.thenDo step63 |>.thenDo step64 |>.thenDo step65 |>.thenDo step66 |>.thenDo step67
+  have halted := steps.halt_success (fetch_of_code image s68 68 (.base .ECALL) (by decide) pc68 rfl)
+    rfl rfl 0
+  have done : execute image 69 s (some regions) =
+      { exit := .success, state := s68, cycles := 69 } := halted
+  unfold regions at done
+  dsimp only
+  rw [done]
+  refine ⟨rfl, ?_, rfl⟩
+  intro i
+  change ((((((((((((((((((((((s.setMem (s.getReg .x11 + 0#64) (s.getMem (s.getReg .x10 + 8#64))).setMem (s.getReg .x11 + 8#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 16#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 24#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 32#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 40#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 48#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 56#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 64#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 72#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 80#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 88#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 96#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 104#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 112#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 120#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 128#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 136#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 144#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 152#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 160#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).setMem (s.getReg .x11 + 168#64) (s.getMem (s.getReg .x10 + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + (s.getReg .x12 <<< 3) + 8#64))).getMem (word (destination n i.val)) = _
+  rw [src, dst, dim]
+  simp only [read_write]
+  have h : n ≤ 22 := by omega
+  interval_cases n <;> fin_cases i <;> rfl
+
+theorem run {p n : Nat} (basis : Basis n) (pos : 0 < n) (hn : n ≤ p) (hp : p ≤ 22)
+    (input : RiscvDimensionInput p basis) :
+    let result := execute image 69 (riscvDimensionInitial p image basis 36768 196730248926746901 10000000000)
+      (some (dimensionRegions p n image 36768 196730248926746901 10000000000))
+    result.exit = .success ∧ riscvDimensionOutput p n 196730248926746901 10000000000 result.state =
+        (fun i : Fin n => basis i ⟨0, pos⟩) ∧ result.cycles = 69 := by
+  let initial := riscvDimensionInitial p image basis 36768 196730248926746901 10000000000
+  have iw : inputLimbs p = 1 := by interval_cases p <;> decide
+  have base : riscvDimensionOutputBase p n = destination n 0 := by
+    simp [riscvDimensionOutputBase, inputBytes, iw, destination]
+  obtain ⟨succeeded, outputs, cycles⟩ := copy initial pos hn hp rfl rfl (congrArg word base) rfl
+  refine ⟨succeeded, ?_, cycles⟩
+  funext i
+  have ow : outputLimbs p 196730248926746901 10000000000 = 1 := by interval_cases p <;> decide
+  simp only [riscvDimensionOutput, ow, decodeSigned, Nat.mul_one, Nat.add_zero, base]
+  have eq := (outputs i).trans (Starter.initial_firstColumn image basis hn (by omega) 36768 i)
+  refine (congrArg BitVec.toInt eq).trans ?_
+  have entry := input.2 i ⟨0, pos⟩
+  have bits : 2 ^ riscvDimensionEntryBits p ≤ 4194304 := by interval_cases p <;> decide
+  have small := entry.trans_le bits
+  apply BitVec.toInt_ofInt_eq_self (by decide) <;> omega
+
+end HermiteSVP.FirstColumnCopy
