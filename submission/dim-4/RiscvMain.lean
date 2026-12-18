@@ -6,36 +6,52 @@ import Submission.FirstColumn
 namespace HermiteSVP.RiscvChallenge
 
 def image : Riscv.Image := RiscvArtifact.image
-
 def n : Nat := 4
+def cycleBound : Nat := 24
+def spaceBound : Nat := 3744
+def gammaNumerator : Nat := 183248442727
+def gammaDenominator : Nat := 699044
 
-def cycleBound : Nat := 28
+private theorem layout_valid {p k : Nat} (hkp : k ≤ p) (hp : p ≤ n)
+    (ow : outputLimbs p gammaNumerator gammaDenominator = 1) :
+    DimensionLayoutValid p k image spaceBound gammaNumerator gammaDenominator := by
+  have iw : inputLimbs p = 1 := Starter.inputWidth (hp.trans (by decide))
+  have square : k * k ≤ n * n := Nat.mul_le_mul (hkp.trans hp) (hkp.trans hp)
+  have size : image.byteSize = 36 := by rfl
+  have dataEnd : Riscv.dataBase image = 2 ^ 64 := by rfl
+  have ib : inputBytes p k = 8 * (1 + k * k) := by simp [inputBytes, iw]
+  have ob : outputBytes p k gammaNumerator gammaDenominator = 8 * k := by simp [outputBytes, ow]
+  have fixed : fixedSpaceBits p k image gammaNumerator gammaDenominator =
+      2112 + 8 * (36 + 8 * (1 + k * k) + 8 * k) := by
+    simp only [fixedSpaceBits, size, ib, ob, WORD_BITS]
+  unfold n at hp square
+  unfold DimensionLayoutValid
+  refine ⟨?_, ?_, ?_⟩
+  · rw [size]; decide
+  · rw [fixed]; unfold spaceBound; omega
+  · simp only [dimensionRegions, riscvDimensionOutputBase, ib, ob, fixed, dataEnd,
+      DIMENSION_INPUT_BASE, spaceBound]
+    omega
 
-def spaceBound : Nat := 3776
-
-def gammaNumerator : Nat := 262144
-
-def gammaDenominator : Nat := 1
-
-/-- One image and one budget cover every admitted dimension and encoding. -/
 theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
     gammaNumerator gammaDenominator := by
   refine ⟨by unfold SupportedDimension; decide, by decide, by decide, by decide, ?_⟩
   intro p k hk hkp hpn
-  unfold n at hpn
-  constructor
-  · unfold DimensionLayoutValid
-    interval_cases p <;> interval_cases k <;> decide
-  · apply riscvDimensionSolvesWithin_of_deterministic
-    intro basis input
-    have fuel : 6 * k + 4 ≤ cycleBound := by unfold cycleBound; omega
-    obtain ⟨halted, output, cycles⟩ := FirstColumnCopy.run basis hk hkp (by omega) spaceBound fuel input
-    rw [show image = FirstColumnCopy.image by rfl]
-    refine ⟨halted, ?_, cycles.le.trans fuel⟩
-    rw [show gammaNumerator = 262144 by rfl, show gammaDenominator = 1 by rfl, output]
-    exact firstColumn_short hk hkp (by omega) basis input
+  have precision : p ≤ 12 := hpn.trans (by decide)
+  have width : outputLimbs p gammaNumerator gammaDenominator = 1 :=
+    Starter.outputWidth precision (by decide)
+  refine ⟨layout_valid hkp hpn width, ?_⟩
+  apply riscvDimensionSolvesWithin_of_deterministic
+  intro basis input
+  have fuel : 5 * k + 4 ≤ cycleBound := by unfold cycleBound; unfold n at hpn; omega
+  obtain ⟨halted, output, cycles⟩ :=
+    FirstColumnCopy.run basis hk hkp precision spaceBound fuel input width
+  rw [show image = FirstColumnCopy.image by rfl]
+  refine ⟨halted, ?_, cycles.le.trans fuel⟩
+  rw [output]
+  exact firstColumn_short (m := 131071) hk hkp hpn basis input
+    (by decide) (by decide) (by decide) (by decide) (by decide)
 
-theorem image_matches_artifact : image = RiscvArtifact.image := by
-  rfl
+theorem image_matches_artifact : image = RiscvArtifact.image := by rfl
 
 end HermiteSVP.RiscvChallenge
