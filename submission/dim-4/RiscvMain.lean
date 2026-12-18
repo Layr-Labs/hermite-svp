@@ -1,7 +1,6 @@
 import DeterministicCertificate
 import RiscvArtifact
-import Submission.Copy
-import Submission.FirstColumn
+import Submission.Unrolled4
 
 namespace HermiteSVP.RiscvChallenge
 
@@ -9,15 +8,14 @@ def image : Riscv.Image := RiscvArtifact.image
 
 def n : Nat := 4
 
-def cycleBound : Nat := 28
+def cycleBound : Nat := 15
 
-def spaceBound : Nat := 3776
+def spaceBound : Nat := 3936
 
-def gammaNumerator : Nat := 262144
+def gammaNumerator : Nat := 262141500002
 
-def gammaDenominator : Nat := 1
+def gammaDenominator : Nat := 1000000
 
-/-- One image and one budget cover every admitted dimension and encoding. -/
 theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
     gammaNumerator gammaDenominator := by
   refine ⟨by unfold SupportedDimension; decide, by decide, by decide, by decide, ?_⟩
@@ -28,12 +26,8 @@ theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
     interval_cases p <;> interval_cases k <;> decide
   · apply riscvDimensionSolvesWithin_of_deterministic
     intro basis input
-    have fuel : 6 * k + 4 ≤ cycleBound := by unfold cycleBound; omega
-    obtain ⟨halted, output, cycles⟩ := FirstColumnCopy.run basis hk hkp (by omega) spaceBound fuel input
-    rw [show image = FirstColumnCopy.image by rfl]
-    refine ⟨halted, ?_, cycles.le.trans fuel⟩
-    rw [show gammaNumerator = 262144 by rfl, show gammaDenominator = 1 by rfl, output]
-    exact firstColumn_short hk hkp (by omega) basis input
+    rw [show image = Unrolled4.image by rfl]
+    exact Unrolled4.run hk hkp hpn basis input
 
 theorem image_matches_artifact : image = RiscvArtifact.image := by
   rfl
