@@ -1,0 +1,88 @@
+import Submission.CellAbi64
+import Submission.CellInitExecution64
+import Submission.CellOuter64NativeRun
+
+set_option autoImplicit false
+set_option maxRecDepth 16384
+set_option maxHeartbeats 2400000
+namespace HermiteSVP.Lll.CellRiscv64
+open RiscvZkvm.Rv64 Riscv RiscvCandidate ControlLoop64 CellLayout64 CellHeap64 CellPlan64 CellStaging64 LLLBounds CellAbi64
+
+def loaded {n : Nat} (p : Nat) (basis : Basis n) : Heap :=
+  CellStartup64.loadedValues (initial p basis) DIMENSION_INPUT_BASE n
+def initialized {n : Nat} (p : Nat) (basis : Basis n) : Heap :=
+  executeCalls ((Initializer64.plan n).map liftCall) (loaded p basis)
+def reduced {n : Nat} (p : Nat) (basis : Basis n) : Heap :=
+  (CellController64.run (initialized p basis) n 1 5023230).1
+def coreBudget : Nat := CapacityBudget.initCap+CellOuter64.nativeBudget+2000000
+
+theorem startup_bounds (n : Nat) (small : n ≤ 128) :
+    46*n*n+13*n+842533 ≤ 2000000 ∧ 48*n*n+13*n+892089 ≤ 2000000 := by
+  have square := Nat.mul_le_mul small small
+  constructor <;> nlinarith
+
+structure CoreResult {n : Nat} (p : Nat) (basis : Basis n) (t : State) (steps cycles : Nat) : Prop where
+  execution : Cps CellImage64.image (some (regions p n)) (initial p basis) t steps cycles
+  pc : t.pc=pcAt 2989
+  realizes : Realizes t (heap p n) (reduced p basis)
+  invariant : ∃passes swaps,CellOuter64.NativeInvariant (LLLInputBasis.fromBasis basis) (reduced p basis) n passes swaps
+  global : t.getReg .x29=BitVec.ofNat 64 (heap p n)
+  dimension : t.getReg .x30=BitVec.ofNat 64 n
+  destination : t.getMem (CellControl64.slotAddress (heap p n) 1)=BitVec.ofNat 64 (outputBase p n)
+  size : t.getMem (CellControl64.slotAddress (heap p n) 2)=BitVec.ofNat 64 n
+  steps_bound : steps ≤ coreBudget
+  cycles_bound : cycles ≤ coreBudget
+
+theorem core_at {n : Nat} (p : Nat) (basis : Basis n) (positive : 0 < n)
+    (dimension : n ≤ p) (precision : p ≤ 128) (input : RiscvDimensionInput p basis) :
+    ∃t steps cycles,CoreResult p basis t steps cycles := by
+  have small : n ≤ 128 := by omega
+  have data := input_data p basis positive precision dimension input
+  have loadedResult := CellStartup64.input_at data
+  have bounded := TargetBounds.fromBasis_entries precision basis input
+  have independent := LLLInputBasis.fromBasis_independent basis input.1
+  have stored := loaded_stores p basis precision dimension input
+  obtain ⟨⟨a,initSteps,initCycles,initResult⟩,nativeView⟩ := CellInitExecution64.initializer_native_at (some (regions p n))
+    (CellStartup64.inputState n (initial p basis)) (heap p n) small loadedResult.pc loadedResult.global loadedResult.size
+    (loaded p basis) loadedResult.realizes data.space data.access (LLLInputBasis.fromBasis basis) bounded independent stored
+  have constant : initialized p basis CellLovasz64.constantThree=3 := by
+    rw [initialized,CellOuter64.initializer_constant]
+    exact CellStartup64.loaded_constants (initial p basis) DIMENSION_INPUT_BASE n ⟨3,by decide⟩
+  have dimensionA := (initResult.persistent.registers .x30 (Or.inr rfl)).trans loadedResult.dimension
+  have sizeA := (initResult.persistent.controls 2 (by decide) (by decide)).trans loadedResult.size
+  obtain ⟨t,outerSteps,outerCycles,outer⟩ := CellOuter64.native_run_at (LLLInputBasis.fromBasis basis) (some (regions p n)) a (heap p n)
+    (initialized p basis) positive small bounded independent nativeView constant initResult.pc
+    ((initResult.persistent.registers .x29 (Or.inl rfl)).trans loadedResult.global) dimensionA sizeA initResult.realizes data.space data.access
+  have inputSteps := (startup_bounds n small).1
+  have inputCycles := (startup_bounds n small).2
+  refine ⟨t,(46*n*n+13*n+842533)+initSteps+outerSteps,(48*n*n+13*n+892089)+initCycles+outerCycles,
+    (loadedResult.execution.trans initResult.execution).trans outer.execution,outer.pc,outer.realizes,outer.invariant,
+    outer.global,outer.dimension,?_,?_,?_,?_⟩
+  · exact (outer.controls 1 (by simp)).trans ((initResult.persistent.controls 1 (by decide) (by decide)).trans
+      (loadedResult.destination.trans (initial_destination p basis precision)))
+  · exact (outer.controls 2 (by simp)).trans sizeA
+  · have initBound := initResult.steps_bound.trans (CapacityBudget.init_bounds n small).1
+    have outerBound := outer.steps_bound
+    unfold coreBudget
+    omega
+  · have initBound := initResult.cycles_bound.trans (CapacityBudget.init_bounds n small).2
+    have outerBound := outer.cycles_bound
+    unfold coreBudget
+    omega
+
+theorem CoreResult.quality {p n : Nat} {basis : Basis n} {t : State} {steps cycles : Nat}
+    (result : CoreResult p basis t steps cycles) (positive : 0 < n) (dimension : n ≤ p) (precision : p ≤ 128)
+    (input : RiscvDimensionInput p basis) :
+    HermiteShortVector 4294967296 1 basis (fun i => reduced p basis (CellStaging64.basis 0 i.val)) := by
+  obtain ⟨passes,swaps,invariant⟩ := result.invariant
+  exact CellOuter64.native_quality basis (reduced p basis) passes swaps positive dimension precision input invariant
+
+theorem CoreResult.row_bound {p n : Nat} {basis : Basis n} {t : State} {steps cycles : Nat}
+    (result : CoreResult p basis t steps cycles) (dimension : n ≤ p) (precision : p ≤ 128)
+    (input : RiscvDimensionInput p basis) (i j : Fin n) :
+    |reduced p basis (CellStaging64.basis i.val j.val)|<(2:Int)^56 := by
+  obtain ⟨passes,swaps,invariant⟩ := result.invariant
+  exact CellOuter64.native_row_bound (LLLInputBasis.fromBasis basis) _ n passes swaps (by omega)
+    (TargetBounds.fromBasis_entries precision basis input) (LLLInputBasis.fromBasis_independent basis input.1) invariant i j
+
+end HermiteSVP.Lll.CellRiscv64
