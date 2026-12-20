@@ -1,0 +1,136 @@
+import DeterministicCertificate
+import PrefixCertificate
+import RiscvArtifact
+import Submission.Final
+import Submission.FirstColumn
+
+set_option maxRecDepth 100000
+set_option exponentiation.threshold 1024
+
+namespace HermiteSVP.RiscvChallenge
+
+open HermiteSVP.Starter
+
+def image : Riscv.Image := RiscvArtifact.image
+
+def n : Nat := 67
+
+def cycleBound : Nat := 481
+
+def spaceBound : Nat := 303648
+
+def gammaNumerator : Nat := 1297020919141995953769942877475
+
+def gammaDenominator : Nat := 18446744073709551616
+
+private theorem n_le_1024 : n ≤ 1024 := by decide
+private theorem b_pos : 0 < gammaDenominator := by decide
+private theorem hc_eq : ((gammaNumerator ⌈/⌉ gammaDenominator).log2 + 1) = 37 := by decide
+private theorem mi_eq : inputLimbs n = 1 := by decide
+private theorem mo_eq : outputLimbs n gammaNumerator gammaDenominator = 2 := by decide
+private theorem mo_le_nine : outputLimbs n gammaNumerator gammaDenominator ≤ 9 := by
+  have := mo_eq; omega
+private theorem gamma_ok :
+    gammaDenominator ^ 2 * (n * (2 ^ riscvDimensionEntryBits n - 1) ^ 2) ≤ gammaNumerator ^ 2 := by
+  decide
+private theorem space_lo :
+    fixedSpaceBits n n image gammaNumerator gammaDenominator ≤ spaceBound := by
+  unfold fixedSpaceBits inputBytes outputBytes
+  rw [mi_eq, mo_eq]
+  decide
+private theorem space_hi : spaceBound ≤ 1152921504606846976 := by decide
+
+private theorem outputBytes_eq (p k a b : Nat) :
+    outputBytes p k a b = 8 * (k * outputLimbs p a b) := by
+  unfold outputBytes; ring
+
+private theorem layout_valid {p k : Nat} (hkp : k ≤ p) (hpN : p ≤ 67) :
+    DimensionLayoutValid p k image spaceBound gammaNumerator gammaDenominator := by
+  have hkN : k ≤ 67 := hkp.trans hpN
+  have hsq : k * k ≤ 67 * 67 := Nat.mul_le_mul hkN hkN
+  have hmi : inputLimbs p ≤ inputLimbs 67 := inputLimbs_mono hpN
+  have hmo : outputLimbs p gammaNumerator gammaDenominator ≤
+      outputLimbs 67 gammaNumerator gammaDenominator := outputLimbs_mono hpN
+  have hin : k * k * inputLimbs p ≤ 67 * 67 * inputLimbs 67 := Nat.mul_le_mul hsq hmi
+  have hout : k * outputLimbs p gammaNumerator gammaDenominator ≤
+      67 * outputLimbs 67 gammaNumerator gammaDenominator := Nat.mul_le_mul hkN hmo
+  have hin_bytes : inputBytes p k ≤ inputBytes 67 67 := by unfold inputBytes; omega
+  have hout_bytes : outputBytes p k gammaNumerator gammaDenominator ≤
+      outputBytes 67 67 gammaNumerator gammaDenominator := by
+    rw [outputBytes_eq p k, outputBytes_eq 67 67]; omega
+  have hfixed : fixedSpaceBits p k image gammaNumerator gammaDenominator ≤
+      fixedSpaceBits 67 67 image gammaNumerator gammaDenominator := by
+    unfold fixedSpaceBits; omega
+  have hmi5 : inputLimbs 67 ≤ 5 := inputLimbs_le_five n_le_1024
+  have hNN : 67 * 67 ≤ 1024 * 1024 := Nat.mul_le_mul n_le_1024 n_le_1024
+  have hin_max : 67 * 67 * inputLimbs 67 ≤ 1024 * 1024 * 5 := Nat.mul_le_mul hNN hmi5
+  have hout_max : 67 * outputLimbs 67 gammaNumerator gammaDenominator ≤ 1024 * 9 :=
+    Nat.mul_le_mul n_le_1024 mo_le_nine
+  have hin_max_b : inputBytes p k ≤ 8 * (1 + 1024 * 1024 * 5) :=
+    hin_bytes.trans (by unfold inputBytes; omega)
+  have hout_max_b : outputBytes p k gammaNumerator gammaDenominator ≤ 8 * (1024 * 9) :=
+    hout_bytes.trans (by rw [outputBytes_eq]; omega)
+  refine ⟨by decide, hfixed.trans space_lo, ?_⟩
+  dsimp only [dimensionRegions]
+  have hdb : Riscv.dataBase image = 18446744073709551616 := by rfl
+  have hShi := space_hi
+  have hfixS := hfixed.trans space_lo
+  rw [hdb]
+  unfold riscvDimensionOutputBase DIMENSION_INPUT_BASE
+  omega
+
+private theorem hflatN : ∀ i < 1, ∀ kk, kk ≤ Unrolled.flatMax i →
+    6 + (2 * i + 2) + (1 + (Unrolled.rowLen (Unrolled.flatInput i) (Unrolled.flatOutput i) + 2) * kk + 2) ≤ 481 - 1 := by
+  intro i hi kk hmax
+  interval_cases i <;> simp [Unrolled.flatInput, Unrolled.flatOutput, Unrolled.flatMax, Unrolled.rowLen] at * <;> omega
+
+private theorem hbigN : 957 ≤ 67 → ∀ kk ≤ 67,
+    6 + (2 * 1) + (4 + 1 + (1 + (8 * Unrolled.rowLen 5 9 + 2) * (kk / 8)) +
+      (1 + (Unrolled.rowLen 5 9 + 2) * (kk - 8 * (kk / 8))) + 2) ≤ 481 - 1 := by
+  intro h957 kk hkk
+  unfold Unrolled.rowLen
+  omega
+
+theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
+    gammaNumerator gammaDenominator := by
+  refine ⟨by unfold SupportedDimension; decide, by rw [show image = RiscvArtifact.image from rfl]; decide, by decide, by decide, ?_⟩
+  intro p k hk hkp hpn
+  have hkpos : 0 < k := hk
+  have hp1024 : p ≤ 1024 := hpn.trans n_le_1024
+  have hpnN : p ≤ 67 := hpn
+  have hpair : (inputLimbs p = 5 ∧ outputLimbs p gammaNumerator gammaDenominator = 9 ∧ 957 ≤ p) ∨
+      ∃ i < 1, inputLimbs p = Unrolled.flatInput i ∧
+        outputLimbs p gammaNumerator gammaDenominator = Unrolled.flatOutput i ∧ p ≤ Unrolled.flatMax i := by
+    have hiw : inputLimbs p = (riscvDimensionEntryBits p + 1 + 64 - 1) / 64 := by
+      change (riscvDimensionEntryBits p + 1) ⌈/⌉ 64 = _
+      rfl
+    have how : outputLimbs p gammaNumerator gammaDenominator =
+        (riscvDimensionEntryBits p + 10 + 37 + 1 + 64 - 1) / 64 := by
+      unfold outputLimbs
+      dsimp only
+      rw [hc_eq]
+      rfl
+    have heb : riscvDimensionEntryBits p = (p + 3) / 4 + 16 := by
+      change (p ⌈/⌉ 4) + 16 = _
+      rw [Nat.ceilDiv_eq_add_pred_div]
+      omega
+    rw [hiw, how, heb]
+    exact Or.inr ⟨0, by norm_num, by rw [show Unrolled.flatInput 0 = 1 from rfl]; omega, by rw [show Unrolled.flatOutput 0 = 2 from rfl]; omega, by rw [show Unrolled.flatMax 0 = 67 from rfl]; omega⟩
+  constructor
+  · exact layout_valid hkp hpnN
+  · apply riscvDimensionSolvesWithin_of_deterministic
+    intro basis input
+    obtain ⟨halted, output, cycles⟩ :=
+      Unrolled.runTight (N := n) (p := p) (k := k) (W := cycleBound) (B := cycleBound)
+        (S := spaceBound) (a := gammaNumerator) (b := gammaDenominator)
+        basis hkpos hkp hp1024 hpnN hpair
+        (fun i hi kk hkk hmax => hflatN i hi kk hmax)
+        (fun h957 kk hkk => hbigN (h957.trans hpnN) kk (hkk.trans hpnN))
+        (by decide) (by decide) input
+    refine ⟨halted, ?_, cycles⟩
+    rw [show image = Unrolled.image from rfl, output]
+    exact firstColumn_short hkpos hkp hpnN b_pos gamma_ok basis input
+
+theorem image_matches_artifact : image = RiscvArtifact.image := by rfl
+
+end HermiteSVP.RiscvChallenge
