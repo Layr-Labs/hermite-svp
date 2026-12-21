@@ -1,0 +1,58 @@
+import Submission.CellReductionSafety64
+import Submission.CellSwap64
+
+set_option autoImplicit false
+set_option exponentiation.threshold 2048
+set_option maxRecDepth 16384
+set_option maxHeartbeats 1400000
+namespace HermiteSVP.Lll.CellSwapSafety64
+open CellHeap64 CellPlan64 CellLayout64 CellInitializerSafety64 CellSwap64 CellStaging64
+open CellSafety64 (Digits)
+
+theorem saved_placed (i : Nat) (inside : i < 6) : (saved i).placed := inside
+
+theorem coordinate_placed (kind : Kind) (i j : Nat) (kindValid : kind=.basis ∨ kind=.nu)
+    (row : i < 1024) (column : j < 1024) : (coordinate kind i j).placed := by
+  rcases kindValid with rfl|rfl <;> change 1024*i+j < 1048576 <;> omega
+
+theorem coordinateStep_safe (values : Heap) (kind : Kind) (k j : Nat) (positive : 0 < k)
+    (kindValid : kind=.basis ∨ kind=.nu) (row : k < 1024) (column : j < 1024)
+    (first : Digits (values (coordinate kind (k-1) j)) kind.capacity)
+    (second : Digits (values (coordinate kind k j)) kind.capacity) :
+    AllSafe (coordinateStep kind k j) values := by
+  have kindWide : kind≠.wide := by rcases kindValid with rfl|rfl <;> decide
+  have wideFit : kind.capacity≤18022400 := by rcases kindValid with rfl|rfl <;> decide
+  have p := coordinate_placed kind (k-1) j kindValid (by omega) column
+  have q := coordinate_placed kind k j kindValid row column
+  have w : (wide 0).placed := by change 0 < 4;decide
+  have p0 : coordinate kind (k-1) j≠wide 0 := coordinate_wide_apart kind (k-1) j kindWide
+  have q0 : coordinate kind k j≠wide 0 := coordinate_wide_apart kind k j kindWide
+  have apart := coordinate_rows_apart kind k j positive
+  simp only [coordinateStep,AllSafe]
+  refine ⟨⟨w,p,Initializer64Safety.digits_mono first wideFit⟩,⟨p,q,?_⟩,⟨q,w,?_⟩,True.intro⟩
+  · change Digits (executeCall values (.copy (wide 0) (coordinate kind (k-1) j)) (coordinate kind k j)) kind.capacity
+    rw [executeCall_frame _ _ _ q0];exact second
+  · have first' := executeCall_target values (.copy (wide 0) (coordinate kind (k-1) j))
+    change executeCall values (.copy (wide 0) (coordinate kind (k-1) j)) (wide 0)=values (coordinate kind (k-1) j) at first'
+    change Digits (executeCall _ (.copy (coordinate kind (k-1) j) (coordinate kind k j)) (wide 0)) kind.capacity
+    rw [executeCall_frame _ (.copy (coordinate kind (k-1) j) (coordinate kind k j)) (wide 0) (Ne.symm p0),first'];exact first
+
+theorem coordinates_safe (values : Heap) (kind : Kind) (k count : Nat) (positive : 0 < k)
+    (kindValid : kind=.basis ∨ kind=.nu) (row : k < 1024) (small : count ≤ 1024)
+    (first : ∀l,l < count → Digits (values (coordinate kind (k-1) l)) kind.capacity)
+    (second : ∀l,l < count → Digits (values (coordinate kind k l)) kind.capacity) :
+    AllSafe (coordinateCalls kind k count) values := by
+  have kindWide : kind≠.wide := by rcases kindValid with rfl|rfl <;> decide
+  induction count with
+  | zero => trivial
+  | succ count ih =>
+    have initial := ih (by omega) (by intro l hl;exact first l (by omega)) (by intro l hl;exact second l (by omega))
+    have old (i : Nat) : coordinates values kind k count (coordinate kind i count)=values (coordinate kind i count) := by
+      rw [coordinates_value values kind k count i count positive kindWide (by omega) (by omega)]
+      simp only [Nat.lt_irrefl,false_and,ite_false]
+    have one := coordinateStep_safe (coordinates values kind k count) kind k count positive kindValid row (by omega)
+      (by rw [old];exact first count (by omega)) (by rw [old];exact second count (by omega))
+    rw [coordinateCalls,List.range_succ,List.flatMap_append,List.flatMap_singleton,allSafe_append]
+    exact ⟨initial,one⟩
+
+end HermiteSVP.Lll.CellSwapSafety64
