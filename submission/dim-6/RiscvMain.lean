@@ -1,0 +1,28 @@
+import PrefixCertificate
+import RiscvArtifact
+import Submission.BaseCert
+
+/-! Certified RV64IM Hermite-SVP prefix certificate for `dim-6`, derived from our
+verified `dim-8` prefix certificate via `RiscvPrefixCertificate.of_le`. -/
+
+namespace HermiteSVP.RiscvChallenge
+
+def image : Riscv.Image := RiscvArtifact.image
+
+def n : Nat := 6
+
+def cycleBound : Nat := 26450000000000
+
+def spaceBound : Nat := 117504
+
+def gammaNumerator : Nat := 1414475
+
+def gammaDenominator : Nat := 1000000
+
+theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
+    gammaNumerator gammaDenominator :=
+  HermiteSVP.BaseCert.certificate.of_le ⟨by decide, by decide⟩ (by decide)
+
+theorem image_matches_artifact : image = RiscvArtifact.image := rfl
+
+end HermiteSVP.RiscvChallenge
