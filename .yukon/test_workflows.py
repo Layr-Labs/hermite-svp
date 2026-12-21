@@ -39,7 +39,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(track['setupCommand'], ['bash', '.yukon/setup.sh', '--track', 'dim-${index}'])
         self.assertEqual(track['benchmarkCommand'], ['bash', '.yukon/run.sh', '--track', 'dim-${index}'])
         self.assertEqual(track['scorePath'], '.yukon/dim-${index}/dim-${index}-score.json')
-        self.assertEqual(track['maxSubmissionBytes'], 32 * 1024 * 1024)
+        self.assertEqual(track['maxSubmissionBytes'], 128 * 1024 * 1024)
         self.assertEqual(track['runner']['provider'], 'github-actions')
 
     def test_track_keys_are_canonical_and_independent_of_starter_directories(self):

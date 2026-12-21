@@ -28,7 +28,7 @@ def track_template():
         "setupCommand": ["bash", ".yukon/setup.sh", "--track", track.name],
         "benchmarkCommand": ["bash", ".yukon/run.sh", "--track", track.name],
         "scorePath": track.score,
-        "maxSubmissionBytes": 32 * 1024 * 1024,
+        "maxSubmissionBytes": 128 * 1024 * 1024,
         "runner": {
             "provider": "github-actions",
             "workflow": "benchmark.yml",
