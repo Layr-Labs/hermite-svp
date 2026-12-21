@@ -25,7 +25,7 @@ permissions:
 jobs:
   benchmark:
     runs-on: blacksmith-16vcpu-ubuntu-2404
-    timeout-minutes: ${{ inputs.pr_tracks && 240 || 60 }}
+    timeout-minutes: ${{ inputs.pr_tracks && 240 || 90 }}
     steps:
       - name: Checkout exact candidate commit
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09

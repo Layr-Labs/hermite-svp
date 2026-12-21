@@ -75,7 +75,7 @@ Claims require $1\leq W\leq 2^{256}$. This ceiling allows large worst-case bound
 
 ## Make a submission
 
-Choose a track and edit its directory, for example `submission/dim-400/`. Create that directory for the first entry at an unsolved cutoff. Supply the exact instruction words and embedded bytes in `programs.json`, the tuple in `claim.json`, and its proof in `RiscvMain.lean`. Supporting proofs can go under `Submission/` inside the same directory. The claimed cutoff `n` must match the selected track. For the trusted input-buffer lemmas, use `import InputLayout`. For the deterministic certificate bridge, use `import DeterministicCertificate`. The expanded submission limit is 32 MiB. [Trusted helper theorems](theorem/helper_theorems/)
+Choose a track and edit its directory, for example `submission/dim-400/`. Create that directory for the first entry at an unsolved cutoff. Supply the exact instruction words and embedded bytes in `programs.json`, the tuple in `claim.json`, and its proof in `RiscvMain.lean`. Supporting proofs can go under `Submission/` inside the same directory. The claimed cutoff `n` must match the selected track. For the trusted input-buffer lemmas, use `import InputLayout`. For the deterministic certificate bridge, use `import DeterministicCertificate`. The expanded submission limit is 128 MiB. [Trusted helper theorems](theorem/helper_theorems/)
 
 Clone the challenge at an eligible dimension with `yukon clone <setter>/hermite-svp-pareto/dim-N`, using the published setter namespace and your chosen cutoff. In an existing checkout, `yukon switch dim-N` changes the selected dimension while preserving your Git branch and worktree. Then run setup, local verification, and submission for the selected track.
 

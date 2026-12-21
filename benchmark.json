@@ -50,7 +50,7 @@
         "dim-${index}"
       ],
       "scorePath": ".yukon/dim-${index}/dim-${index}-score.json",
-      "maxSubmissionBytes": 33554432,
+      "maxSubmissionBytes": 134217728,
       "runner": {
         "provider": "github-actions",
         "workflow": "benchmark.yml",

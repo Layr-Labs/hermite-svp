@@ -41,11 +41,11 @@ FIXED_FILES = (
     "benchmark.json", "LICENSE", "THIRD_PARTY_NOTICES.md",
     ".yukon/setup.sh", ".yukon/run.sh", TEMPLATE, COMPARATOR,
 )
-TIMEOUT = 900
+TIMEOUT = 1800
 MAX_CYCLE_BOUND = 2**256
 MAX_SPACE_BOUND = 8 * 2**64 + 33 * 64 + 7
-MAX_SUBMISSION_BYTES = 32 * 1024 * 1024
-MAX_SOURCE_FILES = 1000
+MAX_SUBMISSION_BYTES = 128 * 1024 * 1024
+MAX_SOURCE_FILES = 5000
 CANDIDATE_MOUNT = "submission/dim-2"
 # Pinned Lean parser, elaborator and tactic diagnostics. I/O and toolchain
 # errors can also carry a source position, so a position alone is insufficient.
@@ -181,7 +181,7 @@ def source_files(surface, require_main=False):
                     raise ValueError(f"Unexpected submission file: {path}")
                 total += path.stat().st_size
                 if total > MAX_SUBMISSION_BYTES:
-                    raise ValueError("Submission exceeds 32 MiB.")
+                    raise ValueError(f"Submission exceeds {MAX_SUBMISSION_BYTES // (1024 * 1024)} MiB.")
                 files.append(path)
     if require_main:
         for name in ("RiscvMain.lean", "claim.json", "programs.json"):
