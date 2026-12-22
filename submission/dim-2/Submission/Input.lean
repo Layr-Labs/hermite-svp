@@ -65,15 +65,17 @@ theorem GuardedRuns.halt_success {regions : MemoryRegions} {image : Image} {star
   rw [run, execute_guarded_halt_success regions image finish extra fetched halt status]
   rfl
 
-/-- Through cutoff four the input format uses one signed limb per entry. -/
-theorem initial_firstColumn {p n : Nat} (image : Image) (basis : Basis n)
-    (hn : n ≤ p) (hp : p ≤ 4) (S : Nat) (i : Fin n) :
-    (riscvDimensionInitial p image basis S 262144 1).getMem
-      (BitVec.ofNat 64 (DIMENSION_INPUT_BASE + 8 * (1 + n * i.val))) =
-        BitVec.ofInt 64 (basis i ⟨0, Nat.zero_lt_of_lt i.isLt⟩) := by
+/-- At cutoff two every admitted precision stores one signed limb per basis entry,
+so the aligned word for entry `(i, j)` carries exactly that entry. -/
+theorem initial_entry {p k : Nat} (hkp : k ≤ p) (hp : p ≤ 2) (image : Image) (basis : Basis k)
+    (S a b : Nat) (i j : Fin k) :
+    (riscvDimensionInitial p image basis S a b).getMem
+      (BitVec.ofNat 64 (DIMENSION_INPUT_BASE + 8 * (k * i.val + j.val + 1))) =
+        BitVec.ofInt 64 (basis i j) := by
+  have hpos : 0 < p := lt_of_lt_of_le (Nat.zero_lt_of_lt i.isLt) hkp
   have width : inputLimbs p = 1 := by interval_cases p <;> decide
-  have limb := dimensionInitial_limb (by omega : p ≤ 1024) hn image basis S 262144 1 i
-    ⟨0, Nat.zero_lt_of_lt i.isLt⟩ 0 (by omega)
-  simpa only [width, Nat.add_zero, Nat.mul_one, Nat.add_comm 1, signedLimb] using limb
+  have limb := dimensionInitial_limb (p := p) (k := k) (by omega) hkp image basis S a b i j 0
+    (by rw [width]; omega)
+  simpa only [width, Nat.mul_one, Nat.add_zero, signedLimb] using limb
 
 end HermiteSVP.Starter
