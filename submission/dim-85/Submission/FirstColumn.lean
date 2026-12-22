@@ -1,0 +1,132 @@
+import Challenge
+
+namespace HermiteSVP.RiscvChallenge
+
+/-- Sharp coprime-corner bound on the first column for `n ≤ 85` and `p ≤ 85`.
+Write `M = 2^38 - 1` for the largest admissible entry magnitude. Either `n = 85`
+and all `85` coordinates have magnitude exactly `M`, in which case `M ∣ det B` by
+cofactor expansion along column `0` and hence `|det B|^(1/85) ≥ 4/3`; or some
+coordinate is at most `M - 1`, giving `‖col_0‖² ≤ 6422418416655438490632280`. -/
+theorem firstColumn_short {p n : Nat} (hn : 0 < n) (hpn : n ≤ p) (hp : p ≤ 85)
+    (basis : Basis n) (input : RiscvDimensionInput p basis) :
+    HermiteShortVector 2534249083388497250465682 1000000000000 basis (fun i => basis i ⟨0, hn⟩) := by
+  obtain ⟨determinant, entries⟩ := input
+  have hpow : (2 : Nat) ^ riscvDimensionEntryBits p ≤ 2 ^ 38 := by
+    have : 0 < p := by omega
+    interval_cases p <;> decide
+  let first : Fin n := ⟨0, hn⟩
+  let column : Vector n := fun i => basis i first
+  have hcoord (i : Fin n) : (column i).natAbs ≤ 274877906943 := by
+    have h := (entries i first).trans_le hpow
+    change (column i).natAbs < 2 ^ 38 at h
+    omega
+  have hsq (i : Fin n) : column i ^ 2 ≤ (274877906943 : Int) ^ 2 := by
+    have hi : |column i| ≤ (274877906943 : Int) := by
+      rw [← Int.natCast_natAbs]; exact_mod_cast hcoord i
+    rw [← sq_abs]
+    exact pow_le_pow_left₀ (abs_nonneg _) hi _
+  refine ⟨?_, ?_, ?_⟩
+  · intro hzero
+    exact determinant (Matrix.det_eq_zero_of_column_eq_zero first (fun i => congrFun hzero i))
+  · refine ⟨fun j => if j = first then 1 else 0, fun i => ?_⟩
+    simp [first, mul_ite]
+  · unfold HermiteLengthBound
+    by_cases hall : n = 85 ∧ ∀ i : Fin n, (column i).natAbs = 274877906943
+    · -- Every entry of column 0 is ±M, so M divides every cofactor term of det B.
+      have hdvd_col (i : Fin n) : (274877906943 : Int) ∣ basis i first := by
+        have h1 : |basis i first| = 274877906943 := by
+          rw [← Int.natCast_natAbs]; exact_mod_cast hall.2 i
+        rcases (abs_eq (by decide : (0 : Int) ≤ 274877906943)).mp h1 with hpos | hneg
+        · exact ⟨1, by omega⟩
+        · exact ⟨-1, by omega⟩
+      have hdvd_det : (274877906943 : Int) ∣ basis.det := by
+        rw [Matrix.det_apply]
+        refine Finset.dvd_sum fun σ _ => ?_
+        have hprod : (274877906943 : Int) ∣ ∏ i : Fin n, basis (σ i) i :=
+          dvd_trans (hdvd_col (σ first)) (Finset.dvd_prod_of_mem _ (Finset.mem_univ first))
+        obtain ⟨m, hm⟩ := hprod
+        refine ⟨Equiv.Perm.sign σ • m, ?_⟩
+        rw [hm, mul_smul_comm]
+      obtain ⟨q, hq⟩ := hdvd_det
+      have hqne : q ≠ 0 := by intro h; apply determinant; simp [hq, h]
+      have hdet_ge : (274877906943 : Int) ≤ |basis.det| := by
+        rw [hq, abs_mul, abs_of_nonneg (by decide : (0 : Int) ≤ 274877906943)]
+        have h1 : (1 : Int) ≤ |q| := Int.one_le_abs hqne
+        nlinarith
+      have hdet_r : ((4 : ℝ) / (3 : ℝ)) ^ (85 : ℝ) ≤ |(basis.det : ℝ)| := by
+        have h1 : (274877906943 : ℝ) ≤ |(basis.det : ℝ)| := by
+          rw [← Int.cast_abs]; exact_mod_cast hdet_ge
+        have h3 : ((4 : ℝ) / (3 : ℝ)) ^ (85 : ℝ)
+            = ((4 : ℝ) / (3 : ℝ)) ^ (85 : ℕ) := by
+          rw [show (85 : ℝ) = ((85 : ℕ) : ℝ) by norm_num, Real.rpow_natCast]
+        rw [h3]
+        have h2 : ((4 : ℝ) / (3 : ℝ)) ^ (85 : ℕ) ≤ (274877906943 : ℝ) := by norm_num
+        exact h2.trans h1
+      have hroot : (4 : ℝ) / (3 : ℝ) ≤ |(basis.det : ℝ)| ^ ((n : ℝ)⁻¹) := by
+        have hcast : (n : ℝ) = (85 : ℝ) := by exact_mod_cast hall.1
+        rw [hcast]
+        calc ((4 : ℝ) / (3 : ℝ))
+            = (((4 : ℝ) / (3 : ℝ)) ^ (85 : ℝ)) ^ ((85 : ℝ)⁻¹) := by
+                rw [← Real.rpow_mul (by positivity)]; norm_num
+          _ ≤ |(basis.det : ℝ)| ^ ((85 : ℝ)⁻¹) :=
+                Real.rpow_le_rpow (by positivity) hdet_r (by positivity)
+      have hnorm : squaredNorm column ≤ 85 * (274877906943 : Int) ^ 2 := calc
+        squaredNorm column ≤ ∑ _ : Fin n, (274877906943 : Int) ^ 2 := Finset.sum_le_sum fun i _ => hsq i
+        _ = (n : Int) * (274877906943 : Int) ^ 2 := by
+            simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+        _ ≤ 85 * (274877906943 : Int) ^ 2 := by
+            have : (n : Int) ≤ 85 := by exact_mod_cast (show n ≤ 85 by omega)
+            nlinarith
+      have hlen : Real.sqrt (squaredNorm column : ℝ) ≤
+          (2534249083388497250465682 : ℝ) / (1000000000000 : ℝ) * ((4 : ℝ) / (3 : ℝ)) := by
+        refine Real.sqrt_le_iff.mpr ⟨by positivity, ?_⟩
+        have hnr : (squaredNorm column : ℝ) ≤ (85 : ℝ) * (274877906943 : ℝ) ^ 2 := by exact_mod_cast hnorm
+        linarith [show (85 : ℝ) * (274877906943 : ℝ) ^ 2 ≤
+          ((2534249083388497250465682 : ℝ) / (1000000000000 : ℝ) * ((4 : ℝ) / (3 : ℝ))) ^ 2 by norm_num]
+      exact hlen.trans (mul_le_mul_of_nonneg_left hroot (by positivity))
+    · -- Some coordinate is strictly smaller, so the sharp squared-norm bound holds.
+      have hnorm : squaredNorm column ≤ 6422418416655438490632280 := by
+        by_cases hnfull : n = 85
+        · have hex : ∃ i₀ : Fin n, (column i₀).natAbs ≤ 274877906942 := by
+            by_contra h
+            push_neg at h
+            exact hall ⟨hnfull, fun i => by have := hcoord i; have := h i; omega⟩
+          obtain ⟨i₀, hi₀⟩ := hex
+          have hsq₀ : column i₀ ^ 2 ≤ (274877906942 : Int) ^ 2 := by
+            have hi : |column i₀| ≤ (274877906942 : Int) := by
+              rw [← Int.natCast_natAbs]; exact_mod_cast hi₀
+            rw [← sq_abs]
+            exact pow_le_pow_left₀ (abs_nonneg _) hi _
+          have hrest : ∑ i ∈ Finset.univ.erase i₀, column i ^ 2 ≤ (84 : Int) * (274877906943 : Int) ^ 2 := calc
+            ∑ i ∈ Finset.univ.erase i₀, column i ^ 2
+                ≤ ∑ _ ∈ Finset.univ.erase i₀, (274877906943 : Int) ^ 2 := Finset.sum_le_sum fun i _ => hsq i
+            _ = ((Finset.univ.erase i₀).card : Int) * (274877906943 : Int) ^ 2 := by
+                simp only [Finset.sum_const, nsmul_eq_mul]
+            _ = (84 : Int) * (274877906943 : Int) ^ 2 := by
+                rw [Finset.card_erase_of_mem (Finset.mem_univ i₀), Finset.card_univ, Fintype.card_fin]
+                omega
+          unfold squaredNorm
+          rw [← Finset.add_sum_erase _ _ (Finset.mem_univ i₀)]
+          omega
+        · calc squaredNorm column
+              ≤ ∑ _ : Fin n, (274877906943 : Int) ^ 2 := Finset.sum_le_sum fun i _ => hsq i
+            _ = (n : Int) * (274877906943 : Int) ^ 2 := by
+                simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+            _ ≤ (84 : Int) * (274877906943 : Int) ^ 2 := by
+                have : (n : Int) ≤ 84 := by exact_mod_cast (show n ≤ 84 by omega)
+                nlinarith
+            _ ≤ 6422418416655438490632280 := by omega
+      have length : Real.sqrt (squaredNorm column : ℝ) ≤ (2534249083388497250465682 : ℝ) / (1000000000000 : ℝ) := by
+        refine Real.sqrt_le_iff.mpr ⟨by positivity, ?_⟩
+        have hnr : (squaredNorm column : ℝ) ≤ (6422418416655438490632280 : ℝ) := by exact_mod_cast hnorm
+        linarith [show (6422418416655438490632280 : ℝ) ≤ ((2534249083388497250465682 : ℝ) / (1000000000000 : ℝ)) ^ 2 by norm_num]
+      have det1 : 1 ≤ |(basis.det : ℝ)| := by
+        have dint : 1 ≤ basis.det.natAbs := Nat.one_le_iff_ne_zero.mpr (Int.natAbs_ne_zero.mpr determinant)
+        rw [← Int.cast_abs, ← Int.natCast_natAbs]; exact_mod_cast dint
+      have detRoot := Real.one_le_rpow det1 (show 0 ≤ (n : ℝ)⁻¹ by positivity)
+      have step := mul_le_mul_of_nonneg_left detRoot
+        (show (0 : ℝ) ≤ (2534249083388497250465682 : ℝ) / (1000000000000 : ℝ) by positivity)
+      rw [mul_one] at step
+      exact length.trans step
+
+end HermiteSVP.RiscvChallenge
