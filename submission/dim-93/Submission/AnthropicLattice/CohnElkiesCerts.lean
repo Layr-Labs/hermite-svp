@@ -1,0 +1,1303 @@
+/-
+Copyright (c) 2026 Anthropic, PBC / Google DeepMind (adapted for `HermiteSVP`, Lean v4.36.0).
+SPDX-License-Identifier: Apache-2.0
+
+Fast kernel-verified pure-integer (`List ℤ`) Cohn-Elkies radial Laguerre certificates
+for dimensions:
+  - 8  (deg-19, `≤ 1.414475`, near-E8)
+  - 16 (deg-23, `≤ 1.740116`, above `Blichfeldt(15)`)
+  - 23 (deg-15, `≤ 1.983406`, half-integer `α = 21/2`)
+  - 24 (deg-27, `≤ 2.001801`, near-Leech)
+  - 31 (deg-15, `≤ 2.225283`, half-integer `α = 29/2`)
+  - 32 (deg-27, `≤ 2.229117`)
+Uses pure integer polynomial arithmetic reduced in the kernel via `decide` (zero `native_decide`,
+zero custom axioms, zero `ring` blowup).
+-/
+import Submission.AnthropicLattice.CohnElkies
+
+namespace HermiteSVP.AnthropicLattice.CohnElkies
+
+open scoped FourierTransform Polynomial
+open MeasureTheory Real
+
+/-! ## Pure-Integer (`List ℤ`) Polynomial Evaluator and Laguerre Engine -/
+
+/-- Evaluate an integer polynomial `a_0 + a_1 t + ... + a_k t^k` at `t : ℝ`. -/
+def evalZ : List ℤ → ℝ → ℝ
+  | [], _ => 0
+  | a :: as, t => (a : ℝ) + t * evalZ as t
+
+private theorem evalZ_nil (t : ℝ) : evalZ [] t = 0 := rfl
+
+private theorem evalZ_cons (a : ℤ) (as : List ℤ) (t : ℝ) :
+    evalZ (a :: as) t = (a : ℝ) + t * evalZ as t := rfl
+
+private theorem evalZ_zero (p : List ℤ) : evalZ p 0 = (p.headD 0 : ℝ) := by
+  cases p with
+  | nil => simp [evalZ]
+  | cons a as => simp [evalZ]
+
+def polyAdd : List ℤ → List ℤ → List ℤ
+  | [], q => q
+  | p, [] => p
+  | a :: ps, b :: qs => (a + b) :: polyAdd ps qs
+
+def polyScale (c : ℤ) : List ℤ → List ℤ :=
+  List.map (fun a => c * a)
+
+def polyNeg : List ℤ → List ℤ :=
+  List.map (fun a => -a)
+
+def polyMul : List ℤ → List ℤ → List ℤ
+  | [], _ => []
+  | a :: ps, q => polyAdd (polyScale a q) (0 :: polyMul ps q)
+
+def polyPow (p : List ℤ) : ℕ → List ℤ
+  | 0 => [1]
+  | k + 1 => polyMul p (polyPow p k)
+
+def polyMulXPow : ℕ → List ℤ → List ℤ
+  | 0, p => p
+  | k + 1, p => 0 :: polyMulXPow k p
+
+def polyTrimRev : List ℤ → List ℤ
+  | [] => []
+  | 0 :: xs => polyTrimRev xs
+  | xs => xs
+
+def polyTrim (p : List ℤ) : List ℤ :=
+  (polyTrimRev p.reverse).reverse
+
+private theorem evalZ_polyAdd (p q : List ℤ) (t : ℝ) :
+    evalZ (polyAdd p q) t = evalZ p t + evalZ q t := by
+  induction p generalizing q with
+  | nil => simp [polyAdd, evalZ]
+  | cons a ps ih =>
+    cases q with
+    | nil => simp [polyAdd, evalZ]
+    | cons b qs =>
+      simp only [polyAdd, evalZ, ih, Int.cast_add]
+      ring
+
+private theorem evalZ_polyScale (c : ℤ) (p : List ℤ) (t : ℝ) :
+    evalZ (polyScale c p) t = (c : ℝ) * evalZ p t := by
+  induction p with
+  | nil => simp [polyScale, evalZ]
+  | cons a ps ih =>
+    simp only [polyScale, List.map_cons, evalZ, Int.cast_mul]
+    rw [show evalZ (List.map (fun a => c * a) ps) t = evalZ (polyScale c ps) t from rfl, ih]
+    ring
+
+private theorem evalZ_polyNeg (p : List ℤ) (t : ℝ) :
+    evalZ (polyNeg p) t = -evalZ p t := by
+  induction p with
+  | nil => simp [polyNeg, evalZ]
+  | cons a ps ih =>
+    simp only [polyNeg, List.map_cons, evalZ, Int.cast_neg]
+    rw [show evalZ (List.map (fun a => -a) ps) t = evalZ (polyNeg ps) t from rfl, ih]
+    ring
+
+private theorem evalZ_polyMul (p q : List ℤ) (t : ℝ) :
+    evalZ (polyMul p q) t = evalZ p t * evalZ q t := by
+  induction p with
+  | nil => simp [polyMul, evalZ]
+  | cons a ps ih =>
+    simp only [polyMul, evalZ_polyAdd, evalZ_polyScale, evalZ_cons, Int.cast_zero, zero_add, ih]
+    ring
+
+private theorem evalZ_polyMulXPow (k : ℕ) (p : List ℤ) (t : ℝ) :
+    evalZ (polyMulXPow k p) t = t ^ k * evalZ p t := by
+  induction k with
+  | zero => simp [polyMulXPow]
+  | succ m ih =>
+    simp only [polyMulXPow, evalZ_cons, Int.cast_zero, zero_add, ih, pow_succ']
+    ring
+
+private theorem evalZ_append_zero (p : List ℤ) (t : ℝ) :
+    evalZ (p ++ [0]) t = evalZ p t := by
+  induction p with
+  | nil => simp [evalZ]
+  | cons a ps ih => simp [evalZ, ih]
+
+private theorem evalZ_polyTrim (p : List ℤ) (t : ℝ) :
+    evalZ (polyTrim p) t = evalZ p t := by
+  unfold polyTrim
+  suffices ∀ r : List ℤ, evalZ (polyTrimRev r).reverse t = evalZ r.reverse t by
+    simpa [List.reverse_reverse] using this p.reverse
+  intro r
+  induction r with
+  | nil => rfl
+  | cons x xs ih =>
+    cases x with
+    | ofNat n =>
+      cases n with
+      | zero =>
+        have hzero : Int.ofNat 0 = 0 := rfl
+        rw [hzero, polyTrimRev, List.reverse_cons, evalZ_append_zero, ih]
+      | succ m => rfl
+    | negSucc m => rfl
+
+/-- Exact integer polynomial `lagZ α k` representing `k! * L_k^(α)(t)` for integer `α`. -/
+def lagZAux (α : ℤ) : ℕ → List ℤ × List ℤ
+  | 0 => ([1], [1 + α, -1])
+  | k + 1 =>
+    let (p0, p1) := lagZAux α k
+    let c1 : ℤ := 2 * (k : ℤ) + 3 + α
+    let c0 : ℤ := ((k : ℤ) + 1) * ((k : ℤ) + 1 + α)
+    let p2 := polyAdd (polyMul [c1, -1] p1) (polyScale (-c0) p0)
+    (p1, p2)
+
+def lagZ (α : ℤ) (k : ℕ) : List ℤ :=
+  (lagZAux α k).1
+
+private theorem evalZ_lagZAux (α : ℤ) (k : ℕ) (t : ℝ) :
+    evalZ (lagZAux α k).1 t = (k.factorial : ℝ) * (genLaguerre (α : ℝ) k).eval t ∧
+    evalZ (lagZAux α k).2 t = ((k + 1).factorial : ℝ) * (genLaguerre (α : ℝ) (k + 1)).eval t := by
+  induction k with
+  | zero =>
+    constructor
+    · simp [lagZAux, evalZ, genLaguerre_zero]
+    · simp [lagZAux, evalZ, genLaguerre_one]; ring
+  | succ m ih =>
+    obtain ⟨ih0, ih1⟩ := ih
+    refine ⟨ih1, ?_⟩
+    simp only [lagZAux, evalZ_polyAdd, evalZ_polyMul, evalZ_polyScale, evalZ_cons, evalZ_nil,
+      mul_zero, add_zero, Int.cast_neg, Int.cast_one, Int.cast_add, Int.cast_mul, Int.cast_natCast,
+      Int.cast_ofNat]
+    rw [ih0, ih1]
+    have hrec := congrArg (fun q : ℝ[X] => q.eval t) (genLaguerre_succ_succ (α : ℝ) m)
+    simp only [Polynomial.eval_mul, Polynomial.eval_sub, Polynomial.eval_C, Polynomial.eval_X] at hrec
+    have hrec' : ((m : ℝ) + 2) * (genLaguerre (α : ℝ) (m + 2)).eval t =
+        (2 * (m : ℝ) + 3 + (α : ℝ) - t) * (genLaguerre (α : ℝ) (m + 1)).eval t -
+          ((m : ℝ) + 1 + (α : ℝ)) * (genLaguerre (α : ℝ) m).eval t := by
+      push_cast at hrec
+      linarith
+    have hfac1 : (((m + 1).factorial : ℕ) : ℝ) = ((m : ℝ) + 1) * (m.factorial : ℝ) := by
+      rw [Nat.factorial_succ]; push_cast; ring
+    have hfac2 : (((m + 2).factorial : ℕ) : ℝ) = ((m : ℝ) + 2) * (((m + 1).factorial : ℕ) : ℝ) := by
+      rw [Nat.factorial_succ]; push_cast; ring
+    rw [hfac2]
+    calc ((2 * (m : ℝ) + 3 + (α : ℝ)) + t * -1) *
+            ((((m + 1).factorial : ℕ) : ℝ) * (genLaguerre (α : ℝ) (m + 1)).eval t) +
+          -(((m : ℝ) + 1) * ((m : ℝ) + 1 + (α : ℝ))) *
+            ((m.factorial : ℝ) * (genLaguerre (α : ℝ) m).eval t)
+        = (((m + 1).factorial : ℕ) : ℝ) *
+            ((2 * (m : ℝ) + 3 + (α : ℝ) - t) * (genLaguerre (α : ℝ) (m + 1)).eval t -
+              ((m : ℝ) + 1 + (α : ℝ)) * (genLaguerre (α : ℝ) m).eval t) := by
+            rw [hfac1]; ring
+      _ = (((m + 1).factorial : ℕ) : ℝ) *
+            (((m : ℝ) + 2) * (genLaguerre (α : ℝ) (m + 2)).eval t) := by
+            rw [← hrec']
+      _ = ((m : ℝ) + 2) * (((m + 1).factorial : ℕ) : ℝ) *
+            (genLaguerre (α : ℝ) (m + 2)).eval t := by ring
+
+private theorem evalZ_lagZ (α : ℤ) (k : ℕ) (t : ℝ) :
+    evalZ (lagZ α k) t = (k.factorial : ℝ) * (genLaguerre (α : ℝ) k).eval t :=
+  (evalZ_lagZAux α k t).1
+
+/-- Exact integer polynomial `lagHalfZ a k` representing `2^k * k! * L_k^(a/2)(t)`
+for odd-dimension half-integer Laguerre parameter `α = a / 2`. -/
+def lagHalfZAux (a : ℤ) : ℕ → List ℤ × List ℤ
+  | 0 => ([1], [2 + a, -2])
+  | k + 1 =>
+    let (p0, p1) := lagHalfZAux a k
+    let c1 : ℤ := 4 * (k : ℤ) + 6 + a
+    let c0 : ℤ := 2 * ((k : ℤ) + 1) * (2 * (k : ℤ) + 2 + a)
+    let p2 := polyAdd (polyMul [c1, -2] p1) (polyScale (-c0) p0)
+    (p1, p2)
+
+def lagHalfZ (a : ℤ) (k : ℕ) : List ℤ :=
+  (lagHalfZAux a k).1
+
+private theorem evalZ_lagHalfZAux (a : ℤ) (k : ℕ) (t : ℝ) :
+    evalZ (lagHalfZAux a k).1 t =
+      (2 : ℝ) ^ k * (k.factorial : ℝ) * (genLaguerre ((a : ℝ) / 2) k).eval t ∧
+    evalZ (lagHalfZAux a k).2 t =
+      (2 : ℝ) ^ (k + 1) * ((k + 1).factorial : ℝ) * (genLaguerre ((a : ℝ) / 2) (k + 1)).eval t := by
+  induction k with
+  | zero =>
+    constructor
+    · simp [lagHalfZAux, evalZ, genLaguerre_zero]
+    · simp [lagHalfZAux, evalZ, genLaguerre_one]; ring
+  | succ m ih =>
+    obtain ⟨ih0, ih1⟩ := ih
+    refine ⟨ih1, ?_⟩
+    simp only [lagHalfZAux, evalZ_polyAdd, evalZ_polyMul, evalZ_polyScale, evalZ_cons, evalZ_nil,
+      mul_zero, add_zero, Int.cast_neg, Int.cast_one, Int.cast_add, Int.cast_mul, Int.cast_natCast,
+      Int.cast_ofNat]
+    rw [ih0, ih1]
+    have hrec := congrArg (fun q : ℝ[X] => q.eval t) (genLaguerre_succ_succ ((a : ℝ) / 2) m)
+    simp only [Polynomial.eval_mul, Polynomial.eval_sub, Polynomial.eval_C, Polynomial.eval_X] at hrec
+    have hrec' : ((m : ℝ) + 2) * (genLaguerre ((a : ℝ) / 2) (m + 2)).eval t =
+        (2 * (m : ℝ) + 3 + (a : ℝ) / 2 - t) * (genLaguerre ((a : ℝ) / 2) (m + 1)).eval t -
+          ((m : ℝ) + 1 + (a : ℝ) / 2) * (genLaguerre ((a : ℝ) / 2) m).eval t := by
+      push_cast at hrec
+      linarith
+    have hfac1 : (((m + 1).factorial : ℕ) : ℝ) = ((m : ℝ) + 1) * (m.factorial : ℝ) := by
+      rw [Nat.factorial_succ]; push_cast; ring
+    have hfac2 : (((m + 2).factorial : ℕ) : ℝ) = ((m : ℝ) + 2) * (((m + 1).factorial : ℕ) : ℝ) := by
+      rw [Nat.factorial_succ]; push_cast; ring
+    have hpow1 : (2 : ℝ) ^ (m + 1) = 2 * (2 : ℝ) ^ m := by rw [pow_succ']
+    have hpow2 : (2 : ℝ) ^ (m + 2) = 2 * (2 : ℝ) ^ (m + 1) := by rw [pow_succ']
+    rw [hfac2, hpow2]
+    calc ((4 * (m : ℝ) + 6 + (a : ℝ)) + t * -2) *
+            ((2 : ℝ) ^ (m + 1) * (((m + 1).factorial : ℕ) : ℝ) *
+              (genLaguerre ((a : ℝ) / 2) (m + 1)).eval t) +
+          -(2 * ((m : ℝ) + 1) * (2 * (m : ℝ) + 2 + (a : ℝ))) *
+            ((2 : ℝ) ^ m * (m.factorial : ℝ) * (genLaguerre ((a : ℝ) / 2) m).eval t)
+        = 2 * (2 : ℝ) ^ (m + 1) * (((m + 1).factorial : ℕ) : ℝ) *
+            ((2 * (m : ℝ) + 3 + (a : ℝ) / 2 - t) * (genLaguerre ((a : ℝ) / 2) (m + 1)).eval t -
+              ((m : ℝ) + 1 + (a : ℝ) / 2) * (genLaguerre ((a : ℝ) / 2) m).eval t) := by
+            rw [hfac1, hpow1]; ring
+      _ = 2 * (2 : ℝ) ^ (m + 1) * (((m + 1).factorial : ℕ) : ℝ) *
+            (((m : ℝ) + 2) * (genLaguerre ((a : ℝ) / 2) (m + 2)).eval t) := by
+            rw [← hrec']
+      _ = 2 * (2 : ℝ) ^ (m + 1) * (((m : ℝ) + 2) * (((m + 1).factorial : ℕ) : ℝ)) *
+            (genLaguerre ((a : ℝ) / 2) (m + 2)).eval t := by ring
+
+private theorem evalZ_lagHalfZ (a : ℤ) (k : ℕ) (t : ℝ) :
+    evalZ (lagHalfZ a k) t =
+      (2 : ℝ) ^ k * (k.factorial : ℝ) * (genLaguerre ((a : ℝ) / 2) k).eval t :=
+  (evalZ_lagHalfZAux a k t).1
+
+def primalComboAux (α : ℤ) (cs : List ℤ) : ℕ → List ℤ
+  | 0 => []
+  | k + 1 =>
+    polyAdd (primalComboAux α cs k) (polyScale (cs.getD k 0) (lagZ α k))
+
+def dualComboAux (α : ℤ) (cs : List ℤ) : ℕ → List ℤ
+  | 0 => []
+  | k + 1 =>
+    let sgn : ℤ := if k % 2 = 0 then 1 else -1
+    polyAdd (dualComboAux α cs k) (polyScale (sgn * cs.getD k 0) (lagZ α k))
+
+def primalComboZ (α : ℤ) (cs : List ℤ) : List ℤ :=
+  primalComboAux α cs cs.length
+
+def dualComboZ (α : ℤ) (cs : List ℤ) : List ℤ :=
+  dualComboAux α cs cs.length
+
+def primalHalfComboAux (a : ℤ) (cs : List ℤ) : ℕ → List ℤ
+  | 0 => []
+  | k + 1 =>
+    polyAdd (primalHalfComboAux a cs k) (polyScale (cs.getD k 0) (lagHalfZ a k))
+
+def dualHalfComboAux (a : ℤ) (cs : List ℤ) : ℕ → List ℤ
+  | 0 => []
+  | k + 1 =>
+    let sgn : ℤ := if k % 2 = 0 then 1 else -1
+    polyAdd (dualHalfComboAux a cs k) (polyScale (sgn * cs.getD k 0) (lagHalfZ a k))
+
+def primalHalfComboZ (a : ℤ) (cs : List ℤ) : List ℤ :=
+  primalHalfComboAux a cs cs.length
+
+def dualHalfComboZ (a : ℤ) (cs : List ℤ) : List ℤ :=
+  dualHalfComboAux a cs cs.length
+
+private theorem evalZ_primalComboAux (α : ℤ) (cs : List ℤ) (m : ℕ) (t : ℝ) :
+    evalZ (primalComboAux α cs m) t =
+      ∑ k ∈ Finset.range m, ((cs.getD k 0 : ℝ) * (k.factorial : ℝ)) * (genLaguerre (α : ℝ) k).eval t := by
+  induction m with
+  | zero => simp [primalComboAux, evalZ]
+  | succ k ih =>
+    rw [Finset.sum_range_succ, primalComboAux, evalZ_polyAdd, ih, evalZ_polyScale, evalZ_lagZ]
+    ring
+
+private theorem evalZ_dualComboAux (α : ℤ) (cs : List ℤ) (m : ℕ) (t : ℝ) :
+    evalZ (dualComboAux α cs m) t =
+      ∑ k ∈ Finset.range m,
+        (-1 : ℝ) ^ k * ((cs.getD k 0 : ℝ) * (k.factorial : ℝ)) * (genLaguerre (α : ℝ) k).eval t := by
+  induction m with
+  | zero => simp [dualComboAux, evalZ]
+  | succ k ih =>
+    rw [Finset.sum_range_succ, dualComboAux, evalZ_polyAdd, ih, evalZ_polyScale, evalZ_lagZ]
+    have hsgn : (if k % 2 = 0 then (1 : ℝ) else -1) = (-1 : ℝ) ^ k := by
+      rcases Nat.even_or_odd k with ⟨r, rfl⟩ | ⟨r, rfl⟩
+      · simp [← two_mul, pow_mul]
+      · simp [pow_add, pow_mul]
+    push_cast
+    rw [hsgn]
+    ring
+
+private theorem evalZ_primalHalfComboAux (a : ℤ) (cs : List ℤ) (m : ℕ) (t : ℝ) :
+    evalZ (primalHalfComboAux a cs m) t =
+      ∑ k ∈ Finset.range m,
+        ((cs.getD k 0 : ℝ) * ((2 : ℝ) ^ k * (k.factorial : ℝ))) *
+          (genLaguerre ((a : ℝ) / 2) k).eval t := by
+  induction m with
+  | zero => simp [primalHalfComboAux, evalZ]
+  | succ k ih =>
+    rw [Finset.sum_range_succ, primalHalfComboAux, evalZ_polyAdd, ih, evalZ_polyScale, evalZ_lagHalfZ]
+    ring
+
+private theorem evalZ_dualHalfComboAux (a : ℤ) (cs : List ℤ) (m : ℕ) (t : ℝ) :
+    evalZ (dualHalfComboAux a cs m) t =
+      ∑ k ∈ Finset.range m,
+        (-1 : ℝ) ^ k * ((cs.getD k 0 : ℝ) * ((2 : ℝ) ^ k * (k.factorial : ℝ))) *
+          (genLaguerre ((a : ℝ) / 2) k).eval t := by
+  induction m with
+  | zero => simp [dualHalfComboAux, evalZ]
+  | succ k ih =>
+    rw [Finset.sum_range_succ, dualHalfComboAux, evalZ_polyAdd, ih, evalZ_polyScale, evalZ_lagHalfZ]
+    have hsgn : (if k % 2 = 0 then (1 : ℝ) else -1) = (-1 : ℝ) ^ k := by
+      rcases Nat.even_or_odd k with ⟨r, rfl⟩ | ⟨r, rfl⟩
+      · simp [← two_mul, pow_mul]
+      · simp [pow_add, pow_mul]
+    push_cast
+    rw [hsgn]
+    ring
+
+/-- Shift `P(u_num / u_den + s)` scaled by `u_den ^ (P.length - 1)` into pure `List ℤ` in `s`. -/
+def polyShiftRatAux (u_num u_den : ℤ) : List ℤ → List ℤ
+  | [] => []
+  | [a] => [a]
+  | a :: as =>
+    let recPoly := polyShiftRatAux u_num u_den as
+    let degRest := as.length - 1
+    let powDen : ℤ := u_den ^ (degRest + 1)
+    polyAdd [a * powDen] (polyMul [u_num, u_den] recPoly)
+
+def polyShiftRat (u_num u_den : ℤ) (p : List ℤ) : List ℤ :=
+  polyShiftRatAux u_num u_den p
+
+private theorem evalZ_polyShiftRatAux (u_num u_den : ℤ) (hden : (u_den : ℝ) ≠ 0)
+    (p : List ℤ) (hp : p ≠ []) (s : ℝ) :
+    evalZ (polyShiftRatAux u_num u_den p) s =
+      (u_den : ℝ) ^ (p.length - 1) * evalZ p ((u_num : ℝ) / (u_den : ℝ) + s) := by
+  induction p with
+  | nil => exact (hp rfl).elim
+  | cons a as ih =>
+    cases as with
+    | nil => simp [polyShiftRatAux, evalZ]
+    | cons b bs =>
+      have hne : b :: bs ≠ [] := List.cons_ne_nil _ _
+      have hrec := ih hne
+      simp only [polyShiftRatAux, evalZ_polyAdd, evalZ_polyMul, evalZ_cons, evalZ_nil,
+        mul_zero, add_zero, hrec, List.length_cons, Nat.add_sub_cancel]
+      push_cast
+      have hlin : (u_num : ℝ) + s * (u_den : ℝ) = (u_den : ℝ) * ((u_num : ℝ) / (u_den : ℝ) + s) := by
+        field_simp
+      rw [hlin, pow_succ']
+      ring
+
+/-- Build `∏ (d_i * t - n_i)^2` in `List ℤ`. -/
+def sqRootsPoly : List (ℤ × ℤ) → List ℤ
+  | [] => [1]
+  | (d, n) :: rs => polyMul [n * n, -2 * d * n, d * d] (sqRootsPoly rs)
+
+private theorem evalZ_sqRootsPoly_nonneg (rs : List (ℤ × ℤ)) (t : ℝ) :
+    0 ≤ evalZ (sqRootsPoly rs) t := by
+  induction rs with
+  | nil => simp [sqRootsPoly, evalZ]
+  | cons r rs ih =>
+    rcases r with ⟨d, n⟩
+    simp only [sqRootsPoly, evalZ_polyMul, evalZ_cons, evalZ_nil, mul_zero, add_zero]
+    have hsq : (n * n : ℤ) + t * ((-2 * d * n : ℤ) + t * (d * d : ℤ)) =
+        ((d : ℝ) * t - (n : ℝ)) ^ 2 := by
+      push_cast; ring
+    rw [hsq]
+    exact mul_nonneg (sq_nonneg _) ih
+
+/-- Build `∏ (a_i * s + b_i)^2` in `List ℤ`. -/
+def sqShiftPoly : List (ℤ × ℤ) → List ℤ
+  | [] => [1]
+  | (a, b) :: rs => polyMul [b * b, 2 * a * b, a * a] (sqShiftPoly rs)
+
+private theorem evalZ_sqShiftPoly_nonneg (rs : List (ℤ × ℤ)) (s : ℝ) :
+    0 ≤ evalZ (sqShiftPoly rs) s := by
+  induction rs with
+  | nil => simp [sqShiftPoly, evalZ]
+  | cons r rs ih =>
+    rcases r with ⟨a, b⟩
+    simp only [sqShiftPoly, evalZ_polyMul, evalZ_cons, evalZ_nil, mul_zero, add_zero]
+    have hsq : (b * b : ℤ) + s * ((2 * a * b : ℤ) + s * (a * a : ℤ)) =
+        ((a : ℝ) * s + (b : ℝ)) ^ 2 := by
+      push_cast; ring
+    rw [hsq]
+    exact mul_nonneg (sq_nonneg _) ih
+
+/-- Build `∑ w_i * t^{e_i} * (d_i * t - n_i)^2 + rem(t)` in `List ℤ`. -/
+def sosPolyZ (sqs : List (ℕ × ℤ × ℤ × ℤ)) (rem : List ℤ) : List ℤ :=
+  sqs.foldr (fun ⟨e, w, d, n⟩ acc =>
+    polyAdd (polyScale w (polyMulXPow e [n * n, -2 * d * n, d * d])) acc) rem
+
+private theorem evalZ_nonneg_of_all (p : List ℤ) (hall : p.all (fun x => decide (0 ≤ x)) = true)
+    {t : ℝ} (ht : 0 ≤ t) : 0 ≤ evalZ p t := by
+  induction p with
+  | nil => simp [evalZ]
+  | cons a as ih =>
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hall
+    rw [evalZ_cons]
+    have ha : (0 : ℝ) ≤ (a : ℝ) := by exact_mod_cast hall.1
+    exact add_nonneg ha (mul_nonneg ht (ih hall.2))
+
+private theorem evalZ_sosPolyZ_nonneg (sqs : List (ℕ × ℤ × ℤ × ℤ)) (rem : List ℤ)
+    (hsq : sqs.all (fun x => decide (0 ≤ x.2.1)) = true)
+    (hrem : rem.all (fun x => decide (0 ≤ x)) = true)
+    {t : ℝ} (ht : 0 ≤ t) : 0 ≤ evalZ (sosPolyZ sqs rem) t := by
+  induction sqs with
+  | nil => exact evalZ_nonneg_of_all rem hrem ht
+  | cons item rest ih =>
+    rcases item with ⟨e, w, d, n⟩
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hsq
+    simp only [sosPolyZ, List.foldr_cons, evalZ_polyAdd, evalZ_polyScale, evalZ_polyMulXPow,
+      evalZ_cons, evalZ_nil, mul_zero, add_zero]
+    have hw : (0 : ℝ) ≤ (w : ℝ) := by exact_mod_cast hsq.1
+    have hq : (n * n : ℤ) + t * ((-2 * d * n : ℤ) + t * (d * d : ℤ)) =
+        ((d : ℝ) * t - (n : ℝ)) ^ 2 := by
+      push_cast; ring
+    rw [hq]
+    exact add_nonneg (mul_nonneg hw (mul_nonneg (pow_nonneg ht e) (sq_nonneg _))) (ih hsq.2)
+
+/-- Generic builder converting a verified pure-`List ℤ` certificate (even `n`, integer `α`)
+into a `CohnElkiesWitness n`. -/
+noncomputable def mkIntLaguerreWitness {n M : ℕ} {α : ℤ}
+    (hα : (n : ℝ) / 2 - 1 = (α : ℝ))
+    (cs : List ℤ) (hlen : cs.length = M + 1)
+    (u_num u_den : ℤ) (hu_num : 0 < u_num) (hu_den : 0 < u_den)
+    (S_Q : ℤ) (hSQ : 0 < S_Q)
+    (qRoots : List (ℤ × ℤ)) (qSq : List (ℕ × ℤ × ℤ × ℤ)) (qRem : List ℤ)
+    (hdual_eq : polyTrim (polyScale S_Q (dualComboZ α cs)) =
+      polyTrim (polyMul (sqRootsPoly qRoots) (sosPolyZ qSq qRem)))
+    (hsq_nn : qSq.all (fun x => decide (0 ≤ x.2.1)) = true)
+    (hrem_nn : qRem.all (fun x => decide (0 ≤ x)) = true)
+    (D0 : ℤ) (hD0 : 0 < D0) (hP0 : (primalComboZ α cs).headD 0 = D0)
+    (hQ0 : (dualComboZ α cs).headD 0 = D0)
+    (L_P : ℤ) (hLP : 0 < L_P)
+    (pRoots : List (ℤ × ℤ)) (pRem : List ℤ)
+    (hprimal_eq : polyTrim (polyScale L_P (polyShiftRat u_num u_den (primalComboZ α cs))) =
+      polyTrim (polyNeg (polyMul (sqShiftPoly pRoots) pRem)))
+    (hp_nn : pRem.all (fun x => decide (0 ≤ x)) = true) :
+    CohnElkiesWitness n := by
+  let cR : Fin (M + 1) → ℝ := fun k => (cs.getD k.val 0 : ℝ) * (k.val.factorial : ℝ)
+  have hprimal_eval : ∀ t : ℝ, (laguerreCombo (α : ℝ) M cR).eval t = evalZ (primalComboZ α cs) t := by
+    intro t
+    rw [laguerreCombo, Polynomial.eval_finsetSum, primalComboZ, hlen, evalZ_primalComboAux,
+      ← Fin.sum_univ_eq_sum_range]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    simp [cR]
+  have hdual_eval : ∀ t : ℝ, (laguerreDualCombo (α : ℝ) M cR).eval t = evalZ (dualComboZ α cs) t := by
+    intro t
+    rw [laguerreDualCombo, Polynomial.eval_finsetSum, dualComboZ, hlen, evalZ_dualComboAux,
+      ← Fin.sum_univ_eq_sum_range]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    simp [cR]
+  have hu0_pos : (0 : ℝ) < (u_num : ℝ) / (u_den : ℝ) := by
+    exact div_pos (by exact_mod_cast hu_num) (by exact_mod_cast hu_den)
+  have hSQ_pos : (0 : ℝ) < (S_Q : ℝ) := by exact_mod_cast hSQ
+  have hLP_pos : (0 : ℝ) < (L_P : ℝ) := by exact_mod_cast hLP
+  have huden_pos : (0 : ℝ) < (u_den : ℝ) := by exact_mod_cast hu_den
+  refine mkLaguerreWitness cR ((u_num : ℝ) / (u_den : ℝ)) hu0_pos ?_ ?_ ?_
+  · intro t ht
+    rw [hα, hdual_eval]
+    have hEq := congrArg (fun p => evalZ p t) hdual_eq
+    rw [evalZ_polyTrim, evalZ_polyTrim, evalZ_polyScale, evalZ_polyMul] at hEq
+    have hrhs : 0 ≤ evalZ (sqRootsPoly qRoots) t * evalZ (sosPolyZ qSq qRem) t :=
+      mul_nonneg (evalZ_sqRootsPoly_nonneg qRoots t) (evalZ_sosPolyZ_nonneg qSq qRem hsq_nn hrem_nn ht)
+    rw [← hEq] at hrhs
+    exact nonneg_of_mul_nonneg_right hrhs hSQ_pos
+  · rw [hα, hdual_eval, evalZ_zero, hQ0]
+    exact_mod_cast hD0
+  · intro t ht
+    rw [hα, hprimal_eval]
+    set s : ℝ := t - (u_num : ℝ) / (u_den : ℝ)
+    have hs : 0 ≤ s := sub_nonneg.mpr ht
+    have ht_eq : t = (u_num : ℝ) / (u_den : ℝ) + s := by ring
+    rw [ht_eq]
+    have hPne : primalComboZ α cs ≠ [] := by
+      intro hnil
+      rw [hnil] at hP0
+      simp only [List.headD_nil] at hP0
+      omega
+    have hEq := congrArg (fun p => evalZ p s) hprimal_eq
+    rw [evalZ_polyTrim, evalZ_polyTrim, evalZ_polyScale, polyShiftRat,
+      evalZ_polyShiftRatAux u_num u_den huden_pos.ne' _ hPne s,
+      evalZ_polyNeg, evalZ_polyMul] at hEq
+    have hpos : 0 ≤ evalZ (sqShiftPoly pRoots) s * evalZ pRem s :=
+      mul_nonneg (evalZ_sqShiftPoly_nonneg pRoots s) (evalZ_nonneg_of_all pRem hp_nn hs)
+    have hprod_le : (L_P : ℝ) * ((u_den : ℝ) ^ ((primalComboZ α cs).length - 1) *
+        evalZ (primalComboZ α cs) ((u_num : ℝ) / (u_den : ℝ) + s)) ≤ 0 := by
+      linarith
+    have hfac_pos : 0 < (L_P : ℝ) * (u_den : ℝ) ^ ((primalComboZ α cs).length - 1) :=
+      mul_pos hLP_pos (pow_pos huden_pos _)
+    have hprod_le' : ((L_P : ℝ) * (u_den : ℝ) ^ ((primalComboZ α cs).length - 1)) *
+        evalZ (primalComboZ α cs) ((u_num : ℝ) / (u_den : ℝ) + s) ≤ 0 := by linarith
+    exact nonpos_of_mul_nonpos_right hprod_le' hfac_pos
+
+theorem hermiteFactor_mkIntLaguerreWitness_le {n M a b : ℕ} {α : ℤ}
+    (hα : (n : ℝ) / 2 - 1 = (α : ℝ))
+    (cs : List ℤ) (hlen : cs.length = M + 1)
+    (u_num u_den : ℤ) (hu_num : 0 < u_num) (hu_den : 0 < u_den)
+    (S_Q : ℤ) (hSQ : 0 < S_Q)
+    (qRoots : List (ℤ × ℤ)) (qSq : List (ℕ × ℤ × ℤ × ℤ)) (qRem : List ℤ)
+    (hdual_eq : polyTrim (polyScale S_Q (dualComboZ α cs)) =
+      polyTrim (polyMul (sqRootsPoly qRoots) (sosPolyZ qSq qRem)))
+    (hsq_nn : qSq.all (fun x => decide (0 ≤ x.2.1)) = true)
+    (hrem_nn : qRem.all (fun x => decide (0 ≤ x)) = true)
+    (D0 : ℤ) (hD0 : 0 < D0)
+    (hP0 : (primalComboZ α cs).headD 0 = D0)
+    (hQ0 : (dualComboZ α cs).headD 0 = D0)
+    (L_P : ℤ) (hLP : 0 < L_P)
+    (pRoots : List (ℤ × ℤ)) (pRem : List ℤ)
+    (hprimal_eq : polyTrim (polyScale L_P (polyShiftRat u_num u_den (primalComboZ α cs))) =
+      polyTrim (polyNeg (polyMul (sqShiftPoly pRoots) pRem)))
+    (hp_nn : pRem.all (fun x => decide (0 ≤ x)) = true)
+    (ha : 0 ≤ (a : ℝ)) (hb : 0 < (b : ℝ))
+    (hbound : ((u_num : ℝ) / (u_den : ℝ)) / (2 * Real.pi) ≤ ((a : ℝ) / (b : ℝ)) ^ 2) :
+    (mkIntLaguerreWitness hα cs hlen u_num u_den hu_num hu_den S_Q hSQ qRoots qSq qRem
+      hdual_eq hsq_nn hrem_nn D0 hD0 hP0 hQ0 L_P hLP pRoots pRem hprimal_eq hp_nn).hermiteFactor ≤
+      (a : ℝ) / (b : ℝ) := by
+  let w := mkIntLaguerreWitness hα cs hlen u_num u_den hu_num hu_den S_Q hSQ qRoots qSq qRem
+    hdual_eq hsq_nn hrem_nn D0 hD0 hP0 hQ0 L_P hLP pRoots pRem hprimal_eq hp_nn
+  have hnorm : w.fn 0 ≤ (𝓕 (ofRealSchwartz w.fn : EuclideanSpace ℝ (Fin n) → ℂ) 0).re := by
+    unfold w mkIntLaguerreWitness mkLaguerreWitness
+    dsimp only
+    rw [fourier_radialLaguerreCombo, Complex.ofReal_re, radialPolyGaussian_apply, radialPolyGaussian_apply]
+    simp only [norm_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, mul_zero,
+      Real.exp_zero, mul_one, hα]
+    have hpe : (laguerreCombo (α : ℝ) M (fun k : Fin (M + 1) =>
+        (cs.getD k.val 0 : ℝ) * (k.val.factorial : ℝ))).eval 0 = (D0 : ℝ) := by
+      rw [laguerreCombo, Polynomial.eval_finsetSum, ← hP0, ← evalZ_zero]
+      rw [primalComboZ, hlen, evalZ_primalComboAux, ← Fin.sum_univ_eq_sum_range]
+      refine Finset.sum_congr rfl fun k _ => by simp
+    have hqe : (laguerreDualCombo (α : ℝ) M (fun k : Fin (M + 1) =>
+        (cs.getD k.val 0 : ℝ) * (k.val.factorial : ℝ))).eval 0 = (D0 : ℝ) := by
+      rw [laguerreDualCombo, Polynomial.eval_finsetSum, ← hQ0, ← evalZ_zero]
+      rw [dualComboZ, hlen, evalZ_dualComboAux, ← Fin.sum_univ_eq_sum_range]
+      refine Finset.sum_congr rfl fun k _ => by simp
+    rw [hpe, hqe]
+  refine (w.hermiteFactor_le_radius hnorm).trans ?_
+  change Real.sqrt (((u_num : ℝ) / (u_den : ℝ)) / (2 * Real.pi)) ≤ (a : ℝ) / (b : ℝ)
+  exact Real.sqrt_le_iff.mpr ⟨div_nonneg ha hb.le, hbound⟩
+
+/-- Generic builder converting a verified pure-`List ℤ` half-integer certificate (odd `n`,
+`α = twoAlpha / 2`) into a `CohnElkiesWitness n`. -/
+noncomputable def mkHalfIntLaguerreWitness {n M : ℕ} {twoAlpha : ℤ}
+    (hα : (n : ℝ) / 2 - 1 = (twoAlpha : ℝ) / 2)
+    (cs : List ℤ) (hlen : cs.length = M + 1)
+    (u_num u_den : ℤ) (hu_num : 0 < u_num) (hu_den : 0 < u_den)
+    (S_Q : ℤ) (hSQ : 0 < S_Q)
+    (qRoots : List (ℤ × ℤ)) (qSq : List (ℕ × ℤ × ℤ × ℤ)) (qRem : List ℤ)
+    (hdual_eq : polyTrim (polyScale S_Q (dualHalfComboZ twoAlpha cs)) =
+      polyTrim (polyMul (sqRootsPoly qRoots) (sosPolyZ qSq qRem)))
+    (hsq_nn : qSq.all (fun x => decide (0 ≤ x.2.1)) = true)
+    (hrem_nn : qRem.all (fun x => decide (0 ≤ x)) = true)
+    (D0 : ℤ) (hD0 : 0 < D0) (hP0 : (primalHalfComboZ twoAlpha cs).headD 0 = D0)
+    (hQ0 : (dualHalfComboZ twoAlpha cs).headD 0 = D0)
+    (L_P : ℤ) (hLP : 0 < L_P)
+    (pRoots : List (ℤ × ℤ)) (pRem : List ℤ)
+    (hprimal_eq : polyTrim (polyScale L_P (polyShiftRat u_num u_den (primalHalfComboZ twoAlpha cs))) =
+      polyTrim (polyNeg (polyMul (sqShiftPoly pRoots) pRem)))
+    (hp_nn : pRem.all (fun x => decide (0 ≤ x)) = true) :
+    CohnElkiesWitness n := by
+  let cR : Fin (M + 1) → ℝ :=
+    fun k => (cs.getD k.val 0 : ℝ) * ((2 : ℝ) ^ k.val * (k.val.factorial : ℝ))
+  have hprimal_eval : ∀ t : ℝ,
+      (laguerreCombo ((twoAlpha : ℝ) / 2) M cR).eval t = evalZ (primalHalfComboZ twoAlpha cs) t := by
+    intro t
+    rw [laguerreCombo, Polynomial.eval_finsetSum, primalHalfComboZ, hlen, evalZ_primalHalfComboAux,
+      ← Fin.sum_univ_eq_sum_range]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    simp [cR]
+  have hdual_eval : ∀ t : ℝ,
+      (laguerreDualCombo ((twoAlpha : ℝ) / 2) M cR).eval t = evalZ (dualHalfComboZ twoAlpha cs) t := by
+    intro t
+    rw [laguerreDualCombo, Polynomial.eval_finsetSum, dualHalfComboZ, hlen, evalZ_dualHalfComboAux,
+      ← Fin.sum_univ_eq_sum_range]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    simp [cR]
+  have hu0_pos : (0 : ℝ) < (u_num : ℝ) / (u_den : ℝ) := by
+    exact div_pos (by exact_mod_cast hu_num) (by exact_mod_cast hu_den)
+  have hSQ_pos : (0 : ℝ) < (S_Q : ℝ) := by exact_mod_cast hSQ
+  have hLP_pos : (0 : ℝ) < (L_P : ℝ) := by exact_mod_cast hLP
+  have huden_pos : (0 : ℝ) < (u_den : ℝ) := by exact_mod_cast hu_den
+  refine mkLaguerreWitness cR ((u_num : ℝ) / (u_den : ℝ)) hu0_pos ?_ ?_ ?_
+  · intro t ht
+    rw [hα, hdual_eval]
+    have hEq := congrArg (fun p => evalZ p t) hdual_eq
+    rw [evalZ_polyTrim, evalZ_polyTrim, evalZ_polyScale, evalZ_polyMul] at hEq
+    have hrhs : 0 ≤ evalZ (sqRootsPoly qRoots) t * evalZ (sosPolyZ qSq qRem) t :=
+      mul_nonneg (evalZ_sqRootsPoly_nonneg qRoots t) (evalZ_sosPolyZ_nonneg qSq qRem hsq_nn hrem_nn ht)
+    rw [← hEq] at hrhs
+    exact nonneg_of_mul_nonneg_right hrhs hSQ_pos
+  · rw [hα, hdual_eval, evalZ_zero, hQ0]
+    exact_mod_cast hD0
+  · intro t ht
+    rw [hα, hprimal_eval]
+    set s : ℝ := t - (u_num : ℝ) / (u_den : ℝ)
+    have hs : 0 ≤ s := sub_nonneg.mpr ht
+    have ht_eq : t = (u_num : ℝ) / (u_den : ℝ) + s := by ring
+    rw [ht_eq]
+    have hPne : primalHalfComboZ twoAlpha cs ≠ [] := by
+      intro hnil
+      rw [hnil] at hP0
+      simp only [List.headD_nil] at hP0
+      omega
+    have hEq := congrArg (fun p => evalZ p s) hprimal_eq
+    rw [evalZ_polyTrim, evalZ_polyTrim, evalZ_polyScale, polyShiftRat,
+      evalZ_polyShiftRatAux u_num u_den huden_pos.ne' _ hPne s,
+      evalZ_polyNeg, evalZ_polyMul] at hEq
+    have hpos : 0 ≤ evalZ (sqShiftPoly pRoots) s * evalZ pRem s :=
+      mul_nonneg (evalZ_sqShiftPoly_nonneg pRoots s) (evalZ_nonneg_of_all pRem hp_nn hs)
+    have hprod_le : (L_P : ℝ) * ((u_den : ℝ) ^ ((primalHalfComboZ twoAlpha cs).length - 1) *
+        evalZ (primalHalfComboZ twoAlpha cs) ((u_num : ℝ) / (u_den : ℝ) + s)) ≤ 0 := by
+      linarith
+    have hfac_pos : 0 < (L_P : ℝ) * (u_den : ℝ) ^ ((primalHalfComboZ twoAlpha cs).length - 1) :=
+      mul_pos hLP_pos (pow_pos huden_pos _)
+    have hprod_le' : ((L_P : ℝ) * (u_den : ℝ) ^ ((primalHalfComboZ twoAlpha cs).length - 1)) *
+        evalZ (primalHalfComboZ twoAlpha cs) ((u_num : ℝ) / (u_den : ℝ) + s) ≤ 0 := by linarith
+    exact nonpos_of_mul_nonpos_right hprod_le' hfac_pos
+
+theorem hermiteFactor_mkHalfIntLaguerreWitness_le {n M a b : ℕ} {twoAlpha : ℤ}
+    (hα : (n : ℝ) / 2 - 1 = (twoAlpha : ℝ) / 2)
+    (cs : List ℤ) (hlen : cs.length = M + 1)
+    (u_num u_den : ℤ) (hu_num : 0 < u_num) (hu_den : 0 < u_den)
+    (S_Q : ℤ) (hSQ : 0 < S_Q)
+    (qRoots : List (ℤ × ℤ)) (qSq : List (ℕ × ℤ × ℤ × ℤ)) (qRem : List ℤ)
+    (hdual_eq : polyTrim (polyScale S_Q (dualHalfComboZ twoAlpha cs)) =
+      polyTrim (polyMul (sqRootsPoly qRoots) (sosPolyZ qSq qRem)))
+    (hsq_nn : qSq.all (fun x => decide (0 ≤ x.2.1)) = true)
+    (hrem_nn : qRem.all (fun x => decide (0 ≤ x)) = true)
+    (D0 : ℤ) (hD0 : 0 < D0)
+    (hP0 : (primalHalfComboZ twoAlpha cs).headD 0 = D0)
+    (hQ0 : (dualHalfComboZ twoAlpha cs).headD 0 = D0)
+    (L_P : ℤ) (hLP : 0 < L_P)
+    (pRoots : List (ℤ × ℤ)) (pRem : List ℤ)
+    (hprimal_eq : polyTrim (polyScale L_P (polyShiftRat u_num u_den (primalHalfComboZ twoAlpha cs))) =
+      polyTrim (polyNeg (polyMul (sqShiftPoly pRoots) pRem)))
+    (hp_nn : pRem.all (fun x => decide (0 ≤ x)) = true)
+    (ha : 0 ≤ (a : ℝ)) (hb : 0 < (b : ℝ))
+    (hbound : ((u_num : ℝ) / (u_den : ℝ)) / (2 * Real.pi) ≤ ((a : ℝ) / (b : ℝ)) ^ 2) :
+    (mkHalfIntLaguerreWitness hα cs hlen u_num u_den hu_num hu_den S_Q hSQ qRoots qSq qRem
+      hdual_eq hsq_nn hrem_nn D0 hD0 hP0 hQ0 L_P hLP pRoots pRem hprimal_eq hp_nn).hermiteFactor ≤
+      (a : ℝ) / (b : ℝ) := by
+  let w := mkHalfIntLaguerreWitness hα cs hlen u_num u_den hu_num hu_den S_Q hSQ qRoots qSq qRem
+    hdual_eq hsq_nn hrem_nn D0 hD0 hP0 hQ0 L_P hLP pRoots pRem hprimal_eq hp_nn
+  have hnorm : w.fn 0 ≤ (𝓕 (ofRealSchwartz w.fn : EuclideanSpace ℝ (Fin n) → ℂ) 0).re := by
+    unfold w mkHalfIntLaguerreWitness mkLaguerreWitness
+    dsimp only
+    rw [fourier_radialLaguerreCombo, Complex.ofReal_re, radialPolyGaussian_apply, radialPolyGaussian_apply]
+    simp only [norm_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, mul_zero,
+      Real.exp_zero, mul_one, hα]
+    have hpe : (laguerreCombo ((twoAlpha : ℝ) / 2) M (fun k : Fin (M + 1) =>
+        (cs.getD k.val 0 : ℝ) * ((2 : ℝ) ^ k.val * (k.val.factorial : ℝ)))).eval 0 = (D0 : ℝ) := by
+      rw [laguerreCombo, Polynomial.eval_finsetSum, ← hP0, ← evalZ_zero]
+      rw [primalHalfComboZ, hlen, evalZ_primalHalfComboAux, ← Fin.sum_univ_eq_sum_range]
+      refine Finset.sum_congr rfl fun k _ => by simp
+    have hqe : (laguerreDualCombo ((twoAlpha : ℝ) / 2) M (fun k : Fin (M + 1) =>
+        (cs.getD k.val 0 : ℝ) * ((2 : ℝ) ^ k.val * (k.val.factorial : ℝ)))).eval 0 = (D0 : ℝ) := by
+      rw [laguerreDualCombo, Polynomial.eval_finsetSum, ← hQ0, ← evalZ_zero]
+      rw [dualHalfComboZ, hlen, evalZ_dualHalfComboAux, ← Fin.sum_univ_eq_sum_range]
+      refine Finset.sum_congr rfl fun k _ => by simp
+    rw [hpe, hqe]
+  refine (w.hermiteFactor_le_radius hnorm).trans ?_
+  change Real.sqrt (((u_num : ℝ) / (u_den : ℝ)) / (2 * Real.pi)) ≤ (a : ℝ) / (b : ℝ)
+  exact Real.sqrt_le_iff.mpr ⟨div_nonneg ha hb.le, hbound⟩
+
+/-! ### Dimension 8 Certified Degree-19 Cohn-Elkies Witness (`1414475/1000000`) -/
+
+private def coeffsZ_dim8_tight : List ℤ :=
+  [149479433054050229605960789408951485743551943504529794018886961984708175368639100899600598351738195928748469662691150822639245088150864846919973730278400, -6841225901515667196705151036024284347269856724004669877658393734056703426245438575615105544360778936659843057406456325472010424839560377469323814502400, -2662212014383004130233204888911179804104251312088916218748194627160355602695296094244154993035904333939544959938839347389225658495790899348263036070400, 309897936231183437199003729093297844662831936441757950859753029188354270479198812948347075877531046497775873308933970196878814550807131005521413734400, 15047993882584534674944964567853753410458703760266359457952950441891897226797438261747945132406777702189129895876983215178902093143960407962907651200, -2181881412090299146523491600679821969343896735465281273758910741593346555891075185853168450188193351413805440459829880866580885627541020440595251200, -53594967261816640929233535356464202355846554997656993884035238137748439762833261800071707773178053595423160227440171053394011305505295798578420800, 11076547012296808778691258936509690236847905558795780597804784670350082549695566445976602993773112960839473868169334303822755196307730531399639040, 130343482442362137064106573311111745979913753998737291780983970184380543985810510816834754366097303332120515594938200739498036869188675211585960, -34969122512292211840237497102784586245385705624029191444335699459623249551505323359877497050576956766257315616403775201934649948276933383505920, -240545165394718066788724643236225995426140690804579093097444334927592486619873201561062453418103082758995347417353533198202193567197343522268, 88658471462074337995795087970406293079653695237563492533950777357087569410257564627052645506840706168883842866066425286690454083299367856128, 336769454596495812771158653999976215419867989840123947352904737464186745968519466953807238791481456746381846637074209573092693625742068449, -161770293660586379940941652354237265304485621205725516008435230444160553948663215360665936666513211816727389555141119711051770423470189408, -373575299563039078438985007382799712251714601284503929973278761539898781024610673468856759758841684134922151659437499731677390272625208, 255437304138037953330116342289375353596780573281161102036207725196927880118091966527206464367804140845152954016829950450676472153226448, 294842470291314139166574068133705532725797062514096404486618904397059793634319483141972688860415169268268146417595719210288982165423, -272406589153057473740449448795997670534982503592990777381322568104174668413519648683960347372197890917640735563916218678264386768064, -159422461960861104668343795157187604656908771560445456382669503558390226960132037412503974747052499710876570092365288061042401908, 244646817923626442103289986878949466455002993053391679109190670005572282615540350097688365831577022424310564827310384402851976208]
+
+private def qRoots_dim8_tight : List (ℤ × ℤ) :=
+  [(2, 25), (1, 25), (1, 38), (1, 52), (1, 70)]
+
+private def qSosSq_dim8_tight : List (ℕ × ℤ × ℤ × ℤ) :=
+  [(7, 7022940297192364786289143542593124205392214262019886269448845241269156050274500029630239165663377546693492896076735835917765134455356810571114296383373476718501380408085340591776555485766026261500304796035253608586020317305618645115367727207783569546972435311, 40774469653937740350548331146491577742500498842231946518198445000928713769256725016281394305262837070718427471218397400475329368, 482191606183689106087001124447752111093498134315704506324504576140546060593130007471611365739443667955834963426708677443886487891), (5, 1, 2340980099064121595429714514197708068464071420673295423149615080423052016758166676543413055221125848897830965358911945305921711485118936857038098794457825572833793469361780197258851828588675420500101598678417869528673439101872881705122575735927856515657478437, 6412478120809071130761239095483582903008301168142298083136568874585890612711500724512352168730989592054449303758374839881842028771963541022815981823442727452676097409206055381004462059921472810781735758488950426968779948072188473234394387444501669092858219496)]
+
+private def qSosRem_dim8_tight : List ℤ :=
+  [2715499813117604564807426995949812914192580481932141552122550157765936047827185490112449715392454228882481389666780455167638937120412178153809571833186339105607274196797168288816802431527023094413879632482384729856495937952840797272680362998901932917788914078244661035896982898003429388049673647554068548373724518554956208658107330602933396757868867894434941707349818350787679130471691715976746033413398557818758741368292084826410615997109993687113180380104694110474481693897147700286938798722895578824192176932133051156480, 1697430141407422613464405610638302057463128299834716031428556303917823768842041848795084668230247731194993039732234346615440341886300485444848494901740825495828139393367434276198823329353081380805877054599917013814695602617707211476286995206527579170664790772103729845815842285806745711367248020942637612519978998313656793203334196009861191563396477577041617494432343775772626494046899342590621540539795476839997463116460758784552389554574450009997588412523008023312438596147331756632717136897674593716317910331008193664000, 379513886624387168102878351653685490440129216885532957998390599833263532991169510112851479402876879382740315865493716406658160639766939014025075449422966903687271968817945540777549791467001722673231984487494724338429002106636047236174434139177012864772319094059683773275863448864104382758642606037456047372306707552917503891666917466329571001014139500655014153040941724957937911401092007210216937624659745678946911755152836516945770189348653374932306566500482388177632675149602424654985134323950037932694912964725465342720, 59880953412456535326692050655252069084681776789592842734329538168948643002765007240156580851512986407517064310422448855717073672261383211438296523973170827023487971093015889850301555525410430095220551132761105251745753308394378043563717686999917392625715449888697970869870855702851260748519923593569952465747744426365275555648044652178697025918654129903198002974980493796999780916974927769585312917929374530440273798612544307874564925283633829513152654317885150664290947984204284312854619043631695695012487668777545390080, 4185555844053238317719501378808227050884620441041858605329432852197783924853342268094192086045440020361839690411515497048515912730493545166351244868130582019076444816994536369147029659429948130126075011078616847298168239149006518034519576361875090116297673355694612867556855268904962968135349444381407229583791679864833099578488268232224968038161650109912294217505049766035821449928871907328665088530491546313665779803687893775972589670695559814368308138882665821033839031830780379705644697462985520152032892552456810240, 759641598507095084297157667851317956473755962260343619165722264043466398181628796108271631345824342478052398153804526003493492227770263117693276440755214771597990292885494991610973113240168023618813933814956713915913621032644269046947352817714294961296022416295775448793188125581084036954155660955102392783595926748097887360206856906621252064289604547909100095921681497279302416997603517436444029287686772150362090721479746570643213012919633602071938140770962229504032708636743999094174019702755155388577072528760087808, 0, 0, 0, 0]
+
+private def pShiftRoots_dim8_tight : List (ℤ × ℤ) :=
+  [(1000, -12429), (1000, -25429), (1000, -39429), (1000, -57429)]
+
+private def pShiftRem_dim8_tight : List ℤ :=
+  [9361711763116845386274261585134084733229383447319924697485839418103743393412143603437148178426711392397035924785671190656462685503202280044745110984968271558638824396368, 149050610118436158020599320990847670368121696672803200227315327682163532960737470588906280815500922328432993629966044802308513058848653983795481574982963464626266793563888000, 63256124582797688606416318254948035321673704315264790803387565251363876404679114645003653266093149278888054348610882694290964732719894549096339539909208478566472374640000000, 13050892967217396010986407654930137971844047927016624275124747412745193053645976863067119754280089945006005083257519183427589247368629521212765894301739555075037520000000000, 1731888967424904219046832429326768785119379282443658079831885158768182174326090769304398259554358862079348057074628548330523145991649957408380660696123554078240000000000000, 165132071414013967710818315291758595841381211296732560197636433846448855071458157933187091891138315399447655410277962515615266109861353352380889774708472416000000000000000, 11967595487280363825716974765631330740923678749124467235601400818039998965377600115959181789198380834447446303465422525961732651136056457176679709065696000000000000000000, 677882724811349877742668963402977087061169677446688795035701443332576970877117668172128937462966962565813592662859624846758912672054068996779943840000000000000000000000, 30037588966319062675737644513496769820227244897315310702410690989192831309096806553007424219189258680931999679897786534837622388469021530725520000000000000000000000000, 999580030613961008192738430337375462818633766064651206342084700835088715525343322683270457940404116789612682389415140794835190555547589040000000000000000000000000000, 22246381830923779924195467100575624385681033987413699638039512382331461473773730384581907330387657661200058673266774102334921665942448000000000000000000000000000000, 244646817923626442103289986878949466455002993053391679109190670005572282615540350097688365831577022424310564827310384402851976208000000000000000000000000000000000]
+
+private theorem dual_eq_dim8_tight :
+    polyTrim (polyScale 190904444019524382385347788625165402405854447909548925593845545088721890638170831188623637222061373341751926687419122860327302980528875295703473543197824649123034818704792721738907337591312891983232453893158977540591354389364864380839811279947461029746462706722510987955334884347255693721359723462048356661596483544830716845954450891355130610685195070456680926828636678758030259865675632 (dualComboZ 3 coeffsZ_dim8_tight)) =
+      polyTrim (polyMul (sqRootsPoly qRoots_dim8_tight) (sosPolyZ qSosSq_dim8_tight qSosRem_dim8_tight)) := by
+  decide
+
+private theorem dual_nonneg_check_dim8_tight :
+    qSosSq_dim8_tight.all (fun x => decide (0 ≤ x.2.1)) = true ∧
+      qSosRem_dim8_tight.all (fun x => decide (0 ≤ x)) = true := by
+  decide
+
+private theorem primal_eq_dim8_tight :
+    polyTrim (polyScale 1 (polyShiftRat 12571 1000 (primalComboZ 3 coeffsZ_dim8_tight))) =
+      polyTrim (polyNeg (polyMul (sqShiftPoly pShiftRoots_dim8_tight) pShiftRem_dim8_tight)) := by
+  decide
+
+private theorem primal_nonneg_check_dim8_tight :
+    pShiftRem_dim8_tight.all (fun x => decide (0 ≤ x)) = true := by
+  decide
+
+private theorem zero_vals_dim8_tight :
+    (primalComboZ 3 coeffsZ_dim8_tight).headD 0 = 106307458143769952292691934592940311984997779841133209030373508170302490861918486253169110222427054626991217188266813651500900104166452046545600000000000 ∧
+      (dualComboZ 3 coeffsZ_dim8_tight).headD 0 = 106307458143769952292691934592940311984997779841133209030373508170302490861918486253169110222427054626991217188266813651500900104166452046545600000000000 := by
+  decide
+
+private theorem len_coeffs_dim8_tight : coeffsZ_dim8_tight.length = 20 := by decide
+
+noncomputable def cohnElkiesWitness_dim8_tight : CohnElkiesWitness 8 :=
+  mkIntLaguerreWitness (n := 8) (α := 3) (M := 19)
+    (by norm_num) coeffsZ_dim8_tight len_coeffs_dim8_tight
+    12571 1000 (by norm_num) (by norm_num)
+    190904444019524382385347788625165402405854447909548925593845545088721890638170831188623637222061373341751926687419122860327302980528875295703473543197824649123034818704792721738907337591312891983232453893158977540591354389364864380839811279947461029746462706722510987955334884347255693721359723462048356661596483544830716845954450891355130610685195070456680926828636678758030259865675632 (by norm_num) qRoots_dim8_tight qSosSq_dim8_tight qSosRem_dim8_tight
+    dual_eq_dim8_tight dual_nonneg_check_dim8_tight.1 dual_nonneg_check_dim8_tight.2
+    106307458143769952292691934592940311984997779841133209030373508170302490861918486253169110222427054626991217188266813651500900104166452046545600000000000 (by norm_num) zero_vals_dim8_tight.1 zero_vals_dim8_tight.2
+    1 (by norm_num) pShiftRoots_dim8_tight pShiftRem_dim8_tight
+    primal_eq_dim8_tight primal_nonneg_check_dim8_tight
+
+theorem hermiteFactor_dim8_tight_le :
+    cohnElkiesWitness_dim8_tight.hermiteFactor ≤ (1414475 : ℝ) / 1000000 :=
+  hermiteFactor_mkIntLaguerreWitness_le
+    (n := 8) (α := 3) (M := 19) (hα := by norm_num)
+    (cs := coeffsZ_dim8_tight) (hlen := len_coeffs_dim8_tight)
+    (u_num := 12571) (u_den := 1000) (hu_num := by norm_num) (hu_den := by norm_num)
+    (S_Q := 190904444019524382385347788625165402405854447909548925593845545088721890638170831188623637222061373341751926687419122860327302980528875295703473543197824649123034818704792721738907337591312891983232453893158977540591354389364864380839811279947461029746462706722510987955334884347255693721359723462048356661596483544830716845954450891355130610685195070456680926828636678758030259865675632) (hSQ := by norm_num)
+    (qRoots := qRoots_dim8_tight) (qSq := qSosSq_dim8_tight) (qRem := qSosRem_dim8_tight)
+    (hdual_eq := dual_eq_dim8_tight)
+    (hsq_nn := dual_nonneg_check_dim8_tight.1) (hrem_nn := dual_nonneg_check_dim8_tight.2)
+    (D0 := 106307458143769952292691934592940311984997779841133209030373508170302490861918486253169110222427054626991217188266813651500900104166452046545600000000000) (hD0 := by norm_num)
+    (hP0 := zero_vals_dim8_tight.1) (hQ0 := zero_vals_dim8_tight.2)
+    (L_P := 1) (hLP := by norm_num)
+    (pRoots := pShiftRoots_dim8_tight) (pRem := pShiftRem_dim8_tight)
+    (hprimal_eq := primal_eq_dim8_tight) (hp_nn := primal_nonneg_check_dim8_tight)
+    (a := 1414475) (b := 1000000) (ha := by norm_num) (hb := by norm_num)
+    (by
+      have hpi : (3.141592 : ℝ) < Real.pi := Real.pi_gt_d6
+      rw [div_le_iff₀ (by positivity)]
+      nlinarith)
+
+theorem exists_short_sq_dim8_tight {B : Basis 8} (hB : B.det ≠ 0) :
+    ∃ v : Vector 8, v ≠ 0 ∧ InLattice B v ∧
+      (squaredNorm v : ℝ) ≤ ((1414475 : ℝ) / 1000000) ^ 2 * (|B.det| : ℝ) ^ ((2 : ℝ) / 8) := by
+  obtain ⟨v, hv_ne, hv_in, hv_sq⟩ :=
+    exists_short_vector_sq_of_cohnElkies (by norm_num) hB cohnElkiesWitness_dim8_tight
+  refine ⟨v, hv_ne, hv_in, hv_sq.trans ?_⟩
+  have hle := hermiteFactor_dim8_tight_le
+  have hnn : 0 ≤ cohnElkiesWitness_dim8_tight.hermiteFactor := by
+    unfold CohnElkiesWitness.hermiteFactor
+    exact mul_nonneg (cohnElkiesWitness_dim8_tight.radius_pos.le)
+      (Real.rpow_nonneg (div_nonneg (cohnElkiesWitness_dim8_tight.fn_zero_pos).le
+        (cohnElkiesWitness_dim8_tight.fourier_zero_re_pos).le) _)
+  have hdet_eq : ((|B.det| : ℤ) : ℝ) ^ ((2 : ℝ) / (8 : ℕ)) = (|(B.det : ℝ)|) ^ ((2 : ℝ) / 8) := by
+    rw [Int.cast_abs]; push_cast; rfl
+  rw [hdet_eq]
+  exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hnn hle 2) (by positivity)
+
+theorem hermiteShortVector_dim8_tight {B : Basis 8} (hB : B.det ≠ 0) {v : Vector 8}
+    (hv_ne : v ≠ 0) (hv_in : InLattice B v)
+    (hv_min : ∀ u : Vector 8, u ≠ 0 → InLattice B u → squaredNorm v ≤ squaredNorm u) :
+    HermiteShortVector 1414475 1000000 B v :=
+  hermiteShortVector_of_cohnElkies (by norm_num) hB cohnElkiesWitness_dim8_tight hv_ne hv_in hv_min
+    (by simpa using hermiteFactor_dim8_tight_le)
+
+/-! ### Dimension 16 Certified Degree-23 Cohn-Elkies Witness (`1740116/1000000`) -/
+
+private def coeffsZ_dim16_tight : List ℤ :=
+  [6296579603461721966362091979836039915383448854799730965948557008194057879692165272369436389035261130464414182473884863480001235046570048011029123718317844793325441072139901454318286497329427052635614299827156579330175019121437487446474342046916302597096692783104, -251731703786582008558379572293937936074745594050782315064205332554350103693615183095566032190209957425738687835479629595555635371287429508647167148647511178195845832345299753646004320170238069163843855875574703797319712892062255481292713960135741580123656192000, -67024431912561407569052905247415547315549986623693587422817053229075960289119090425718533638432793514444472715088309783439969624624649043607002647948265118574281705414023327345006072332314874614080315759565002143995785285994420593317967633465060394421494047744, 4704223083772087496540664157499835872134732502583928210268193439213967338307677316489997329423650545072402348758968623041587796734512791942424772454280804883532310559567982836406151907880605767519810286475463073326745431373421850700622955081736863290010845184, 279439328823153117492086833240798365606877499991062980435066528909376291885909128210947942929446940767249492989551589116162871280237856875648976154785684261319522206154069277877217912200202983986456252659222974113700865236447646707613367489952135532042795776, -24333358008138216097936561860434497100692685316357198258721693370789877264109276575288059471190401329098223339549693464645879417100659593071981127748126011310883626554307037687431530408432906338338230175360348343535810709774430752445254283408396199313186816, -741203905019766753004961585781371867204438070792268145425928672165058111841750386596697886819990978978503550263285030891929019861654628980064222200733906862975751966247634739029711597802476248437414895983499324280079740670967383480076276316582512821956736, 84180514138305581198348532277942698673083559744696434855468569996302575586249692644582877644860105072691197890003189847301805041462245254019442722942955849676257345591474935854087505199551980846122590468394201400822221262915395827309809022213048982249472, 1396996350549218265150169840062309199371704312866484927478755557880352782744907997330749910048400618006861145491475344958412283660487177522717902975043275868263978280511561751194804275346866630884557261237656584619677480734336011091560464265747492545136, -199022659285248867172784961994485853709897038171406128218144333786670780450549826556200485614889375140567450026996242982717048243983322428721456112498564445687627872473375826078954906959701599415011903790396261386979344076609149609474446227284228578112, -2030716550111559278875413891397162565489403222312298105561160112553524064001990443419426140882047415933403088421611268286433580337679136506584855114431924775008804254020282378554020405171850057693561165376130756102471796635942865571500447701582177908, 371124615074522968820998673742932965959324966255411107071828454037490485891588844565020883515469465487964355898730584592794704182039386098413575218787930801702442521231436358217488804103345293883703791096666170097593943038114462271754411177731914592, 2336873576646974035521780580253155052181382880815989347532339111690660708934878421174442763577765185799125201314373623086825350061436101077241221336097123381883137195774960411434336218339129199905626870144037992437774674314266401360107757384341581, -537368258574553339574166127522488865031813697089893831864564216968865416532674119034721626071382879912194980576917941569743823680046148193106902718553407434647475464160041066591414712501870573206230657003808554970363551044692781265904661092872872, -2194203252864065236838543884501545661842560339411059450218089373812409179722205070169394054177306695029473139776925815731344069875835386502050427968445284300350108652351642046912725004183055921525562271294590463218929268308220941466764760067351, 655271990719979915800842151733777894167780838408825677212931185793069061288507786236535448197003777350521272212292106760885517275048120502494413617306399339837786157898321610745419984447572827251972602939573936409056272898480071182044013925156, 1655574691080695874505234892867584026744433211245995250194752107044936636524285766153676210785211156920538596231742275335054176624589053219042049263129841145860802817932592802841902751918719283797006028755606947561585929110297967804713096016, -635288161557978305483443517277411561039277588712727840577936935149030947326253660498945572549063945614705934709835686632295085864013339919990373845975835831080421367981695994474674917732086033347714499681285073628644742971309893869514998592, -996888368833993892459637979303928653138492828379191831282282204417062054066937934723106361164547188225871395973845832945326846667096091937033030024588218749595770420083510077251014565773893643478687827971097558549707254915269657730217376, 512851037862766198044276022093284860800532711625485467931905827567189831624840593394989644759057557308774653028863681760677372294314916829608220021184378515639269709211342005553601665452142487024836149047937791505609473198690278366348672, 434057882169915410087878443388529052835434675653782250050495990079295524920130824365964528850892040270741451512140689248886362561068568152312393381009759747952575164471798261978863069291400202195635849571891015028499529167482744259584, -295387054906884378620553251074183068299757994025009242568568284082054979502442648207504918429066008967456279987991905184257088761110546457796502195776984324040846989179214856635850518926408223256070654098201977148236177867575735708672, -120492290530822050911855187603338136425080190456729367970655445929149874365117679361175055092215757991377185100588498366863016969306676764237663260013205179330410516380483062988177133777456321783191567007543877003760289961823397632, 122169057707766136690084565453519766224264316059130223396036794476125693221941487406707911145104668487073476446295248594701074241104701511332104885099383957475852914988588592205214726359924403125693154796519362228257582476623848448]
+
+private def qRoots_dim16_tight : List (ℤ × ℤ) :=
+  [(1, 19), (2, 63), (2, 89), (1, 58), (1, 74), (1, 94)]
+
+private def qSosSq_dim16_tight : List (ℕ × ℤ × ℤ × ℤ) :=
+  [(9, 12153644312007225694810326114109659925688339665013662655770550339389378504629924122824938237542658317664247041729654748214656337622921229888444430436536988944381571207611275878082043060497786995153388875580845672313871965187962411087497462079968006552745153426578252092957797264174753384151560545702459589255906795308095845015813160732076813573298143718791763174004588686058927053333027893652100933670730539005444020834468227052299419848550843629701417743631940231127825861482136177086648458438528564579035683725097787721886783962388613224453857812040707051407740540567840220076539520752611697276042247925578997497134577082310676336461268594554724558823737168591037572034315280713083633858395963308757167020480482761984552089799969491951958170992094256302597157893581863644455453165389531494215224384562041115106083241155555504604986409889759019958150054113711167846242141019737189817856815339864320155197208516486127691813130487085902122113921568636427850368890255888633279791457085335820081179426863581180122430400949231418571109473791295753630914530494055644719774354329951924057714307762241583670619394492759336975294280628208678492136452668793247440, 954445763341922942891285667605623173627064969211954870281537456844731978296417870364905555821130222555261534736681629646102142508630480557282069414838937167780100898348348376603240049686909399419477771847807517408262363098623816, 23377371330092174265765290349110495762460028755058515980392271799934309175852769823762323398661093145980093962979532933252010080243485739485073038065561074758481837639971623003275328121304014343033058582970598687344235347030344231), (7, 11119881156160148745736605869653696988103430991551623712085254626254786669309939233617869607832120001997837877447034988085326613480986293934783300133671887334237285342419985400801566183787286644132837664365393085134956606035157484694540944445752064425502072926028620389592277595494941103400551318778944160766860825185975551623014574857093387225740536301102652545726849784137607625283367672889334583235997035855656860291109495942863267069993957052284172243486255555474533808775997314677268443898380337302501754742087756634311845548267348127086570185030873657490112590505658481271332688669937049618052664242145900412194007323634176967153521512675889383490837700230193867194090406788172539356780080, 1092965306133186219809584346094634292311600870134753727014214209619427779535456411663368390436018455711625720564441450420947382742713346243496233216023255113579523899867337006864576913422102594161170809585444066981089998701373637272592752721381182297958832692517525265448998280400062204588832112356436839939496256360063347977113762938657002758953796675312673987799395286286750930510998576278297662426345083987792641354814228067742275932804643915397576575471343, 12905294327390054501220905031196243659727202798689330594511754316315790498086694914561121146232577135126033125359487837046612215460826871540397236801499222156239263185277674225014701371234048965071772699100600212391958500389519267077380967565692705392768342261389297382299947089940082661637980319806018668576523033926062654596642139789569079051601022012018339648563037586498345793575081829102386130831787893631084306799084052997283912532794569065708220799172676), (5, 119305720417740367861410708450702896703383121151494358785192182105591497287052233795613194477641277819407691842085203705762767813578810069660258676854867145972512612293543547075405006210863674927434721480975939676032795387327977, 5559940578080074372868302934826848494051715495775811856042627313127393334654969616808934803916060000998918938723517494042663306740493146967391650066835943667118642671209992700400783091893643322066418832182696542567478303017578742347270472222876032212751036463014310194796138797747470551700275659389472080383430412592987775811507287428546693612870268150551326272863424892068803812641683836444667291617998517927828430145554747971431633534996978526142086121743127777737266904387998657338634221949190168651250877371043878317155922774133674063543285092515436828745056295252829240635666344334968524809026332121072950206097003661817088483576760756337944691745418850115096933597045203394086269678390040, 16375983321578286036049762280253208229737622637123691845695454610905667972136882371327709988716068294221399371422499277766571248430688171123453940351194443525851617485141798764218326915217075417672706904080332080223547257221458711565967785627570581679419439368258932444085993493355361143068699967996495762875120870025086137323222367267293575173826319070311255948332570340087428447714716645767220517967595357336178322203012562150535205767688611939962897328026526522111051485629464247209413886522116815564387514280761362886928849801280342812156556625227878798061431013364922281549508633565045854065581623326799731727300220114245310289319510704126362020293840126217734991668200336931769351537206841)]
+
+private def qSosRem_dim16_tight : List ℤ :=
+  [2376471342229624011706534198949357074948340279635280887599166206670493897420038989685978215527962519609729719945220622951911741326930754188129982683170964711369924739290432053219676168726851260259412723354640892467857001563389049677273716084508112641621115851512879353723722704457142606524179441742395235388984527485846493742909879858203961551012548348258042172307772107723005275857674061411359955403871825583372658073783792245799851385818964581437371323874705432914551761768721837489646041981081388179420889402610518033123363232468850895206896374524118740545836778642716060028761558112126947836617662296772326123831132692729405918501502456360600805589178480372043554168401905884865249546561052382202931909522631728356025500404314202066008594779560040231568171733903136864500773332325179813721883505502018905042418501270534602438966923313612583913196667690195871244712051321390872556964946320999573683658863881380023499456522127510598233422124816931761639940221771236256599313786185279419250872705596794743728724924498507258689840024768044774855531591074020923173568295835583855539184068097142987652764664329075334936898636453167876323203494444598670942517715051231864810233351067313763814754377899771902497342335071949136024318885106667891584865133252653686372645372628554054292901023541783430864161344282155202972266066160291415488700331333218330620591261618241886824974833476151752014006963699379010304506573735902466543619048995501246908381391410412093579771020014449364146936425689555580047151041841821264154892625480673610998284392668881813951785237348258973408038568560794309402531531233899312327600903555777121280, 1385127022168289626528038512431007429537841800616443789447009869948819754464857624110076760642900342316951912062929741805815125686685740873968434767455038425301850138662556050808534320472518265491031513960423858353957341605221018389268843261812219165724326196722676329413266049867520930391022458377577033975312697651769526594991305257363389725930488807449924961107796897413385561301287110026195450212978807896241901876240689802749443897508563579213235136425274931868505636488790187997125844061294143508416826675336161771066466766571076850222631106291887845264234690203682484215621684139561161710295675810277704789544283033159354293139983824275664043808044775147258105427732166100469214257947663402629077615617937036082815915978044679372505209150608482308546572496039349208790479905985235542204047873496444227988780030247578865284147524956062120965037552842527783323987067478208985205799083358344360299379372821909418840992012781006032259926708503239902679405729254409075298565607416925762094487408766859074634147587535895572548310808093797538686481476333742260919612391746792697370090467917795816071101919154592934358508890357797537866021412935660091858129993791151364946167819758593232907114465232812515824560300235530022298872361060061746547340816734680404300004451436376966709769481409140065074820014146494735504929917531686929322688762358374806876164140719222159576657133498395493634019280091904826455290755280253102932357182831396075304683625683516848894700818124307715006376712565272522932766417847471711318126848248287819533778517986769409415067606923705423279122603322360110403084209672568810346437672793610270720, 291956864149559298837012743003154261241053410981641694636501291057867935510339694899486925544052705277151840683562900395237453079917273101211772842551212049922900784801028854630041488715337555019301248520711842599966482707624286269469074562449924473764907749311743669021772190596462550441061110897524893675360663498365185889015322374413710860928676327084711672750316128145297532158867081142809204174079874249884032660993919666857707784338335089823956060409550180508332887026238094032368474679773080046828492459408646782390807903235407814067945876853334585954906630619400150902245600706354065357144152164326836869030270004457040338472221232496219097812952777350267757203207070415274381444567124259231762822835093851643502704397531469387515914883128390951017052883090907048151580773935133116901111481297033730889028469651472101940502363179935909585305996653575335830043668311315577398295479666319192545064438612286597273512524443326472906588012173446850151437216713508365000072776933905542518069995576827014404948314537299990839619961219768233629576161491583635466559241523043942767397357269604810532614933503798144140400121495567155663828967890226639864028201656365880356274330070047697410106129199191590580044090586133669845452619586406548096264621151569833702608497360933666796865796006069001097499797846441309989172856117741351235508281110695596055227337417512998826533383815807251037592804214489817774125754474007558741577353780921294593161129342006469890043127577560653787936861454365110982165610550882193667976118320720885806654425926571794970321488133032820651284442078076733815427532619872580371393032737621067520, 45278104853372990740693765062549570655369711574824790840543442888226457096813893432589365820093050482673769633716139870197975191455890112468989999167984442426075345522723057147716221627738672299547107316532059259630075491517743816769563598516170273329939368649299985820368666181812637460904382330970685640979993128837872620509485046080476360255977410980053264163940698146056054302850087415393657519615283791688805526283697563507669990236917030731565553732939965883987303119748544273052586567990301216134977044181558117904654253591668143890158503838373599578162079358163658231924558760570403122023875175334219847309328441496958787831170166934165439458294353748911172979708989707106886809838554060552510172101011140429513767320484145937701594927679168034949293505625942585759762232451147007277891116786866820116311565303988640041980609323806308714745776005819904171846430502853727607311848809056463857039718886300800777045883942730059829801631964623196060372810969666801216594430499192385357857299024249772216388792692039355255683723878033910113741780627588014817221527226366470986155612387404038831130354737010413565179146548917973553615677562746145085783189096683506742758068542820212017297868287970506937127498742038611665323279751596479213866856703608824874362933886324033814061290964039928016074500070283705637065044841790862920389153165259413714737635960674071548330075733265612949890889387768040990421398733577607119170168165695169078061349881749185497234069275412197987920041597555255533387037834192825739823837429220111510906918602347510851602767749082390807092939867565583152311977582904579029945356884303982080, 2940191404654685330453478566757525048940816819788063054040478947857887551779615061602100053332590729144037538948654742370468212689082411704376221253712954904441174406197337815764396855956301870324532494033881703791623870800568441451863214174708620299061456350131043220886928789303664454642982735111251998816781867112315121312427657010704065177975651307694816612285551878574666817626970047517833572213542655502353339530622212325573737554446719012886743466741571571302340612790465811049203792298799656502153183424488462900860118451419255159136479894129802764720696959098919615031981210138493834136759152020387186706485832123637325645115247952251162390238334738087631646299128170552495009119377694730048397746614071397781472155561403167500880531269633480173852591195836800197296254676165287811634359744437720381778723419600555247611433305720298506881404255337143207206737501983947613842699350533720682240698651114342205394327534384673215486191442149657998702850948947612160801695425924649266883641411942001665018843278000755687455441849601784432237595725114479998770375291819000937691268083943793148886762589234513680049038258226402807857351402671934106017928262146803717918992875502400600905060366217050598584465295543830842306546067920394890312003173787534920824029382439274883095291885198697513796028230588604401455623238678731430941313678740448363243437727633491474376392020392409910887209569659366795731745948852092313923717419532926790275494904604365762611509201292430459131398805353027774866100028189162060172110788118544238212830501214985758412696236712073183404048373538108573117414462436859801173902634799371840, 533595885550663606243205965615181757233719959361814779773989031029678530455672224327040044522214567173850652992019947354661915814145435542750768495597299212606077462502139404836312967526273907934796384648232929016216308294020067689162356051730391859755871254418434941431464186213510236604586358980321590789777808265627931909073158659995933673586686394103707381136565349395173633677325849052833606763784919139424162586091954360707762695387834755987040193592967835863944571187598147432037357057774788583231167693749544299492951274265968248158081741954410290958304160960200370599544107093709953216997068207154827476435000962329094991139467718735788420772941420613573290285882167917464036354524832942933772728663694358485280094668541980111568749262693205072071876792625103228738044294234899183653235419305111952386912552203754521528796761644338192680510114913543891964726251305584070543747298088617403705687430991249601680796655603565926452388927369493053439746426428103518954479802852138023423036608327050337230197741317068534166023343695114881730707716759032202033305197203072110836769351299321639985809757089085486092903472039802984969878527309569202937306087071914966018760575549428816700183212213829295128380491808150272345420147643668765138059317891985000728999520160121944980913708507107435633376722479272084542715634965957859259428015447243477817092064997559477672008256485750421170984491263444726103344929468030469336936914545240145655529732002481405347696627744775457416686302711582195189427602692397108813164291670898301624376945011475535372556146544989594973500023158795945820693171499431297242304475052325863, 0, 0, 0, 0, 0, 0]
+
+private def pShiftRoots_dim16_tight : List (ℤ × ℤ) :=
+  [(4000, -49898), (4000, -101898), (2000, -77949), (2000, -109949), (2000, -149949)]
+
+private def pShiftRem_dim16_tight : List ℤ :=
+  [13507939538569768603750851294717150105438206690833252616549947686468247428532112872522345281266198687184867466671616410969826618156634743204726820563711831989552147214810369147977460276384229417967533210195967572521206710967460531236636525027778878581738283402705094028415680380513728, 399782942578427453620169030100525427497363516022889903478337376671609404452434831589028463744992474270898079062223008808793118422838107788859563015009234763600653921208858126071630464291737302681404132074371082598127845937030371165210084379625822060896531942261499693055518983412390528000, 152129494671718210923679814240567958466550173862855121631516538709109039183670634381934010914146811084492813160290692933595928293470447523931728809313429556964138514324426486363580666813529001573679902910458108509883008116361928302780472798547496406280068165628969391800672876929536000000, 28283813418200185387358471104848399359141040733411563753164398317055624465729348984001925106195943197376079882157306429077147980472377982086585823677703356938295788945356763093360087988571149210160515423083430869181287033870852676763771612971155259875472376639095613478828760064000000000, 3408008394451969068776214027366039781857892974234578447619431566950021739362804706281332984956162267479286897340077803083120895371597345730557825617065672623619005923231074150213684988052631335598343197932050119050992034429801223016297846673775256500783546239581148380984320000000000000, 297702653671813851315485042071727716836705272650410755274751652895924698033144950994671859847696342417838175306672144245445866523883014056720595388800483866941343344056455768790983588961376109738414616604094588752081698700070764147771284614867563212140460915484172285952000000000000000, 19968818944606497113704433211090534704825936593147907326013593938968883753454295314993140645426817963010852653111703612780699017286271325380844653429802769334675676630235734146012104110122760020551979981915109949222486436799093582027873426867930539197430759402422272000000000000000000, 1061005263598497135611928402752357583931547630515386707869545571541522096767052830445546428610094918152040234275931174082206717206159658820671925254979797845021273539354345158489019420044202420298036875695815929239171355548030439899809061111371171848208204857344000000000000000000000, 45251970501670595317220020470107641993604111295982392675654044135218480354353771255175206093981543509420565069490868049340288831588444287732564877450416135244341954054629196596286155723248861563956389905315204343385156380303824918862570704718750217726345216000000000000000000000000, 1543023770488457589758520641114908002306879109824480253984901703897863297614054560941179042439634440857165168894444297716186456550672757816254004956527254071893625662080311288186987222601503390984603236318330489227094199213364806668945585032860124938240000000000000000000000000000, 40984972703219259190472118146499984211066444858888877899458952610884500375058876964562105457053355068451262712566727249896502206326439208602036739996338355452054472100683299300322903515591201393371892880917159908257144205467550369528121261078740992000000000000000000000000000000, 799371166133122544508886551121710161801344254960232791484598729513823532502673051431282601645984814625611877285360501132896694049744517512376155854630453109644983524288095300618807676481907296247766307222055787288125888263228766384662486188032000000000000000000000000000000000, 10153067327544982800552055428642745498129909092736152065939643163624561741005194626517233880063318825990999936202788043275714240459821992263533128975577327674801139236281325325488013700870963284303849866271850170537932010132103067402502144000000000000000000000000000000000000, 62550557546376261985323297512202120306823329822274674378770838771776354929634041552234450506293590265381619940503167280486950011445607173802037701170884586227636692474157359209069939896281294400354895255817913460867882228031410405376000000000000000000000000000000000000000]
+
+private theorem dual_eq_dim16_tight :
+    polyTrim (polyScale 1449999290344994552476486545944550646493854481728719404545265940186472852530352576417038592788220175817513199638285787775857821975789239113998839013776496837439419267466498080903021558530211263829227458998726344992734697865083271046489276365989225611132838411258300267159086583883591732685290534640726113501967857531662800435015779022029526967740992870358524388610557023587936484861918359731481556548581731490837462822938701751317649316380131844165402247348523970468177069353008581201123334603430885321413140124149775331019780809686554095593062809159566908903182689304208216259264403852007622074491199625678958407593387085565064291589773136704718902465131549882632222835599678106147935136194871095889162307030056966502602164095659382386109187828190817781008575872707864071229848574182608998811402350683660609650187488608362341339455161484369824876172759648857071521877847593431214362340448962337560376164886146584834974368127988553015528253434787197825230745317388649585787210474115919944770745957323385846824711060845503496307059025773771349772485936290219874667019317404803556934795935736076145425180299468296705330470633348146209881041947179071678445063002253160071559007122959136679360462337231613400361931645518898270793319340604691528926829555077317419996152890447072333582041451787972628000055303464624807633573624966172257438261210201304392000617585477124149734362195628880 (dualComboZ 7 coeffsZ_dim16_tight)) =
+      polyTrim (polyMul (sqRootsPoly qRoots_dim16_tight) (sosPolyZ qSosSq_dim16_tight qSosRem_dim16_tight)) := by
+  decide
+
+private theorem dual_nonneg_check_dim16_tight :
+    qSosSq_dim16_tight.all (fun x => decide (0 ≤ x.2.1)) = true ∧
+      qSosRem_dim16_tight.all (fun x => decide (0 ≤ x)) = true := by
+  decide
+
+private theorem primal_eq_dim16_tight :
+    polyTrim (polyScale 1 (polyShiftRat 38051 2000 (primalComboZ 7 coeffsZ_dim16_tight))) =
+      polyTrim (polyNeg (polyMul (sqShiftPoly pShiftRoots_dim16_tight) pShiftRem_dim16_tight)) := by
+  decide
+
+private theorem primal_nonneg_check_dim16_tight :
+    pShiftRem_dim16_tight.all (fun x => decide (0 ≤ x)) = true := by
+  decide
+
+private theorem zero_vals_dim16_tight :
+    (primalComboZ 7 coeffsZ_dim16_tight).headD 0 = 3027667923345535982611446764051066000778954691281862545479195775543994758776559126698847796344268702166665151747222990820546577690211204382601699420588538802758139104867316769971756913953316128294419682456110934504113007532098353163096214482908644026372707905536 ∧
+      (dualComboZ 7 coeffsZ_dim16_tight).headD 0 = 3027667923345535982611446764051066000778954691281862545479195775543994758776559126698847796344268702166665151747222990820546577690211204382601699420588538802758139104867316769971756913953316128294419682456110934504113007532098353163096214482908644026372707905536 := by
+  decide
+
+private theorem len_coeffs_dim16_tight : coeffsZ_dim16_tight.length = 24 := by decide
+
+noncomputable def cohnElkiesWitness_dim16_tight : CohnElkiesWitness 16 :=
+  mkIntLaguerreWitness (n := 16) (α := 7) (M := 23)
+    (by norm_num) coeffsZ_dim16_tight len_coeffs_dim16_tight
+    38051 2000 (by norm_num) (by norm_num)
+    1449999290344994552476486545944550646493854481728719404545265940186472852530352576417038592788220175817513199638285787775857821975789239113998839013776496837439419267466498080903021558530211263829227458998726344992734697865083271046489276365989225611132838411258300267159086583883591732685290534640726113501967857531662800435015779022029526967740992870358524388610557023587936484861918359731481556548581731490837462822938701751317649316380131844165402247348523970468177069353008581201123334603430885321413140124149775331019780809686554095593062809159566908903182689304208216259264403852007622074491199625678958407593387085565064291589773136704718902465131549882632222835599678106147935136194871095889162307030056966502602164095659382386109187828190817781008575872707864071229848574182608998811402350683660609650187488608362341339455161484369824876172759648857071521877847593431214362340448962337560376164886146584834974368127988553015528253434787197825230745317388649585787210474115919944770745957323385846824711060845503496307059025773771349772485936290219874667019317404803556934795935736076145425180299468296705330470633348146209881041947179071678445063002253160071559007122959136679360462337231613400361931645518898270793319340604691528926829555077317419996152890447072333582041451787972628000055303464624807633573624966172257438261210201304392000617585477124149734362195628880 (by norm_num) qRoots_dim16_tight qSosSq_dim16_tight qSosRem_dim16_tight
+    dual_eq_dim16_tight dual_nonneg_check_dim16_tight.1 dual_nonneg_check_dim16_tight.2
+    3027667923345535982611446764051066000778954691281862545479195775543994758776559126698847796344268702166665151747222990820546577690211204382601699420588538802758139104867316769971756913953316128294419682456110934504113007532098353163096214482908644026372707905536 (by norm_num) zero_vals_dim16_tight.1 zero_vals_dim16_tight.2
+    1 (by norm_num) pShiftRoots_dim16_tight pShiftRem_dim16_tight
+    primal_eq_dim16_tight primal_nonneg_check_dim16_tight
+
+theorem hermiteFactor_dim16_tight_le :
+    cohnElkiesWitness_dim16_tight.hermiteFactor ≤ (1740116 : ℝ) / 1000000 :=
+  hermiteFactor_mkIntLaguerreWitness_le
+    (n := 16) (α := 7) (M := 23) (hα := by norm_num)
+    (cs := coeffsZ_dim16_tight) (hlen := len_coeffs_dim16_tight)
+    (u_num := 38051) (u_den := 2000) (hu_num := by norm_num) (hu_den := by norm_num)
+    (S_Q := 1449999290344994552476486545944550646493854481728719404545265940186472852530352576417038592788220175817513199638285787775857821975789239113998839013776496837439419267466498080903021558530211263829227458998726344992734697865083271046489276365989225611132838411258300267159086583883591732685290534640726113501967857531662800435015779022029526967740992870358524388610557023587936484861918359731481556548581731490837462822938701751317649316380131844165402247348523970468177069353008581201123334603430885321413140124149775331019780809686554095593062809159566908903182689304208216259264403852007622074491199625678958407593387085565064291589773136704718902465131549882632222835599678106147935136194871095889162307030056966502602164095659382386109187828190817781008575872707864071229848574182608998811402350683660609650187488608362341339455161484369824876172759648857071521877847593431214362340448962337560376164886146584834974368127988553015528253434787197825230745317388649585787210474115919944770745957323385846824711060845503496307059025773771349772485936290219874667019317404803556934795935736076145425180299468296705330470633348146209881041947179071678445063002253160071559007122959136679360462337231613400361931645518898270793319340604691528926829555077317419996152890447072333582041451787972628000055303464624807633573624966172257438261210201304392000617585477124149734362195628880) (hSQ := by norm_num)
+    (qRoots := qRoots_dim16_tight) (qSq := qSosSq_dim16_tight) (qRem := qSosRem_dim16_tight)
+    (hdual_eq := dual_eq_dim16_tight)
+    (hsq_nn := dual_nonneg_check_dim16_tight.1) (hrem_nn := dual_nonneg_check_dim16_tight.2)
+    (D0 := 3027667923345535982611446764051066000778954691281862545479195775543994758776559126698847796344268702166665151747222990820546577690211204382601699420588538802758139104867316769971756913953316128294419682456110934504113007532098353163096214482908644026372707905536) (hD0 := by norm_num)
+    (hP0 := zero_vals_dim16_tight.1) (hQ0 := zero_vals_dim16_tight.2)
+    (L_P := 1) (hLP := by norm_num)
+    (pRoots := pShiftRoots_dim16_tight) (pRem := pShiftRem_dim16_tight)
+    (hprimal_eq := primal_eq_dim16_tight) (hp_nn := primal_nonneg_check_dim16_tight)
+    (a := 1740116) (b := 1000000) (ha := by norm_num) (hb := by norm_num)
+    (by
+      have hpi : (3.141592 : ℝ) < Real.pi := Real.pi_gt_d6
+      rw [div_le_iff₀ (by positivity)]
+      nlinarith)
+
+theorem exists_short_sq_dim16_tight {B : Basis 16} (hB : B.det ≠ 0) :
+    ∃ v : Vector 16, v ≠ 0 ∧ InLattice B v ∧
+      (squaredNorm v : ℝ) ≤ ((1740116 : ℝ) / 1000000) ^ 2 * (|B.det| : ℝ) ^ ((2 : ℝ) / 16) := by
+  obtain ⟨v, hv_ne, hv_in, hv_sq⟩ :=
+    exists_short_vector_sq_of_cohnElkies (by norm_num) hB cohnElkiesWitness_dim16_tight
+  refine ⟨v, hv_ne, hv_in, hv_sq.trans ?_⟩
+  have hle := hermiteFactor_dim16_tight_le
+  have hnn : 0 ≤ cohnElkiesWitness_dim16_tight.hermiteFactor := by
+    unfold CohnElkiesWitness.hermiteFactor
+    exact mul_nonneg (cohnElkiesWitness_dim16_tight.radius_pos.le)
+      (Real.rpow_nonneg (div_nonneg (cohnElkiesWitness_dim16_tight.fn_zero_pos).le
+        (cohnElkiesWitness_dim16_tight.fourier_zero_re_pos).le) _)
+  have hdet_eq : ((|B.det| : ℤ) : ℝ) ^ ((2 : ℝ) / (16 : ℕ)) = (|(B.det : ℝ)|) ^ ((2 : ℝ) / 16) := by
+    rw [Int.cast_abs]; push_cast; rfl
+  rw [hdet_eq]
+  exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hnn hle 2) (by positivity)
+
+theorem hermiteShortVector_dim16_tight {B : Basis 16} (hB : B.det ≠ 0) {v : Vector 16}
+    (hv_ne : v ≠ 0) (hv_in : InLattice B v)
+    (hv_min : ∀ u : Vector 16, u ≠ 0 → InLattice B u → squaredNorm v ≤ squaredNorm u) :
+    HermiteShortVector 1740116 1000000 B v :=
+  hermiteShortVector_of_cohnElkies (by norm_num) hB cohnElkiesWitness_dim16_tight hv_ne hv_in hv_min
+    (by simpa using hermiteFactor_dim16_tight_le)
+
+/-! ### Dimension 23 Certified Degree-15 Cohn-Elkies Witness (`1983406/1000000`) -/
+
+private def coeffsZ_dim23_tight : List ℤ :=
+  [7016356147054174610452919895806208296960518567133489769937407022206299605482559799057833217950418360406178400685103200, -136528450970760485663453812520515755484120216843961953425411459890596928254051368832563465692557665149195222522760000, -13352338210234268759719356930961548893929052640623149474682623663795056470795069569303093596944133819040318435894032, 384405428812349070103240278435439863585941644277764091099682852147824584757917469744018669297410720971318926584640, 10504847242156535866554275638434085599091335310055359409378126952865493729276433807411006982357011949134045844784, -372724636167114907531203813476740758873571608552176985360465958599485437725473114569114530466152883616249222240, -5175974385144411401201363018974807184006637944152644508574686501806947885683156733789223020644655087477725464, 233823961200620634960854781556179147886546223978621314199687075768663144164602428299895727893004883643213536, 1725743262168466155764509633034672376262983596348508796321027217598289010144133294514990975966347783242966, -97475754340658286437348395837898863903252386042969613082137597713224672134221502116526031552435447785684, -410471202115855623272525409608542787255940700170102748951177057706717728697231230844627585500441425305, 29979356783248780195124072923309274292267765438972611313330947557201977193770312533232832356531842708, 64780010381574612950211911314084923620489877174299832559253377835733756740055888992359909923048012, -6085294239263381706940206490070385104758035842565502020368081307526845301464287799155736881186812, -5983633759874137948024858553754684182732260575468275368537317160032203898022452481389130201565, 788240961029142079137130757803352578583561755757079077778293581018865810637183991394494153052]
+
+private def qRoots_dim23_tight : List (ℤ × ℤ) :=
+  [(2, 49), (1, 38), (2, 107), (2, 145)]
+
+private def qSosSq_dim23_tight : List (ℕ × ℤ × ℤ × ℤ) :=
+  [(5, 376, 67084337108863155671245170876881070517749936660176942789642006895222622181887999267616523664, 311793283642440442947516955097692820152158295506300962214862692579568676915563327377203529471)]
+
+private def qSosRem_dim23_tight : List ℤ :=
+  [12139263857126178555984782108667255131703826883868898817077305831757787165288960175070034646215032724888471716129587799793018353882301305786562482145446729048033250744663297594936360791604750160, 6480810915471348512844375778071683473664408761046300717499566276798252399452493274513507167303327046731536295140182701043100202672641758565517033147739521759924620297170174540442711444109709408, 872975193337572370090580991240956154590568303136877916049104102655310194022520915580034145606761099458097765646636189923844544132215508522265853963092137475623449270136560955587893625765925680, 141423637789158216291289317305058429228157662335201462899582239679983306728480936894492536664153218533812754326494331010084246679998242229531169589822293225848761666375810038830580192146992640, 2378227643444029410165631896218483976345852058322642131478359806933807808909965303189060828779616985690689735265033660657760030754277771241502244308682023891975015141900334685608292332715136, 918523794347781836520340370939214533905571892982158664287739389223896672404353407588462962307970404972887489215127025477940961268529892621139576395586333366549445817603565463832762718354056, 0, 0]
+
+private def pShiftRoots_dim23_tight : List (ℤ × ℤ) :=
+  [(5000, -66413), (10000, -287826), (10000, -477826)]
+
+private def pShiftRem_dim23_tight : List ℤ :=
+  [13415559614896911440669767068622826543600406608037340112557079703883080569718428838959017577386755804781614383919236745824275618953019392, 603495204149996038655776826874368322105620168914545858935730245819040152048892503506530836138875365086198197111780113669631565715267870720000, 153322583504422224368136879246590297450051648494704060460817230584388717178561651827977369284199557452343074249820253655999313908531200000000, 18129044551273184343624573774603367059216743312757739009862504263374656527774596999119271112558776690238509949292976998566735872000000000000, 1301723829939927573398309440160959054090171405335721903676588813525919270862616555293376306878975665361429775302942982737920000000000000000, 61981788937385260184148450644367142143696791832880779097132748140384985906772522323659223803859500484916886018406860800000000000000000000, 1998915231544213445766921170609507598451374007821709675113110613665116763595099937465635807904526655137524579328000000000000000000000000, 42483769529583791326764749891120140871570088883656525184642497379852196802761668026670324739958013585466880000000000000000000000000000, 541528354700497094011263380451807639165975914698894262076185608999077357439505932038972247069104172800000000000000000000000000000000, 3152963844116568316548523031213410314334247023028316311113174324075463242548735965577976612208000000000000000000000000000000000000]
+
+private theorem dual_eq_dim23_tight :
+    polyTrim (polyScale 4192771069303947229452823179805066907359371041261058924352625430951413886367999954226032729 (dualHalfComboZ 21 coeffsZ_dim23_tight)) =
+      polyTrim (polyMul (sqRootsPoly qRoots_dim23_tight) (sosPolyZ qSosSq_dim23_tight qSosRem_dim23_tight)) := by
+  decide
+
+private theorem dual_nonneg_check_dim23_tight :
+    qSosSq_dim23_tight.all (fun x => decide (0 ≤ x.2.1)) = true ∧
+      qSosRem_dim23_tight.all (fun x => decide (0 ≤ x)) = true := by
+  decide
+
+private theorem primal_eq_dim23_tight :
+    polyTrim (polyScale 1 (polyShiftRat 123587 5000 (primalHalfComboZ 21 coeffsZ_dim23_tight))) =
+      polyTrim (polyNeg (polyMul (sqShiftPoly pShiftRoots_dim23_tight) pShiftRem_dim23_tight)) := by
+  decide
+
+private theorem primal_nonneg_check_dim23_tight :
+    pShiftRem_dim23_tight.all (fun x => decide (0 ≤ x)) = true := by
+  decide
+
+private theorem zero_vals_dim23_tight :
+    (primalHalfComboZ 21 coeffsZ_dim23_tight).headD 0 = 2416318140636089920443643248867596107165376200507757451480834086052634149623340913672823560745001734754253954693896000 ∧
+      (dualHalfComboZ 21 coeffsZ_dim23_tight).headD 0 = 2416318140636089920443643248867596107165376200507757451480834086052634149623340913672823560745001734754253954693896000 := by
+  decide
+
+private theorem len_coeffs_dim23_tight : coeffsZ_dim23_tight.length = 16 := by decide
+
+noncomputable def cohnElkiesWitness_dim23_tight : CohnElkiesWitness 23 :=
+  mkHalfIntLaguerreWitness (n := 23) (twoAlpha := 21) (M := 15)
+    (by norm_num) coeffsZ_dim23_tight len_coeffs_dim23_tight
+    123587 5000 (by norm_num) (by norm_num)
+    4192771069303947229452823179805066907359371041261058924352625430951413886367999954226032729 (by norm_num) qRoots_dim23_tight qSosSq_dim23_tight qSosRem_dim23_tight
+    dual_eq_dim23_tight dual_nonneg_check_dim23_tight.1 dual_nonneg_check_dim23_tight.2
+    2416318140636089920443643248867596107165376200507757451480834086052634149623340913672823560745001734754253954693896000 (by norm_num) zero_vals_dim23_tight.1 zero_vals_dim23_tight.2
+    1 (by norm_num) pShiftRoots_dim23_tight pShiftRem_dim23_tight
+    primal_eq_dim23_tight primal_nonneg_check_dim23_tight
+
+theorem hermiteFactor_dim23_tight_le :
+    cohnElkiesWitness_dim23_tight.hermiteFactor ≤ (1983406 : ℝ) / 1000000 :=
+  hermiteFactor_mkHalfIntLaguerreWitness_le
+    (n := 23) (twoAlpha := 21) (M := 15) (hα := by norm_num)
+    (cs := coeffsZ_dim23_tight) (hlen := len_coeffs_dim23_tight)
+    (u_num := 123587) (u_den := 5000) (hu_num := by norm_num) (hu_den := by norm_num)
+    (S_Q := 4192771069303947229452823179805066907359371041261058924352625430951413886367999954226032729) (hSQ := by norm_num)
+    (qRoots := qRoots_dim23_tight) (qSq := qSosSq_dim23_tight) (qRem := qSosRem_dim23_tight)
+    (hdual_eq := dual_eq_dim23_tight)
+    (hsq_nn := dual_nonneg_check_dim23_tight.1) (hrem_nn := dual_nonneg_check_dim23_tight.2)
+    (D0 := 2416318140636089920443643248867596107165376200507757451480834086052634149623340913672823560745001734754253954693896000) (hD0 := by norm_num)
+    (hP0 := zero_vals_dim23_tight.1) (hQ0 := zero_vals_dim23_tight.2)
+    (L_P := 1) (hLP := by norm_num)
+    (pRoots := pShiftRoots_dim23_tight) (pRem := pShiftRem_dim23_tight)
+    (hprimal_eq := primal_eq_dim23_tight) (hp_nn := primal_nonneg_check_dim23_tight)
+    (a := 1983406) (b := 1000000) (ha := by norm_num) (hb := by norm_num)
+    (by
+      have hpi : (3.141592 : ℝ) < Real.pi := Real.pi_gt_d6
+      rw [div_le_iff₀ (by positivity)]
+      nlinarith)
+
+theorem exists_short_sq_dim23_tight {B : Basis 23} (hB : B.det ≠ 0) :
+    ∃ v : Vector 23, v ≠ 0 ∧ InLattice B v ∧
+      (squaredNorm v : ℝ) ≤ ((1983406 : ℝ) / 1000000) ^ 2 * (|B.det| : ℝ) ^ ((2 : ℝ) / 23) := by
+  obtain ⟨v, hv_ne, hv_in, hv_sq⟩ :=
+    exists_short_vector_sq_of_cohnElkies (by norm_num) hB cohnElkiesWitness_dim23_tight
+  refine ⟨v, hv_ne, hv_in, hv_sq.trans ?_⟩
+  have hle := hermiteFactor_dim23_tight_le
+  have hnn : 0 ≤ cohnElkiesWitness_dim23_tight.hermiteFactor := by
+    unfold CohnElkiesWitness.hermiteFactor
+    exact mul_nonneg (cohnElkiesWitness_dim23_tight.radius_pos.le)
+      (Real.rpow_nonneg (div_nonneg (cohnElkiesWitness_dim23_tight.fn_zero_pos).le
+        (cohnElkiesWitness_dim23_tight.fourier_zero_re_pos).le) _)
+  have hdet_eq : ((|B.det| : ℤ) : ℝ) ^ ((2 : ℝ) / (23 : ℕ)) = (|(B.det : ℝ)|) ^ ((2 : ℝ) / 23) := by
+    rw [Int.cast_abs]; push_cast; rfl
+  rw [hdet_eq]
+  exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hnn hle 2) (by positivity)
+
+theorem hermiteShortVector_dim23_tight {B : Basis 23} (hB : B.det ≠ 0) {v : Vector 23}
+    (hv_ne : v ≠ 0) (hv_in : InLattice B v)
+    (hv_min : ∀ u : Vector 23, u ≠ 0 → InLattice B u → squaredNorm v ≤ squaredNorm u) :
+    HermiteShortVector 1983406 1000000 B v :=
+  hermiteShortVector_of_cohnElkies (by norm_num) hB cohnElkiesWitness_dim23_tight hv_ne hv_in hv_min
+    (by simpa using hermiteFactor_dim23_tight_le)
+
+/-! ### Dimension 24 Certified Degree-27 Cohn-Elkies Witness (`2001801/1000000`) -/
+
+private def coeffsZ_dim24_tight : List ℤ :=
+  [8454388174493343155116495413058565209327291313782391246792515727964189564801290860134187072212256271578726058705228249752890499128398514927821605704206005473680772005610544757822971937041695065475998251874442743215070705517120042670937613731940369770272696299821372406088519851619609376528340701413412293964662337755872829590902575770023120887369024490054103457631431483392, -311383731799978934472865186448809297937103707902608702053074433807596572095404410976922318972700594876236721815432148855245292255314154889730560869429384786483985016917621813743106391243525153719981475226276628086578917864684461042433666271924609180942875743412143774124889436194431318955651866351536020362076683877059488323652807875019924785251314914524452424635583954944, -64502723368100010467383731387967524287639201091652712145723892055189305734172728473172459421706483636993846222440878544762607664739214785180738665675623720019008028474485052043614582177841726484061070024912072641789731080671343572828981335626099323380437867655232724824274268426062942736597542997977329928298874617211810586201798330743151608910810094199365053716947822592, 3514030584016684627501577713249052624854224768550035806086209712665544283761516062626115527235340260610578348905120281875117975316160338315522593949337547887208312679055492493754241048106570113551857489293313104166585267610166138696924921160498015663488972563770862948694802060333981889095313467857095544574016799172712257043214136693961857908416502883000745176073961472, 211070332976173970985289435004915670760578775887806215074348401670181739803200506605129602860228355137839317463944986255493465253630364880644773381826086723444029521416244975220046463562196327280136324329851870662090316500983542093388700291661358803766662436429290152002332085586774405883044402827300578136832267174194349270049746277475511680105328378580791706704201216, -14000203320597945393049703137854175767498539765716310836173129424030048921267554606929351972566423390029563326031172221658332238004246014502341649101846526117759421343810371388982072435803165122342958532350155841577204870242903289431912373854194219305093195360708389612652540141192691607220152410054727627029731940192748137766489296357006347355900176546720095024009216, -442023996652771055234699318539587154318706030439203400215361934461086880217753395901446840907067188130389278199646630090320021496685638365413929234214786362013780741622622557607378920241075900733478031215338145507558950687029302043406346189430496743637304355596178740029013661382229837257439551249700688405536298373019028331488802413972718982050565387158584792739264, 35953544787691051704140202574538466215909126548087942716998000712134170331291335030934100951102566288161808058072809573758651295925450198967973430425185489980667578555536917645083318599847905073367760911953573928685093530387241362814244460084913619439257101113763991046430181135445511409260230328002692158287078333675234448953379356776054707541967943002084627421184, 672649171804889407767004742933587290478923230726159862727645165851908798498148496796092661122397634562731896098351074747062899474879398618638802126901813936247365015553647245257190835047169691756059875418803607252161958611088094243832295693045100279137882409817566095065511642617663868703238452451294812535366831901920350659158723409598129581248044453384160680392, -66015456877610680220895923796334006872860150244945627498315880904251972165389308010837969554850099887963876330006815919189077276085920175027243108418681904568159167873368378142393821048651552956772444195331222399515799564875586522707688615230969740831598366802292274311345273925050530818860155461321219415040335954905339611863294602815132580486110733574778196480, -802909573910422552247328697435774192475055811856705758486075297489120309312832439523861268762791600632329823598128146648199421389428489014486547213912052868089499742478981486776098853273159600208077123006512978219024920232063340432344901480032787735058399934772240555267873717349848295844124096294355785604984738883380709822490052089245480862301221992861995876, 96900430101793085967498874129357701244097895907904467826444882869166400780113908929719361689763135216577553054681563786122768518063536517778680985100745536345275719150583842454028339556359771031731111268453568590603831863670151896305109715125672911544874028012586275135923783253782176182078257413202971974846942228227447890934312085066271290119755174307691776, 776164522163511956170391948005977803736481715280410175199164878541596725509929353674133785879419808476186916788091680360955601496977300287674460324987472472842827847220251872253965446311721599106734762373218470077986965213116381669582214066158219811278015257747269075085745992291385251724487595473754847653866375092307104357865156928812464788927914205899927, -115017805706238334646273577462804705443315034206946476096046741743119509404838739836946832719945291438966571296732373061913430959932667249352065680407120542917586586986475550347361707288722549389956690068629481443033678299397152773719086033171721066864630336497623763475291953381724742811903419187032950933669462530302404616117953821240756799705257947846176, -621551389359214098386875708956285430578640449757007182492549232805412743040603538368517627264942561029972006495281806934593308216782417455398588736825765856806495380552294967561168814721752540773212129159880266740237455688400497539825782018822190599411360580554162358882261786507591741895331394359938460366432428675305532454914543600219318465674002486095, 114153143787937553324592998381537292767798828252028270415181624202241503602308008289014348933079602028370667202077555110092055545809254650981542682394336183603872710510307144032734203521694166617722763788838064242279317821030318803212518463607757680187873495991070543007607235685170128794186430105540374818901060509954205585615146691196451771408197903408, 414750030289554954491922469531751084670102169344950797650413978758070482430234678458408499945793118853713751796289053057971466102147390387791976241775994858954619126453231422786507587001385249416748247522526768812702530877623994557028510787035978296426631403671888981741040023352809619728173871352224484596592767195945700645378930478484717760279234813, -93993227551740970727612651909652854357037194682452660673735268394404596654770347425593802949108563449128423946788816677275300366092680763906580731774469831418933472764443684372939881351679751689700427949848535969426538039916849320235570311775910174736753707583527356300359146761751862714660267524988114949162955801514481146913249624504551035058060816, -231739790264268379836707417992465034606768376787605469705419425499075128555355552428386098645012127546914360659994762999000264078758103742495677692708095960236874831801735513230004325397161276696011406420835173444566783824366385213411614752941453020123486503720277109698117081748834686781917894871687883958766336290339628134812762747972839690893273, 65687265970178838763432061319685773077099195737389216430485996783568065477342594712929877078762195913503793151447643444831467494043328654701134851993216464532147830440867517463006273050463723764310436877083705027979502715163030315800576236012466325127771430452208441091464986648122000168387880200541181421827899484591506471851473869852011155524800, 106548390778978883788640678730207943523623315570276146696971923628617811416666412622168004659521079745244629166967044924089080159499871707651038970822754461882195724899178982108987296950825623440676315916134274690252997285034092291512426911592922189307354897446721809210316310781271081439851583855204934962272289641375015286790437688868017334192, -37785419862899566171529921339106610879103175386789876856275393135582824390318580449154536009721566949953038052250804830268226760254250664778638994552473710477819043082697015791026970771559933889077097315743160809373236364465906420396266849612019487173984290434757200041733808337744623095026072762284768024021372822914119869072870204129526346240, -39383993017480075791694922610729628794044620156917942060681586544981244380736704783022781510903953794883302714995566043647407317098731655144740193704695050003394059721485936677263223203307335229620800614681228335636692072103576665580313650271280610781749556291668232430259549993142610837534831087904344540818088416588423613339054052746478176, 17990777903461036802475667574350136475515872195589452004926645520228858604690300378874998969704601609172711012782314089163233057753895567864860472033400960776263247881652111628670028716775851564524704393477485875554499040977796214258948229632988748884588287611431442539723383387643262023889525187660779916336123464600987120887322728493443072, 10625728622999357116416687339012071180428984126659253944640134279283297325755702193390866135051427121435941916222894178002307113484213788107617950194883328999709117535686728961327477408983503183501385280135629970984134258865873013540323071750843321951727918394539540610375688701328177244710604801538458462005749681687816699345774301192704, -6272713177727674443570149370982278132129440572795679058527603160437793897435100060334186675286200253906505695804124549777685498191993412596545733245538527736124149375779251221208614647346267578410280869390672445455838453698042767772263062692372985785226306318443313208326001546773253979066366123184634669788177325709703973752159573037056, -1755304302291627920304798115211133810762600758883741733700492383465361063965915481077409185329027163872648864031289785011599182153756555965338610923248345297444200222586422916631736522378519025372436347591163421439375991739117993838270808498546497227116895580442891148401200250012621209610926535240688945582433411697906336743857273088, 1449591993472972738388401131836420559494474066294538534638570361251443516471378792981524820938388863215636343996645183080459935569529043560579447836316527278052933185251211074957129721155256669352183037885531300291272894914399879153198317652039654523261073215299804908346659707583850460658724891329967480483065778907448711663585443840]
+
+private def qRoots_dim24_tight : List (ℤ × ℤ) :=
+  [(1, 25), (1, 38), (2, 101), (2, 129), (1, 79), (1, 96), (1, 118)]
+
+private def qSosSq_dim24_tight : List (ℕ × ℤ × ℤ × ℤ) :=
+  [(11, 540977146034384517391921946368332619868645219552225422526769687834562167594046195275798884656946822692151187580980869535206001842533552354682621698767348488163602512154719102745083489053064993978564112982293920860033008901874214299954453516334367466806018700690408253568929442704068394337681669371204399932912161606370263081056102833607017797582144148729511045717218263532674223556872814167883046558173719851130669196260670371220490417802311676151784226781868613775361614154277619847729775789477944545579852370671993001006989167990592403367770438915566932463284103715609755214718848608983275376715167976945092770940642347266557521846612237387659994995091743851523917930527936972404307923067015364547533439712683211848293248261137659742672198360915222937511685351986681319675556647000079041462689131297475181661116623325922577658635445619597148408606063288968506312674942595157515233393180064864969368914269350054480184190967762291187336710157463766734173150500534479646386763603018122865922214035040152834845529885297729431220990204425101872290322450088274773970550872153857939503123306437711542926017363541625226854021631547982702997982483150105084951117716286126632204267640116727912057468971010093444896285602208957773020787221014624721047415630071408802366730078438660749144021714428227182013938362007016702477991523706549308992455007993476818778379109266221721608595839092794679488070839883920014288638964103259410633847290684770191074664026496167204814329023239201536529037302565723488307913401306357429759383060754473629766738702235583153228757602549685175419754431528963627089049123654073371003270436007478773857249049320098516592840302660277973078684265865076584477625912585742921815176281814382388999885225816807797088613559468102033278613506091983289779217670493326904386233327629479446766774690045003825810112765341181651818980679168874228540272031358259887516287810897370806803000327983143964675919202812038703236359207310562023334128484250355222606062145027078226906313965287931439087849858243239770053611098461440383802137338191471548928392919114097953307399860715532552958669432367087526652577522990882677281919159198888572129527303419889199166654271523717453101928663264398113519339324868889240772870952491408901541644757054769314707121794479862916338177710509704623383959288607757276360983320930666097413828429680594788003678921260931254808754427167399452321690658840019033386884122737324224745873634512941307514150725001923748584409644272510937009082471572117533098798638219339625064686775316976268390106119976201851599686726937946881255086430969115631424513601785616372802148399813831405930843987635867678141386181966178131793934446848225029243890084535927927440842105395280886247783668623959998612890404715880861639326913651598664823221091783651259497500201165779114932988966460225155522762759467756076266727412747137431191989790569231837815572924640306741627427982811315786970879581603858390960134631253724700598816179240186154183302056288755237873248758372344857278290605012361964706874502, 11324937449007599518659383842472035621050578642926082301863830947276902472432646820168162663581162993872158937473790492816093246636945652817026936221222869359788540509775086523102575946525442729313929983480713283525569491518749055884361856656559800962977134494529725846458278965498831723896288213515370941273951397714443059871761280, 482504030289145851347384739021368987532415712217285072825548448158541470498288023795021461500600358101508209999021426420977475664039828965054735270210299361929260108530031848488400910544609684574046138788967940023071481111518390010573943325272958895238465022131353529099689905027562734003686786745929520727187339218451555142519666233), (9, 1540392858468450722705295088007241905547875114130392709870058477944612621669455205567834671216097104267811954081971367165926607849004438103790040647284686783734990713277039834452511751112212737107720837680077597644467715492904323439354264969090199818699937616684697776767403995305505996601939646594855822717619510631332123623100264536409186640954185088592996156260553101983461385165439755763123862383696403474099226676626102482630740006043134190651292488876284177115863194217421452356736067712134667816931077749082724375961350232437440036936125678611982556195889191793415092212290280912561364369449193302656309034070594199833428091352436854953489966837152096795702962145809500157565173667028248992313620131707518181354578309024235830185225893319664998258223340571522106869242168549100034120711958900282264272792197992936677425728914568494269307709039514761584773400042581619087149273315949061042199367950187362519274719098049029833244044164570620346200506714965033518433974320019862373152827876688544289643379617990749159745662432063813242398445410159572665985293103288467514271363345348735963148218221202660917711948663026157343075896425461709584577087493121599078031079591684443393075967828461672372709212674421925825338194129923534760892964911586631322685362128111118185903096393655739982078534961357607570042808691599570294767454711164980657284243425883234908067241574911470280274832978983343141486223377817949078653878289946253119026343212338988513315341569308822934553773990235507906178782107595169981449416962668451448571928346560231638118052805133280550138306394666155080422955074819928860621407738542773259008739218622309383271553582422540452900344398393129324051426095044733576651947611562372393376146938842157790474761274427857640128515233127655419385551559486695649175636614526862880516833854218015683658816450847983901509430346649183190588528588879534111178774410978572709665806546071343191868895528517761816568238539680572825572254147454368695612610643263968296230001131338316545899068800975127617725210488635583878265876757195654708369178680277208203259529997597688750573290312251754906264206319318967223994842264600006059342764446333457606581436742261949405692280241738217485874304454036173889912952643353275911452584093710814619268248434153969479553021350601538157135024881161027875767523591823037524382620481408309701573379131802, 351194270383891449865855704760090417255946978001744602959584248433512475023757717218257978636142576264606856326909543694522444705300682078613352083987616419857257600438170445225155172588248543576069518553598558137716694898860888808579833707472145601229803109780305222545276604711196405072148909067634880349120327910040250788162870731258103015737783628118791179765741479325177710161423328724372299398029882846737921851302385177687198990900785004430235297003825712332655733075708211340772282190368686023409486014786522068864466243276796191048796636080952670632560260310150301936577126536034199552207280807833252791725246707655914968592588756091837042036784586560406351, 8679481739577698590892047070083138026247431296837735244389131456212564748598642851600917623289277792277597222971652670524278548290655407316057635377819397225968227459817389200647286266454118506827314978607024061054560719541467586977172241130173817855161683612829931523262754168512333642303703091899447226444911753982594090776107464105941832328513909274708632951522794206494624032716025214105205046514937529347493513096343165314243954777537888267282478994431182769735762356565339820812706767286430617628221740540719751268954527407488743704621631554336851933656658985011306702656582846555950815143296939445610840725272685749021442508571839499809134826321634918628921280), (7, 11190992525222737955978466723266577590768769138986877165027514329280366885379222408912996224664478972588502445914717235950311385235650251581961223004067642048016209143207345650709603155591699654417964552046428641949215822533149224985320405261022006855449699757645667878351001880182242290479862165132773860260894217842573626638296583153924962265926439068141970431325813133624761642187583470372938575255056887287481405070893585334110825316388993478774898148966956764895553910774366242743665896895629144030275945628788233395771188313148937049787645952563466373430838653836738691906429975702301762647527829717327096100547192772771238144983348457636358059805526491160411016402750186476192258321524538314287755217383893053668517847308295819783699455919940865505393446314656233348721809217111953431496148965135614111386461965028287385164953774747730225320337977569957871949859510599906624084372100905591512339893888439982125611886541988639714532583390197615357107184211766542704211209748326695578624015489183820944910451426038015103043139148349131917401946883238659849066312632589215750927010239214329313687896146696726240602645527314216447870709966790909467812043955142163804832690440636555247736178331124500890453125424371003995069486514269501904670556780813273955172985664306110077321257668090055883843558548906364110602437269211491676124936972024136878073401232129394329600714649481359523754986724621523312041026015578353327063988692736658212944518499598586049690934210294011385164365471712441714651638191321293016920975046444378912497030075492578467234133951493015523312226763166949599728525647378922481385933780338392551175447978770000896378419314713639710780315076825198243, 97426863221332160465063467615716897728568944472827397223797497924412208737802520699027033922614357638603224661663880989426543562507642545762643834764811783927733039112230711413223157311875946600601358486511393043852458641059481686802754411538158822013341999948309561756680124952227927766407407946793944038203142876998871596642697692077237991150801926481405814899173211316370471021199523549626560708969636762280775392908419800504763392131048403576811483392573632186165157800657962181269596775285706900470437552323671213166697138707530190548386835327871368877305200309082831711231157640691989733396072024760121602536263503766485641821086336874204597938056641842428042302711730854102347844863228971797491516204986667789088698658591054981666081188573803852337909404749968963211123565691626869410306722387200565601326088267563304015770901398705263909092279325014319555378063733884692993663894530252420078855127367297892313371994848818495773760855091924700182888492447081986437278783913827218418543200368575120, 1407691381319294877834783476404219147421761889048441010086795295515624439946532275961622547324354887117944250205191204730375536144830466790433248024391370087526012013429663628617375724242663987335832736109988727871275384794235151765346202238833232884720089815637917181280185224360372737360151242371144594282195721546625057923034071828947847007408800950549882947974982567165611139574663447541517300490324826024917850477048018611578556968862142555094944525567635320492425448047591947723710496188553737018477284923160385136061589960220271689075463511069906602128495951269097757308975036461703189219729120254809626843026251656081743162778879040868961263351210914390329326674946753541026677373380923863959566139393941993492906108880903936331838059792114617151676477070504709501470262939082004833342168880278256441794362157300751552274778922892288026222918255509670524372366044312790824521050949619071381936224665401255454837710833886762342562929007962384334718100578096743542897641240154327376097483480272834807), (5, 690495337595040415685344856720665027721388906196819312408951734848974441568858419241594829141629520802472227684868773996319026409907663403016183365076154025842267128589087991292335874797092762928828048837208059089971182247398302839130863841076366794420503817188791078796380468463973841065821502849934058030861426519818610252339942821139911548905706251946937302704663674198905542743511609693292734186751735173450670737010260976253532034886866240886583774507164680085575277714138804386996225131526483680752274270660461443594217270924363548687567329210260713001266510409189987632109504372446698408903042509793423216045799841422331847591577599886154121082988081604953796128715217167082961683495317489935860388816844410758988307046552993685171745285944904570278866904184012688281371782320520667764546910363740351741531866422962463158158787967742721489222495490712902850622086115761353864228739656532821145159694895753487447244919428497237663437124330161929351838561475700809654130292874242768553453, 5691873993611469272832595257144538367532258112688904416105580388666371466313525250527034987952976849881829151533517608147660590195893034248581031874234533350388564279843645270809734222438400549820553913132879012950910581076898880212931852138174701038107447119858289703872160391471395517487638801465017039708353793163534022830608591446689025045810021873441489344333927750153005697761667127583764902929295466443804222894046671302259529929233230508497795743157956531176436967326069594164391145077022120344135504345115229354282158143880919263798960070552586986855085789493625968623535837473586462922990499414182216069547796539405240114134210621277744856823428748152971564899561221177664751161974485930026728474410694350557536875483648215096660857483314092903949053272297248841150332479289215994781231727367040433215645954473839386553409463500651327514361337927645183275319190597790849427555142249341836415444728350788698577659069680123312741161907546210111104749482529340830355356372902214795475704247478449906877826877932684698558065741550960136572757778278551738854940660769914815932003956768593570703276201025646213858082225642276188265123963309745657791377579076805476599766325673135576659331287789138772769095721069044814858192920500879771672864081012047914259354334969086410266736533722259164414101402225106139871748312680415501551813805357281, 26306698499212664188486582325499047125168911421210913099922185619417136698470753505354661381220587535193904289818049670667876928121350062617945463970676477038463673282595507431846532914973108650637255890451727820167109175176562312322564552208459174706243699607995506149759757313726073631717018722055307772300806961133000755400219280516775599857509164827871792231452046241943996200132434063415141972574318508661062547156317352513236602117190496100736442430362020357766032779863632273991544561452346382579832361324479423821618587045369269232072938271043104194445611953380032838111913806344912684171670899424380888505126073743084168567303349587339061478571326989800579645682984656427058731612975938831841228809572649559312301112234136768915854943846237904512565963756454306718471602724249836014574235915088508257205370958986366774231105920044763731955673315197352421451102505781151593931085397274003248357924184061907927949099811549471012722523369930383535581857200334797811542304429963855176314874549974024539153282325330111811460044655324669001595294276502911382304791137853039336978839937762629379792747161484160812910890555113768145933041983308746885141060780766525922121303398045637165209389993506045834783949825585039210384744894505976113168207004795050033009420121524011052947546573110006720075579464958721090123367283601226555639133428850320)]
+
+private def qSosRem_dim24_tight : List ℤ :=
+  [17030571247073686356595955816079331349867288913581721360705380146121692368960025868977151090824285263883491962548026068161974463812737923624686373800347623062997133429822021108947802437883710549246032701870245424163097669248005807524443010325214450943575673937024695404938623100624057654069072424721518081506871615634208316623838330005253909685356942569885089664028466677344630236033896669965242174045636772122592614808920029065024924507407349012217425054819942513969348541167100031513770219118480048342348417334461288777504207081670620558857885451540585067722118112345675032135942033534700273931883646526383438798063747226249156006300686484041672749973195538969529763849724119659851333902419346766633522172273024215798314588651879374963901212634097394163960676112367948079301912306126135245795220817633743699028428176942760354659346385412988710136378532547999826743587035148485752063446420796551448181319779308247655861547948521358877641994216049159341977775709113683222869065282623487129963714574603169600428676453407678414104510869729906812270147452303993558050402705117509437996156509244999516154787387189098885398616127436191101230248227095990632111411342440601900863880923554188389209963460724726235572708888698638702577546470518586796287402532764833424524007627330389075964341586037601834120473595713770380354534137656349401327975152528581614327430400881337815976920996163740171580439363778722732129242110795020636793807875007439818890214267081939924357319298449300866592245485987532949579307036297347832838936347088583582743031734487066312574401514280197303197443136349979965125229287028023497640823276744555758908833015806177210741406851959715877078339169848871093217509811386248388572377417658877635531577711920866094878255919811017440003443428614563747227958684105553163480717173887151550355069574368089155762401959779249135935401091932587530436368498889917628914483695457009954018931829284764876091112818378340628035837122258928079606766215986777731055927974956124019498621863057901850551270109830892105144368861671483402165230972430153693147764839213643641056749763729782983181092148303105210193556228448333837116596433512455616255577072568062886108482741617880245329845784197598879864603993076835763993512971690085523638856415499924433868716368129765057561150149728497068102643730327554236820586218821521334723586908171441716571287972527934228838547245131432919192100847118997319860478957822621603019912945585634933895897955370037888557366566306300353987580869100760782956968796037788437220065370975309020758913461234146224817552433326405513021337237500023161843127929709421518771738402904250656097832330648552185175233648251031791983312715356334768892125930213459541936610176989422341590524462006145735847123925536494190445919083064471647558204858432668071859943968122062701060390013203017828025205190235158099309959840902484734000397502140024461122311084824720396850158392155950221872029099957506729466650733355185801397766032336003059578607849755967493232341593131641486027519800467575478361520100748450067164249344541974291649641615362055220466058355558376550144018451109157906780642710041615221046592936520061952258597669336313541728486686373099108122963036691905561447014311369350185724058985606826221797886558686323259885910628964380345319152772601052842090245969803196907784627178749203716575945554359131053067674297233639391256958626878915067737487509842123180949183136313130115558511141192866148919660667237191462216580735037628040682165985098158803392376086173107550660801076824271256910169162215397141947862542394754735710319811437161081981396700620119685790600235427401871588946364113304957623064987591078427378375642703976087508078090874563051925357094802862080, 9701714811892616576338118594780328434134932530064656818444280656153716823632622151650853433506181758527800564540778452332187104668291938722188198293434816865371989466933917386262964883507733365776966257170216639030223458216203534125779943914600415936607963117072097671811892980217887922639840044318302024084905695045999189747071627976931532719152145218726390977121524334218166060742977980686681325031784620984127219813301986354577626203078710433405034963837811295657124467724112050214317253052628242169764066761658066666066158824890711770358821473850924565431417896702021272601090750726939045030489853957919671623820258183286748491161345414778419966747358302894748061090285834200411550578248725881291941195534533044346834292903747646728699144076907690576390842517764155596492416309580252023621631148303941746237674807318585337735415602384623518777897779193130024484333742283315663446059135164166025618187098880666113908126862659011317976390027256544882036030389754005159941249240473682039262029595289804985406795408790311869339024064413923952847587973612371718591406048537191545216419157447762631635313982504386535947974233276236161460277051700982308643236181289993890908914090640063037318776726941846704143958169812869964389030970756833005157400467348608309511915020311757147273891095758292284156651603293466115136351405951613411053648886978248635201346848667179219388979865313726545646728121666062425648454736886137440276268621461015054153375447495588780243695187079192116243802948466984518545802170883235218691852333107783512888860971267098220562714317650977281660276020694261621191515144636728770798126935947169303913910164014198561790455865872019237246686977133530942029382219976483544503534964541189657032934702998306487869899547987289196286905744172916368165353928980778617804306396559793662449493877371777603314640268172671134649586236904409793456277342183902974336176105574632198797668065981602757014665288079104104000977518897743932093033382142377563194049801799498240148782081712548600612456548469056490757456375291332399549576184700228708606023849649758711098386489457647982247485127502157580396345422399069074977545723010055580070177302092211624621399371098488076697290307349228950736537392432933849864108253630084857109119300125710460639085378010199162975590553785019625810270782549249576475707229832302284995902639354820083295728065372217348135547530456291893438729850430078824152043841703949740813434328069814724988532016407788442536216347341936681118765681681431896549147908191151632097033242694428528328136179811490242549251771108048598542138946225199015367028286446282693726059692025017516859999373067272397424880956655953569931955206519400349572711724094679496540662309253873735949400427016095399294646693531145579694803986895598255875169869370671041466682965300575016559534038957540228256274709394629247155697202489983155604216302933318789015750390789285425013282180701949616845266985832320535727172537412038561987405889789737401246753299566057206636919451536998923345046863868533554339784188548470677499523208102229343944684558889005471739479046125674938067763361471595766155703200896596026850095725901495054519661313365385612017027029809302405735060932882043880917950831700033767717715962143076142936543358406233499307529003567940662735440837552429829397774751157218976549808908776219967087341520820780901540888585261437511776730770125234261774637335972666534586824272968364218425694962906418327530975241235566208758547811783277129868543208304764694636871517657480161552685761633403146111217084268763922995542320141543793615145763450103926828198133674627031829208845110156182007333619442365991672064978675880969580298734250364812527835744276199624116454389308897280, 1958060198864506337462943364331253777078901511238700566603438469714466349290172519411358377367475108612254518335139607470501581773476280428647593787715902883514520179223370181996589358331983940996474689669521786097409354746541916633816348964495618604478267631837847110725217564832538852742496477907804251577969720038182817386549938102123407800798097054806693143348151177025785922918194552533998081554037094180522382451643463381970650240737292325967075467385436835823482580967635737666617751179788372062911356476791899507491462582295438309890042617181650975277901251769300139450823811885435938261605924255135258848837745350544717558198523503421491657210834985279737974392571591198057579726099076586742705856507198982579357814379476260099010547883150953381949252241358455300075682119571176234864654320748464531164731992068086600658935454446876410813155925910053716240725480080325794737089062367923821535393598882597032696572707074028997754409876482336716590141548403807036520353681666723040666163176795949497852514363529560004036108745122828451705382532488126627931364385518401532267094959873019862900548559383514495511934476396332288400856333828018678129870122018378860229089073023223755021641383068056272840074390203302942341794359029311324421111855368286925846989926638732085533764038207445408691317249338435418704707474441843109186626476419319384983793392860534326450650053507013563714275217110293417227858712672638834729794832122739437104789383247925828938367223619846536761777135450063864422642502391318566006832016076041073044098857486208146382868351243551187236804775085795128308694923342203356545577210328568906395106972920662729439411577387451401710377948910669691120952944664801745021436692167159650141675505479508156267074661554235028993729790503374697947065459261270488246331040952272885537734466868474077428512876286899004073869445942430675943233886243983710192659391744890498371360850608121417756394911897715520339291773867100400433205910826481787069526248628183848211793653797288782504216156341624686467058971072270748253074652430943858237140451117761885473818005436340023762319894826234013331297563342119586210900980304819139417532612897602624652952594816034246151930182159745645712603267688862187507849163744045473656548366904283373490579736845358132126282929712189844970742590141125233184274382241616480960167089284341688095795475251858243542347016216446709851303494227320783528094875821981288771227017228249751343568462393941586396734818229120983526236522087814988126106125474218420308912909917822475950836953185450448712702093242467554730332083542175612969983829751871435697566075289904987338541449283848018094151992437607060696341552362773953326172292860569272916233580665994178885102355506678273180633000910759993422729475783089567177907626285300185971024227109561386193043578306243494730340050128814856345114512370542793107406776320542403400286638512285898529538691398047061455519387804631045685195295077217034159767805009514947016461553625143374291036759228893862446133365327066005365619332327740559212529601904420114650316760738980616111219430864250742023554030084678534288547829525174840469812062777542477390377098323330535246600118343374429340106475294309386558595559576848072185233573484331181479556311043764936082531786796311961829535460391194411853106177156035552000083248335412309553512584087919507572611890841919052708133956481476660104358645239226326329941071807280420197363804938567429643704502276026803848956956105160957334494452185728793160464359427237913082888737852354688760966253842737500589791800277415047775919453803416892648118638174120068481802169648583985515950607345942426450157343577441786171350322208505869314976841816824694125623961587043840, 311177908376006463581017592042628211859838048573055224680009871162081997068430778391419817615365869615005431794311590236154406104156988452342929861722348950973586348365729192418428367086777411607802278253606708293610657623335109503859691732975456611596532324386410108458193191281678408404502700002823577189915119106877073571586780490891448902684473043845866575724669662871220991338920508313029417710432734426342802876500394295871132075521873232447940891073323390687642608270115557289153415560919571942602756574174057783261680686778380601869573652389981901416183264452284546017906173817872259281656912757416691059040184546617877910921065816846143230190813115142662168295481142898361461444855343635427437417204333689475634733536688811718385584995138578891132794830858533510515783202441587372813775589499587549450571501858313756616648680264230148860987423936972123039888033982863056604883694089123913293102015640605716364616861872946747108606018201287259251760892078472621673247942991459796569780491878935567841408247577265847352886156819960231498665178565317538758846489229736978337117507734478857359927828489877122194766617561081918465011877852387714241279787282516125255948767098503810949180422959339041918568043965478100598151740356004581122172650075639791721452312698614649769978669014798711179491645617725695616280975284222466137670628091806193278014302883321568766209798633719271966321821936639978061636098036873690475545654649737277239056824445028149939463079419803314338948190355082570740117962288125591746495810228085144480829681240566118171525911174846097594352339229131063673630579727593132775207265507507389855308151798605159070473974000462003663070930227772094774561588806638712456413636557960472536582047289935370570324895798505858915716248951552077839405063417259520539370752337581386687816704945954922766535947977809478714775377391494768522562313085462883546619144956930704152915652418599492841999665169366523353881767194479936714267146588018507124191719416175256238643515152141112511466657509903847878026104757020361524613796003170707632226587217551486018193801856634140649790718571248887231886021220353930569173557145773056156987371751506302861138115573371629332345229078344973501485754537527845067297517482708842759931565829843831454169359287047684303124847761343608562229162741506420131401496231066730947087633328542335660200592177886926100736115934962794936714302037950672301303274753729730111177157017622697903917568407227221922308782142836198462975635143944817427618422865928689861837988905493388254331705330358598084239339044140411346958662965813485525328389159761043222572211057213067362581590858894015855232961791664388052579375588663497832070123755912052799267941446067742364787052490029797366856874897452674893646396615539546000960757705350918801557218970633076244620119161270413963966433986812248690099600664967098875976115636206378402236308322861845807664794634727080031026019559205674116642706107698448722378156990425674194848759088227988204917303500385139409140236925199063304064089409209138484635271247330874559560194468585590253933209946604101840209031671650587622047692004214553368224589144505658109995009455885071076653088460600354654801750864973400602118419803188296091815202910047275190093824002078285218668308886487629905305562243292149884683627638661157594318039448079507410673256241314377496570563185409833301595275631270770619643764596385401677976791455855688945243502194873694079849333334949857282727639846734980141301207822770986367908379714463096457567199256900319003375623896318796781711449882808626625691989360351307551236654675911830496712675380916421353210700039492811575251909304747445714722755318708829175317341260846951542054987490897920, 16993460523149753991800740434344238106760673966271654840445931356203076857004048554299463275877731778318012252733737114106534790169326999399216734513573182126510201414011450711551519858785030566212523365091734263569335577360350291767069402501565181902609997656072723355551240579173606514725328961573868504798294012069227931911136735121896722571618519920811166513047402997363388228478365110888854867010695375749452900700394710618991188196312700976945262707727352358821008439035452025425564235047372410289021043488775732199101642545406039644278675541790464981744353128370107881678329655172233920791656624028272587585592306066710862956385670469627870879276677793496938910336780762692865248353473385824467714771757883558834894493106581324594010465866147912221631451239891907614513178499361065803399993639032195382246656061348880443832058616440187182327325983300096583219389870578791006093226575306711741852542900119130614028543882990020268297690491960616665605068167982530805185073220674805520870025684367922096423354344050035520358867090039645603475061035555628413984655778766964988273499107232420577190895703613563307565368187913786927265065165533822071353733235214440307805084491329128564276230555136898695428295415456754544579773133278380975938639852170200785845075723515491807683803235686956728077335714799935585050658688080574542777521131257198315392311295440251231912547519549351412631219834511671528050062805238417592622702618822004477173360930172213243253278148156665989881697784066354193232528536050597042830786030529469302528282302963408884754502209130074462691162611073395809666123166413551872308165827780564705369704532851237765167551362413753796754036497122869270729144475161090114328471344449706787424232536168281705201272708727845179250014718679702480206327439767855234057302060603365528474488462391849976702892540636314846931694886415412116498194332956029504066550929690302817222807990518965983835665760972218159060109958338155679682284222820382929813650801883352458227217336519272994600913085071293661208084306622371682203274257446841556800093609580172141124490242975867901405041509482589347021984104883717629133991388751468753847115270663542444683596600184620113533186806388500492832668909601033007011756257955957913427206111630507011074868282941076607283883799669491702774532217978666341885333295993109315333504927402438927881783213276372482062686341738833882185441772871409350505954847392866748965443088753508899890069885239647167939021597294815235455221144635111120746656005235912640607740840745713414095701902239438924788823284905526786948146190562777752094819448651630222869590309557709985653251331518136370174094489368232878276324981639511929923870254231502535779595580463438824178514431117417493002319674219051695023974603201498026390371208178998695976524277665171760133042690273142033541094517888188050165627061288389913105684092392138048371667185858338498124835825834378057406457194944573773592999391438327202526839830442391630527055068515876764269265588832098977970255124571479169737812559291917216850209763043849630001261595660861665315416703791909004626260143012832039932955981398032033627936213410490743542904778592801574206221346371780106652408687467318515771325727044749695318842991368770263248812457108725476583883998875685740195195410153415543499631537712086288776996790783165176351755105755256188261801215228113001978265750904978156655354409405448702805327391990555871778137840665066437237730877964193352575355148998793317635848307507920893520558738246208631176037815855671929332698292553449311346097471530961056909323710078286896540918412590320306806262705597150227249928128650120789750882689770018300836382685456932319825874900359747961531822013317120, 3603385799343767621564220140279090221527621835547705166459310431552608925998249057267207423851550351054269944009447706078108388279104304902395021456203872262018372400763256307827501856080087801219442258838769441278849423388229895613664541057419808807049014437849368470613869517328918932927094045016360495066581053326975130725636263945150478056535843032128248368114545467817784039919155801254180017285380331015754458568352971104778172077140381514726166683298826626741237462735624309505463471448696835007319981478154421917761654826624754468290473236799355424094628595463034324702730264776362605616297991580335700304472519508197276211397866107565475466701667197719535996813365330727462864728458511946526058258227763540968595898596157046286151048166023317534021662406232479809894146572774619569037275006851344150279636555518670975413376510494873726620786506260941209858367862432632369919373235259174908675726035273235753737169401303759628963215876195798325517357861203655199423178794035867999855664702140517971828449324370958222699204207107494246078944182831540919192149321032210440168932698176763788226464032908857105713059690259521056876530395099776293617473777457358371857583599110640138162565630689974042294326632825734148041019116644097729467371600570840457788137918411304739613233321868570088616818845884381557989211500162163414734709468181807254196960092134535282541997224339882485978386665956456237310979182381548077777414727965945487378685257458891514031864462138926451404629998317066350150601857325943267161305620619461536873050832461606330380839478073991467707657260937095496043073910371685671943307266292676779272397025261592344167095458286964080683110025498344601475043254911077323214401077871301440246677093632941213811969894820653778042017523503664575745564689406151151607235020475731524330702715038125886560969094780846542497217273457668502249347997177331384047766135255050614027579211536294393019427703410688920339313799785503080766255668887848396401195463232860046297756096930017277419644822805351561519866754514774116833061033273236770327520582396787161512181600662026109958096834018355216970914681855892485482138644753411002702649826654482571117843258896848669103348311177567398595382942802444987775081401370172514482887570984953210300996335062483099540223385870398551314278399830260216099627156620976373395867251308055130354219927582704002071303854496830829509790775288704127202683389961432307643053154428905889324711918512399262416814361749467330183555664888421278060777736754341733155775858529430756453664079342433522507523365315746991605124889191246323314751934753682399650607031516829704526033698877983671096155716352476172510622119990560502962912899892023825711625671102549452136193537211455799331988975662355661769500318579734181131665501080870954863005024438730603437109128547829254887585726058496933478788695951258543605079526751866100964081830642244246498568248639194868709030175268017615217659599759776155889200301340511522910574275258773186024046259039151690529146977279895342694513946660225238061781190303549317634099517039646691289016615348233901124445162617109426833837092767216752296746648475397114025019285117682504247641217715636030184922417634639427452575562990641908428078425848294313574146645373778071276004317997905217037670894040717159934146195333222512105221308702546879544849584379926535052135179285297094340510207911488304677866066213497087863551270985570091156628368601967059876463944186614811719678795146515961127164303081557088171821917622388468064502478610908217296804365847077351778940036142616996671065575225412429889544262886726191467410925740024867766789120611345146961251977680128967154680777111572715616773472171743200490711749074560, 0, 0, 0, 0, 0, 0, 0, 0]
+
+private def pShiftRoots_dim24_tight : List (ℤ × ℤ) :=
+  [(500, -6411), (1000, -25322), (1000, -39322), (500, -26911), (500, -35411), (500, -46411)]
+
+private def pShiftRem_dim24_tight : List ℤ :=
+  [2567797046568634115256615863971181592205362691768756668325800912928970935726096728948213811390176466630396422554820044305250442052460301546288852788757970861533594201195827508747774360010713832600690312344970184460366808887514606598149710023899337267400809159571563090696949174911306322318886034454226340093349266242809992374555284348572507689831954449092161099295054610382907081252477760, 181380459550891347387982381325569308862597441307594148657422733322512636717202183792340759208426997910893562288947341680081936661635686796493573171779723057203343072867921345624049645997017020610951419133472005293633309372774274091502715259164369952457057072793739187401600358435619133212830761823130539388833196068217825654936218023855332882970535034473466553575281108538215749503354820800000, 65164193130656959716170164266535065140020177963981322890376962862615281265772303410711295962165072146221846039470522074300215809536355700257454300431813079921534353150474771603916175602431483982501541156884749403992116231861587594799509424017950610495808446185249949038554617479559500587094187364938105003435755797065950990225411573080659251893383147804176989586871393441944406762073200000000, 11465585403400400592189399283707771963430746232402491132140338872288784540323619660834233180270511440285863262518266555423747454033088053320052049060750890145586643323197094785410400007335217187044849290380819621932135533361713682704522936763221512579625639400956658919095905795469337625371487906383215043185807683190524681753157791476514225945111959792597135688485664599250156578400000000000, 1312531973748586359156461453738257213641156740502067260423978003846713026150203129966416865563404508803591223530278824061896622316189239002587943174654256764648130596301767255006588559122920939582693000733910914452030617048025279093655381970574099671958362367065234804995520859943552200734126173625458907700157104246612706223034432017153302106260885937535749541030283158333746900000000000000, 109515626367869047032451398524501222488939455204552086279078001750324990347962061839138154464215685016653662932997752590357475572914318034247111041230908847218108488271725837971026594876444188624332357191846667005284532737084099902803612361268984227941436036015259014023831953691056641530604681570467089127976524241745802968031458454665124769947364887210165649927430962545460000000000000000, 7067727697634918935999941504559206564010173004101278419948820452329035631769612418948315260712339049220284911222187606359682897759472718044089487398977158857989467808355932859816211664807018065802876883578976093806517343682784148306088218159484781467864175062300056761527222806888362583603239401297386344375369939292554994166239746139783211519285194110429552115303549575000000000000000000, 365052745543785262560374579659777247401953767319469579430579264305194037819105004230192529003622514417131019442196417984165211921541327700054471239206952853571595490662851590108441182867084407053206244438035917896074049596191934284158707986899233366609832727238342147409147906282223887986386935140921973587798977846914402769272341588663452243366259946782654734740300000000000000000000000, 15382120649470102459504606606119865037096344139808428944149233588796173159091149754767040453626637410851858781032901544046048044918624725323150151168626230001757562587522769693430194789241014969031736058282686356638270621897561467368132286324686050337111130276133670451795050656037465508537674967966557596709962373647804541302074168809032337407002275791170913943750000000000000000000000, 532881960232424033095635873717426288893098185135179731452412465538368486257718677647003604000051103744461576002485786177640948212799266387099472996145407786201329868124340390788436301513260840616278232137171800504088667039025170923081575626141560117345536378085573375499719639859007749074130406147337855793443213057687085049691230925546955384327869763994131250000000000000000000000000, 15127124779119100424090189031397184438459904681308701338977434672135036755665543027516393929351788908998023934093532554510744097642803927872239140940847829647252796740159919829555296228867184040963104007179432234529799497232198555146273278485288090378393308560198290548242905307353176369939259493149096204235519558259721081249342836436600432659649984352812500000000000000000000000000, 346103617170160102670125790645872813801805745316621894985821088596147808971988182014008985731887813650634825799748785364062469200700616705078395612122797662275866709740174955480447360659300512762503654616702729193822163911860576582745420389008728579941269510413840668536726218014199904447831779499984244688352004004599429110749821563785337903353059375000000000000000000000000000000, 6164904019251878542364715708292288054041766605574357928921586942080184633476988292288901922519338751533830844079218245989318928664651391416179470963332137859226340824789144072383453299746164107077028194189892898634643833914224969420717881170268278646370609946955992685822407802762187803313795642444075379155981660214823851838112391466277797633984375000000000000000000000000000000, 80251228477586668197786787189940618802071827993989455275700585391032653159466194929803245603944912549333171849269433593154353714284216216886701784140751627024798994349393943850884026268279836297770810198886124080660847045022228096675830991342303073076861178524271861821527355339852893274811310407775811729819990294754956863093237548937285546875000000000000000000000000000000000, 677065630630208769003689769572814429364740555749652760446702828044137196965306827482005238158009035994771493541133540241674941410791203690284219103238099188119130000062463809111472197868881057064855341318432951666667637435018418401905259839574907522030148708252995210962737600702227521816868630992152910070211547390128963294619984385644531250000000000000000000000000000000000, 2764877306886620976235201133416024321545551426495625561978474352362525017683751665080117837788369871550820053094187132035179015292223059769781966850884489589792124147894308233179339830694688166336408687373221016485734739140319593721768031410292920156976839476203546349232978263061238213841867239627776108709460790457627700164004218750000000000000000000000000000000000000000]
+
+private theorem dual_eq_dim24_tight :
+    polyTrim (polyScale 765816542522756778574144647939031108576304308982162265882004771033523209441811789135598513041580099262658853809649317652786318920018482909339388857688796385179011290171883761318353542207865345296799017031160279573917865186861185294273857938687116383913122293006144812086663968282830286660583350184697797819932044652102570211982434607471947716847899958361553847517104018895710848832105309690002981562382191285463568677577951770574831405414307466932756574347004126828166444879410599229398432145217540990587051786845634554272476533429103067980953008915387577691886809000711174914326422943862442891752680984074535039712418191118786104425215555843299488709013949788493607034542493736667507354502935644301983916676778162092277787963679624139995938764878842264699041769549418540654218128662576409471817057397432972895686412124734341154692150099193896950865934597645928481422729761660256780425979443970306988738045813625507301641883582710346070503389691481753416512388078236483442997846933453472040620288401544190298295467479589294116390286180582257859553383649742988399871346824350240771648623326156936178703282635374994233388882602266774080377646822740913148558890780954012737025629224565350593093497178481880749373676471072017166252253683375696571159272821300329081258024083148481630272271284808427814557132769951910476482515932967387322399278065608793583679834607827738117836180010354330693616703457298891515882202824301170960611878747675394850070870359011884571491170480287064932146351125417982772344695452096402309666219303781240147052294919226738785036075445394224172676069166605798949464259253301521683034849105736909669859780136279139190931859783129376212185180062583936787557091623001497604910933972784475472037278973172564931537858705004884913103929726285373152619041661434753786218446542852729458157570164425009728749728328720324809955603778475420440606651714670593255528694717030360781410583771978235079225826576413863913855069642123257659292473468800282074326117150312575175108243866158815498978923921775837607037584210295207859611471784250945680484128227537869742224263287496179234714552472057007367881666641992564325130680070145635748219216288546938740952720661177608191197124049039728568001434529677250217787778735051633479449644801937222572665883489370711193174679851622737842389739633040043063972797262674518190911299511181562400107717737503726173756253608449923336855125581877371285483810993786616590928659952751629810453240052884445033612682097428974401740880316749301346510078998167073026401750141697860157265703721875185578814572320972199900832410916110532251749416164230367861953122678889649444633958495400739292722839425614275079878929262143466935647337406635872541551825688248553963135635025081734388461896672873336279785745798183070189468630352073846752023752791581266514371326453325668466993166631927637455250386769769350974046030445821587924178573459574760301298494446464110102688649861885928928878767673049213920240890234960259724462196143927668545211336637843707564745388082564578215847265214992045211219832807254309742039858320955389991612120033737019075689102526673800116552088783200287700254917968310409583569103356268817915605419074257156237020231666450272678842854969862769081127357466820644241182121198296430182737532175195699811065626307386735332723849882629600266491225681726660511487030569979214270169832860320 (dualComboZ 11 coeffsZ_dim24_tight)) =
+      polyTrim (polyMul (sqRootsPoly qRoots_dim24_tight) (sosPolyZ qSosSq_dim24_tight qSosRem_dim24_tight)) := by
+  decide
+
+private theorem dual_nonneg_check_dim24_tight :
+    qSosSq_dim24_tight.all (fun x => decide (0 ≤ x.2.1)) = true ∧
+      qSosRem_dim24_tight.all (fun x => decide (0 ≤ x)) = true := by
+  decide
+
+private theorem primal_eq_dim24_tight :
+    polyTrim (polyScale 1 (polyShiftRat 12589 500 (primalComboZ 11 coeffsZ_dim24_tight))) =
+      polyTrim (polyNeg (polyMul (sqShiftPoly pShiftRoots_dim24_tight) pShiftRem_dim24_tight)) := by
+  decide
+
+private theorem primal_nonneg_check_dim24_tight :
+    pShiftRem_dim24_tight.all (fun x => decide (0 ≤ x)) = true := by
+  decide
+
+private theorem zero_vals_dim24_tight :
+    (primalComboZ 11 coeffsZ_dim24_tight).headD 0 = 2728566320132587373613037566121827772383668351789959276789151603918952308135606527003326370396035861744479285789838942376135072657381720271439281461539210343932912429887613942144570312152066455376351899895907618478509654632589177407262836882836896887955326637127364887657985348260541197470265416988272715616397640267121632362531736227371479220495905342012009221779619840000 ∧
+      (dualComboZ 11 coeffsZ_dim24_tight).headD 0 = 2728566320132587373613037566121827772383668351789959276789151603918952308135606527003326370396035861744479285789838942376135072657381720271439281461539210343932912429887613942144570312152066455376351899895907618478509654632589177407262836882836896887955326637127364887657985348260541197470265416988272715616397640267121632362531736227371479220495905342012009221779619840000 := by
+  decide
+
+private theorem len_coeffs_dim24_tight : coeffsZ_dim24_tight.length = 28 := by decide
+
+noncomputable def cohnElkiesWitness_dim24_tight : CohnElkiesWitness 24 :=
+  mkIntLaguerreWitness (n := 24) (α := 11) (M := 27)
+    (by norm_num) coeffsZ_dim24_tight len_coeffs_dim24_tight
+    12589 500 (by norm_num) (by norm_num)
+    765816542522756778574144647939031108576304308982162265882004771033523209441811789135598513041580099262658853809649317652786318920018482909339388857688796385179011290171883761318353542207865345296799017031160279573917865186861185294273857938687116383913122293006144812086663968282830286660583350184697797819932044652102570211982434607471947716847899958361553847517104018895710848832105309690002981562382191285463568677577951770574831405414307466932756574347004126828166444879410599229398432145217540990587051786845634554272476533429103067980953008915387577691886809000711174914326422943862442891752680984074535039712418191118786104425215555843299488709013949788493607034542493736667507354502935644301983916676778162092277787963679624139995938764878842264699041769549418540654218128662576409471817057397432972895686412124734341154692150099193896950865934597645928481422729761660256780425979443970306988738045813625507301641883582710346070503389691481753416512388078236483442997846933453472040620288401544190298295467479589294116390286180582257859553383649742988399871346824350240771648623326156936178703282635374994233388882602266774080377646822740913148558890780954012737025629224565350593093497178481880749373676471072017166252253683375696571159272821300329081258024083148481630272271284808427814557132769951910476482515932967387322399278065608793583679834607827738117836180010354330693616703457298891515882202824301170960611878747675394850070870359011884571491170480287064932146351125417982772344695452096402309666219303781240147052294919226738785036075445394224172676069166605798949464259253301521683034849105736909669859780136279139190931859783129376212185180062583936787557091623001497604910933972784475472037278973172564931537858705004884913103929726285373152619041661434753786218446542852729458157570164425009728749728328720324809955603778475420440606651714670593255528694717030360781410583771978235079225826576413863913855069642123257659292473468800282074326117150312575175108243866158815498978923921775837607037584210295207859611471784250945680484128227537869742224263287496179234714552472057007367881666641992564325130680070145635748219216288546938740952720661177608191197124049039728568001434529677250217787778735051633479449644801937222572665883489370711193174679851622737842389739633040043063972797262674518190911299511181562400107717737503726173756253608449923336855125581877371285483810993786616590928659952751629810453240052884445033612682097428974401740880316749301346510078998167073026401750141697860157265703721875185578814572320972199900832410916110532251749416164230367861953122678889649444633958495400739292722839425614275079878929262143466935647337406635872541551825688248553963135635025081734388461896672873336279785745798183070189468630352073846752023752791581266514371326453325668466993166631927637455250386769769350974046030445821587924178573459574760301298494446464110102688649861885928928878767673049213920240890234960259724462196143927668545211336637843707564745388082564578215847265214992045211219832807254309742039858320955389991612120033737019075689102526673800116552088783200287700254917968310409583569103356268817915605419074257156237020231666450272678842854969862769081127357466820644241182121198296430182737532175195699811065626307386735332723849882629600266491225681726660511487030569979214270169832860320 (by norm_num) qRoots_dim24_tight qSosSq_dim24_tight qSosRem_dim24_tight
+    dual_eq_dim24_tight dual_nonneg_check_dim24_tight.1 dual_nonneg_check_dim24_tight.2
+    2728566320132587373613037566121827772383668351789959276789151603918952308135606527003326370396035861744479285789838942376135072657381720271439281461539210343932912429887613942144570312152066455376351899895907618478509654632589177407262836882836896887955326637127364887657985348260541197470265416988272715616397640267121632362531736227371479220495905342012009221779619840000 (by norm_num) zero_vals_dim24_tight.1 zero_vals_dim24_tight.2
+    1 (by norm_num) pShiftRoots_dim24_tight pShiftRem_dim24_tight
+    primal_eq_dim24_tight primal_nonneg_check_dim24_tight
+
+theorem hermiteFactor_dim24_tight_le :
+    cohnElkiesWitness_dim24_tight.hermiteFactor ≤ (2001801 : ℝ) / 1000000 :=
+  hermiteFactor_mkIntLaguerreWitness_le
+    (n := 24) (α := 11) (M := 27) (hα := by norm_num)
+    (cs := coeffsZ_dim24_tight) (hlen := len_coeffs_dim24_tight)
+    (u_num := 12589) (u_den := 500) (hu_num := by norm_num) (hu_den := by norm_num)
+    (S_Q := 765816542522756778574144647939031108576304308982162265882004771033523209441811789135598513041580099262658853809649317652786318920018482909339388857688796385179011290171883761318353542207865345296799017031160279573917865186861185294273857938687116383913122293006144812086663968282830286660583350184697797819932044652102570211982434607471947716847899958361553847517104018895710848832105309690002981562382191285463568677577951770574831405414307466932756574347004126828166444879410599229398432145217540990587051786845634554272476533429103067980953008915387577691886809000711174914326422943862442891752680984074535039712418191118786104425215555843299488709013949788493607034542493736667507354502935644301983916676778162092277787963679624139995938764878842264699041769549418540654218128662576409471817057397432972895686412124734341154692150099193896950865934597645928481422729761660256780425979443970306988738045813625507301641883582710346070503389691481753416512388078236483442997846933453472040620288401544190298295467479589294116390286180582257859553383649742988399871346824350240771648623326156936178703282635374994233388882602266774080377646822740913148558890780954012737025629224565350593093497178481880749373676471072017166252253683375696571159272821300329081258024083148481630272271284808427814557132769951910476482515932967387322399278065608793583679834607827738117836180010354330693616703457298891515882202824301170960611878747675394850070870359011884571491170480287064932146351125417982772344695452096402309666219303781240147052294919226738785036075445394224172676069166605798949464259253301521683034849105736909669859780136279139190931859783129376212185180062583936787557091623001497604910933972784475472037278973172564931537858705004884913103929726285373152619041661434753786218446542852729458157570164425009728749728328720324809955603778475420440606651714670593255528694717030360781410583771978235079225826576413863913855069642123257659292473468800282074326117150312575175108243866158815498978923921775837607037584210295207859611471784250945680484128227537869742224263287496179234714552472057007367881666641992564325130680070145635748219216288546938740952720661177608191197124049039728568001434529677250217787778735051633479449644801937222572665883489370711193174679851622737842389739633040043063972797262674518190911299511181562400107717737503726173756253608449923336855125581877371285483810993786616590928659952751629810453240052884445033612682097428974401740880316749301346510078998167073026401750141697860157265703721875185578814572320972199900832410916110532251749416164230367861953122678889649444633958495400739292722839425614275079878929262143466935647337406635872541551825688248553963135635025081734388461896672873336279785745798183070189468630352073846752023752791581266514371326453325668466993166631927637455250386769769350974046030445821587924178573459574760301298494446464110102688649861885928928878767673049213920240890234960259724462196143927668545211336637843707564745388082564578215847265214992045211219832807254309742039858320955389991612120033737019075689102526673800116552088783200287700254917968310409583569103356268817915605419074257156237020231666450272678842854969862769081127357466820644241182121198296430182737532175195699811065626307386735332723849882629600266491225681726660511487030569979214270169832860320) (hSQ := by norm_num)
+    (qRoots := qRoots_dim24_tight) (qSq := qSosSq_dim24_tight) (qRem := qSosRem_dim24_tight)
+    (hdual_eq := dual_eq_dim24_tight)
+    (hsq_nn := dual_nonneg_check_dim24_tight.1) (hrem_nn := dual_nonneg_check_dim24_tight.2)
+    (D0 := 2728566320132587373613037566121827772383668351789959276789151603918952308135606527003326370396035861744479285789838942376135072657381720271439281461539210343932912429887613942144570312152066455376351899895907618478509654632589177407262836882836896887955326637127364887657985348260541197470265416988272715616397640267121632362531736227371479220495905342012009221779619840000) (hD0 := by norm_num)
+    (hP0 := zero_vals_dim24_tight.1) (hQ0 := zero_vals_dim24_tight.2)
+    (L_P := 1) (hLP := by norm_num)
+    (pRoots := pShiftRoots_dim24_tight) (pRem := pShiftRem_dim24_tight)
+    (hprimal_eq := primal_eq_dim24_tight) (hp_nn := primal_nonneg_check_dim24_tight)
+    (a := 2001801) (b := 1000000) (ha := by norm_num) (hb := by norm_num)
+    (by
+      have hpi : (3.141592 : ℝ) < Real.pi := Real.pi_gt_d6
+      rw [div_le_iff₀ (by positivity)]
+      nlinarith)
+
+theorem exists_short_sq_dim24_tight {B : Basis 24} (hB : B.det ≠ 0) :
+    ∃ v : Vector 24, v ≠ 0 ∧ InLattice B v ∧
+      (squaredNorm v : ℝ) ≤ ((2001801 : ℝ) / 1000000) ^ 2 * (|B.det| : ℝ) ^ ((2 : ℝ) / 24) := by
+  obtain ⟨v, hv_ne, hv_in, hv_sq⟩ :=
+    exists_short_vector_sq_of_cohnElkies (by norm_num) hB cohnElkiesWitness_dim24_tight
+  refine ⟨v, hv_ne, hv_in, hv_sq.trans ?_⟩
+  have hle := hermiteFactor_dim24_tight_le
+  have hnn : 0 ≤ cohnElkiesWitness_dim24_tight.hermiteFactor := by
+    unfold CohnElkiesWitness.hermiteFactor
+    exact mul_nonneg (cohnElkiesWitness_dim24_tight.radius_pos.le)
+      (Real.rpow_nonneg (div_nonneg (cohnElkiesWitness_dim24_tight.fn_zero_pos).le
+        (cohnElkiesWitness_dim24_tight.fourier_zero_re_pos).le) _)
+  have hdet_eq : ((|B.det| : ℤ) : ℝ) ^ ((2 : ℝ) / (24 : ℕ)) = (|(B.det : ℝ)|) ^ ((2 : ℝ) / 24) := by
+    rw [Int.cast_abs]; push_cast; rfl
+  rw [hdet_eq]
+  exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hnn hle 2) (by positivity)
+
+theorem hermiteShortVector_dim24_tight {B : Basis 24} (hB : B.det ≠ 0) {v : Vector 24}
+    (hv_ne : v ≠ 0) (hv_in : InLattice B v)
+    (hv_min : ∀ u : Vector 24, u ≠ 0 → InLattice B u → squaredNorm v ≤ squaredNorm u) :
+    HermiteShortVector 2001801 1000000 B v :=
+  hermiteShortVector_of_cohnElkies (by norm_num) hB cohnElkiesWitness_dim24_tight hv_ne hv_in hv_min
+    (by simpa using hermiteFactor_dim24_tight_le)
+
+/-! ### Dimension 31 Certified Degree-15 Cohn-Elkies Witness (`2225283/1000000`) -/
+
+private def coeffsZ_dim31_tight : List ℤ :=
+  [42987199781101964270982269851389823427997880179425546509402173066484460518449997183577368287866406415148517431774256, -746787963477135074634957579827246021635165307851118767979575188369370305849636328507281466915708363997671409070480, -61037404732142444769041913329304376084558158373166535064947375077159894425537787290410563826090265059091854345104, 1422376576042037662756538895458945660583721070628027302178705713858297267111967898282614137682044577079626410352, 36993118960263985959163869397419824340049357165501238069155446128963847822423792775786210977413677236810805512, -1039360351386459000810875018198372985925856334307922407753736653805711450653527003231814944125632072761409944, -13840589274566777274914079885447161244429919330871610020547574942973487163310366539759084480045897844624224, 473600015551215121546692505904183356824109125045749789835612276095011336319963133714770576574735136818784, 3503643664811698309004268852568310796571037326339732670002266944136051112944977939993322643509100518171, -145473842528989096883458247412928991377281112047578816487852956535999873433700112504083539164787416481, -623809316823660961695536474782432265707062584771117195426429024505793624103886103127026729347643263, 32202374601384138838733181604435892822904484364738237059154546848460954869336422411451946293365249, 72765979658929379641921985656390418441912295993760782158928960768059234052740743179608438599465, -4689095853960438438593892484884755784809022616694348336074534933334581181537325593531706344803, -4703862675580550357812221248563278247950060424599898451029524733864173220103377875459241141, 399624826935631483100475793870774254092740031904212216798010667730764719897853920617336611]
+
+private def qRoots_dim31_tight : List (ℤ × ℤ) :=
+  [(1, 31), (2, 91), (2, 123), (1, 82)]
+
+private def qSosSq_dim31_tight : List (ℕ × ℤ × ℤ × ℤ) :=
+  [(5, 2048, 399624826935631483100475793870774254092740031904212216798010667730764719897853920617336611, 1675496702564676943328650054479287379603440146030239883754894518129499204898161869636481049)]
+
+private def qSosRem_dim31_tight : List ℤ :=
+  [5029160896174860811706066689808783411038492914650029429948903045239291291329864117664924373387440275164714130968681912819120055045959946683906813689395425419986410133282919628104960429255424, 2612193191780384421958983472776991065066931626025490347738522598863002973314292753117288928395042809879545009975658723473213221943953931330030534110972346455635621458993647813474492831253888, 309339659799172787094178880086231198378783169112928304112608753756327331383929101445144868816705803021283095270610787548796343257313410846722256059853383156282852921846385908844845641677824, 47666206722847620714583173151928516406775045721280133188002146481525313045336430624877675905158395329104782736128367185267675633218274128190266331073090123533024880161258782552886483527808, 792588035419911347565001483624984264156093802141685706768844548331449885100189492810367367778009194528712958960414031808338433065806251099618633243075924616871825334596332881511925847040, 236774540763661394317890415952687173292943360147518719101488199909341125579708647971007594102847525691238233363271064819558905350814324818525937264686281263799881963252785182169718193152, 0, 0]
+
+private def pShiftRoots_dim31_tight : List (ℤ × ℤ) :=
+  [(1250, -17983), (1250, -37983), (625, -31804)]
+
+private def pShiftRem_dim31_tight : List ℤ :=
+  [576447933505690676154827100577027626835745062644038668397788387675281711586244716260913717057413602446814264245413589299431168, 13273197132373225865548080011556181303494570036218059624353336872493321807880370339103215089086570952715478953298263659570285920000, 2813739809146316842595136229237396482813777945598270761590503912076431516711288754212124519986201378042155280153391254017550000000, 274370719045527019895750769635756900715012034838594423038297182675833117673241814706437486245088364962603387095224596531250000000, 16054938078321841727080523788373956147194431263635703828368594331165937293704691920619551298973398549943830365947285156250000000, 615665159493975301214671786643869441474273615648696902476800558724075337089728821599196572732665554490790445935058593750000000, 15810340057994721372243795785602482108928951829131244756967118307276138973847333523966758948552967488942138671875000000000000, 264819659695849690891330830366122422791206262378620079662115903330686167330071452786166189958936502342224121093750000000000, 2636910472468799887069466556942945606239205135833392629001806280072601225309518598276003854903173446655273437500000000000, 11909747926462634894266003187619872513197065350538856291711648336969754692848143595973748296499252319335937500000000000]
+
+private theorem dual_eq_dim31_tight :
+    polyTrim (polyScale 399624826935631483100475793870774254092740031904212216798010667730764719897853920617336611 (dualHalfComboZ 29 coeffsZ_dim31_tight)) =
+      polyTrim (polyMul (sqRootsPoly qRoots_dim31_tight) (sosPolyZ qSosSq_dim31_tight qSosRem_dim31_tight)) := by
+  decide
+
+private theorem dual_nonneg_check_dim31_tight :
+    qSosSq_dim31_tight.all (fun x => decide (0 ≤ x.2.1)) = true ∧
+      qSosRem_dim31_tight.all (fun x => decide (0 ≤ x)) = true := by
+  decide
+
+private theorem primal_eq_dim31_tight :
+    polyTrim (polyScale 1 (polyShiftRat 19446 625 (primalHalfComboZ 29 coeffsZ_dim31_tight))) =
+      polyTrim (polyNeg (polyMul (sqShiftPoly pShiftRoots_dim31_tight) pShiftRem_dim31_tight)) := by
+  decide
+
+private theorem primal_nonneg_check_dim31_tight :
+    pShiftRem_dim31_tight.all (fun x => decide (0 ≤ x)) = true := by
+  decide
+
+private theorem zero_vals_dim31_tight :
+    (primalHalfComboZ 29 coeffsZ_dim31_tight).headD 0 = 10187958537657834632858638289901143386229269533283118216292568615922049060696543115750137319849241219234046550631424 ∧
+      (dualHalfComboZ 29 coeffsZ_dim31_tight).headD 0 = 10187958537657834632858638289901143386229269533283118216292568615922049060696543115750137319849241219234046550631424 := by
+  decide
+
+private theorem len_coeffs_dim31_tight : coeffsZ_dim31_tight.length = 16 := by decide
+
+noncomputable def cohnElkiesWitness_dim31_tight : CohnElkiesWitness 31 :=
+  mkHalfIntLaguerreWitness (n := 31) (twoAlpha := 29) (M := 15)
+    (by norm_num) coeffsZ_dim31_tight len_coeffs_dim31_tight
+    19446 625 (by norm_num) (by norm_num)
+    399624826935631483100475793870774254092740031904212216798010667730764719897853920617336611 (by norm_num) qRoots_dim31_tight qSosSq_dim31_tight qSosRem_dim31_tight
+    dual_eq_dim31_tight dual_nonneg_check_dim31_tight.1 dual_nonneg_check_dim31_tight.2
+    10187958537657834632858638289901143386229269533283118216292568615922049060696543115750137319849241219234046550631424 (by norm_num) zero_vals_dim31_tight.1 zero_vals_dim31_tight.2
+    1 (by norm_num) pShiftRoots_dim31_tight pShiftRem_dim31_tight
+    primal_eq_dim31_tight primal_nonneg_check_dim31_tight
+
+theorem hermiteFactor_dim31_tight_le :
+    cohnElkiesWitness_dim31_tight.hermiteFactor ≤ (2225283 : ℝ) / 1000000 :=
+  hermiteFactor_mkHalfIntLaguerreWitness_le
+    (n := 31) (twoAlpha := 29) (M := 15) (hα := by norm_num)
+    (cs := coeffsZ_dim31_tight) (hlen := len_coeffs_dim31_tight)
+    (u_num := 19446) (u_den := 625) (hu_num := by norm_num) (hu_den := by norm_num)
+    (S_Q := 399624826935631483100475793870774254092740031904212216798010667730764719897853920617336611) (hSQ := by norm_num)
+    (qRoots := qRoots_dim31_tight) (qSq := qSosSq_dim31_tight) (qRem := qSosRem_dim31_tight)
+    (hdual_eq := dual_eq_dim31_tight)
+    (hsq_nn := dual_nonneg_check_dim31_tight.1) (hrem_nn := dual_nonneg_check_dim31_tight.2)
+    (D0 := 10187958537657834632858638289901143386229269533283118216292568615922049060696543115750137319849241219234046550631424) (hD0 := by norm_num)
+    (hP0 := zero_vals_dim31_tight.1) (hQ0 := zero_vals_dim31_tight.2)
+    (L_P := 1) (hLP := by norm_num)
+    (pRoots := pShiftRoots_dim31_tight) (pRem := pShiftRem_dim31_tight)
+    (hprimal_eq := primal_eq_dim31_tight) (hp_nn := primal_nonneg_check_dim31_tight)
+    (a := 2225283) (b := 1000000) (ha := by norm_num) (hb := by norm_num)
+    (by
+      have hpi : (3.141592 : ℝ) < Real.pi := Real.pi_gt_d6
+      rw [div_le_iff₀ (by positivity)]
+      nlinarith)
+
+theorem exists_short_sq_dim31_tight {B : Basis 31} (hB : B.det ≠ 0) :
+    ∃ v : Vector 31, v ≠ 0 ∧ InLattice B v ∧
+      (squaredNorm v : ℝ) ≤ ((2225283 : ℝ) / 1000000) ^ 2 * (|B.det| : ℝ) ^ ((2 : ℝ) / 31) := by
+  obtain ⟨v, hv_ne, hv_in, hv_sq⟩ :=
+    exists_short_vector_sq_of_cohnElkies (by norm_num) hB cohnElkiesWitness_dim31_tight
+  refine ⟨v, hv_ne, hv_in, hv_sq.trans ?_⟩
+  have hle := hermiteFactor_dim31_tight_le
+  have hnn : 0 ≤ cohnElkiesWitness_dim31_tight.hermiteFactor := by
+    unfold CohnElkiesWitness.hermiteFactor
+    exact mul_nonneg (cohnElkiesWitness_dim31_tight.radius_pos.le)
+      (Real.rpow_nonneg (div_nonneg (cohnElkiesWitness_dim31_tight.fn_zero_pos).le
+        (cohnElkiesWitness_dim31_tight.fourier_zero_re_pos).le) _)
+  have hdet_eq : ((|B.det| : ℤ) : ℝ) ^ ((2 : ℝ) / (31 : ℕ)) = (|(B.det : ℝ)|) ^ ((2 : ℝ) / 31) := by
+    rw [Int.cast_abs]; push_cast; rfl
+  rw [hdet_eq]
+  exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hnn hle 2) (by positivity)
+
+theorem hermiteShortVector_dim31_tight {B : Basis 31} (hB : B.det ≠ 0) {v : Vector 31}
+    (hv_ne : v ≠ 0) (hv_in : InLattice B v)
+    (hv_min : ∀ u : Vector 31, u ≠ 0 → InLattice B u → squaredNorm v ≤ squaredNorm u) :
+    HermiteShortVector 2225283 1000000 B v :=
+  hermiteShortVector_of_cohnElkies (by norm_num) hB cohnElkiesWitness_dim31_tight hv_ne hv_in hv_min
+    (by simpa using hermiteFactor_dim31_tight_le)
+
+/-! ### Dimension 32 Certified Degree-27 Cohn-Elkies Witness (`2229117/1000000`) -/
+
+private def coeffsZ_dim32_tight : List ℤ :=
+  [17877282176144918182444803823336160514587923245788966860132601334143210679938215320036963633936221462232178206507845853515198533186918558844975708086622065975855727969239620224688081837423720608818859062994107123540562007596937452835855323737242380212279938266338666614784872625787811728219905875944252700077468258887960462921243480004674115607144691696411475818523593607737984512824976000, -539230761255469131143209444305799438513776165458796456698828218169522125819396565645863747039459520437315767069481127081725026288869071065658323319985063869509571773032153452017310334137567883123520001706950799178282063737947935093922290258196021524149320153129726979374760398501207387097749713324652264441807415461490965387860106074690817854127280457697522069912242002257783148735520000, -106077245613002994594136325357251493886268067235679292352026916868817869808626375347650459574536938840218379697757254814513539956164173464052644195875504657714943005376011067016644228734792773953606575501647474485965006483590241684062500358624662104544546176433176120556631339772645684167977668785723100086524320920975190177141313465580056730494163473322129313980200595956641430654419000, 4292850545205658339701790077403473599753416761243446032138875926815075816280773102089987358088944854326990173615047752593065271159182964880946318884426140625351614962542961960323335892550270370915806908797758638492196556287026853070935686341876239134688693959201758587397230875730244499137827655248416822820085656416415072368774837546778046304295035435419738210220152465571381692080000, 282371764384600188745323646235348732263774922839587453554560837759904871797775078606502893041813852593216489528348425429066418038024056585184138683581815919853391869802871358057461457939735959405426749295867995231027299942067647574289831877677825819634388569150805940729395047771475895938687376891951262038926643879145993840213252931692540356477386354179450030672655748085150888965500, -13639731660585555891812156543631820096328093090271982742165000486540264329207013202769973002352763946089168892334629423419847413040208359758481995279445979051873438444903421720070936512263804195776825285863672105687003043678142800772407270232267030571517966165943413127395868263902394842110976350860164263428840060566591937523836592032553237286268237249410250422899912414642292756000, -482845024965530816741920587002219301311017697081133953177397702170733011943587679362372177464557946311403346121927093646477509109495703122347903698400811618294851814896950310151078886210022673992552107243712652870256710397522920731687459055202682089846978040596071813633034025780892124667643222592617670971509115900205130184480272301930204482884437371817652690154173625387829007875, 27733060816145288775046742178898223862343322522999386825788766382157106910978950895977757063052308691897442424957281081556034305029107479201971401484933900979533624288252768459402091751541960138873234016932715050009188641745389106771071670081871296250664141470096044343378977568045179853140478099431133636075256882627362507124563828979506909260175989138103530120359901941302370000, 601952161290582854241505910051865693328676393272255813995663002976396398363846154849657778983234719449104057922441844210300876004902852038641779559543665781073022653903859768991034929561782018092860398842305160825134399826494236883528959631741668256316522523081044150630167874788418002626617615896143492342655216672868774302493555123057862221270186898549253941330627319750255125, -40810613254642032249200369187068221896892649330787064191585999195646354697287663344308133530735608087771634024864453725173283298810539250910127065723611158053635315799618717425564249085275292938848217901301412071150721760994734637952883591049907702297015870101632443198987910967676725316512053988784211283270039036299429572285777137595578309754849308468655635380878795676144000, -587083047266994878705071597759637134387378174846006402394013525559405180122875327123522185867198919538750338018972967628454400562166652336189036710712390928867727459627996592370361838882951616300850807161878136543638898454467491833165546570850746776995210919294615170998366263108581591615128795943993735301024912366234399926652547536347709061737341586057551554320676170897452, 47370969760654044235427587951461695841743218742399913076990110475872518040730066601632451011827839782963409374323797044356079180920741556170904755585394791098829548886115769181728304230233510530259888931033880071167602139735604318522399099846027908594533181599243689772059764346594483710716854966607955182348700051328112506893858961657276392366127444801139726504006507569040, 463885265047510437268483285731522667457479316236829693583214131472886751535146071981743913507553421997527236336374959287103884289605334441196039837366804360015484291432542801943243304403261644911850886555306955259310378576588407132992421051395216791903616111765536844426135136020684593516124791525228183120127867712533645041966513557001965342340489284953324521691727007808, -44630911781997683281147162269896298842843421893433599024895666205788504991852179826827066377640140010076302579829139108364549714301365964641796116168640968215863667206951901857131702752800538423265390739532855306697187556072996120928887662416200754156990850957784788758252402775509375388720996307734420287305322225464565191270614241089540894002643781981113321641036572160, -303652529307199413028792657645091987368576171681286261390125229439282386053335011411920055814661118815785064341770122045639913525481147284024201417434990898401100000332849865356980283653824450588179693045317528087978728629811234868963328051449292068637512298376242750576872746114391343386689365139453789687362311727344464033210364080293529368374434086335729999574584576, 35199601741423110504764128750396702720986724637864703613848168725022798253635035918960260435652186462290953937046697130982804835040547057948214437418822007901873529684203003456378118927936713610499317788084559451904072053917626695022145636148578997169318371234781300315660409176587470237424869577162238833872799567165882860436015355833265658474831007101897652608150528, 165473189786583781929213183837788665650145443625054466529911495064513982029577351251093488723781457304597262139324952302905548895264783752125005278458853537342885202520799550990077824151717706211023130765118847146420762654048880924592086870708394412898094578907805989370824630597508760586380171870073019373208636763154064423513498016887921620130065898305141770110464, -23206163626586601216563361565151721857342816982522829272502653682610337575063957173425722862348231655665460558792772587990005864751328348808609466860400473177730815935911680228094488071358580248447048203952742971213072932208092516634584222801403167145146833714976741145734971722583880992021200716738974313100319913036069952472391071410457469184446296471476059381760, -74870993338124741116405400564961570797195372909000649949354547783188370324487066688586666070534130620028153830339241368351091000912261099976129229668394543973990973357925022433457521876970449488168426745662513805245614791482427337729878382906898977758764805155362313509254311155322314124021247049660518604307188199312973223337178868028392910904682578140880136192, 12814860594199759240485690611241367254930047726195288584736365115128739644142641810547458221511363652012018596971080568874676309582019789403887474591839699209160581201196021544825153421816969668716919686753077811214509060485048752699691499552443698204187815320820302227329983211164383762930123090273443214705692141135996113456997967364526309380663635604833984512, 27574890809671413048977615049602336631989963867715863924296709198479972656337054677997393246219645724299995337395359486622834624721281009165987276789432013912390231629798672912357023360285348972809652352838109890658232381416201397716612625577392457059739165316769646489519387266250355190136934194450556540551138850923947152625994055227982702536477791812665344, -5777320356569069262163444182902286269225620573141272771462958316121416110795841577211109356525740830203736874218551103761445657002143560393926575079619951368231381002022891001621133104235901525433779359306567932617722366271665462991418226292596491624903684702620210699722505464364175734340847440662331536370427555168022885877941471260971712381380571357118464, -7999033387821690234858353272708785468033783654121302100822808083202318003553018013509428058720367041828381697911169566081126889896344474281604529105845973860340395190632505150107461140616709542077084115719762568568459508996340345732769698519700297866653591427441675661665738248052201441059032789980509341718663221664231292685243401974048021779498414505984, 2086205518017512228682167295027401218843332091515981049011845656902991406729935606728706676849842352844551045062975735776220803539423097790234047273019185150661661351643659598649981477031573929350115792622355673169843751197099176396137864232434924015261270909452028848590452022815775620852364795176315681843426678030718936128110326744312017418989749403648, 1661820862598169594218812786895200377988348294296526807616543521967131931123353866057002117522677535157926453154138929281119548281559830349340306723016779576144313404786422596783632137231401835758743196002976701851300606640771717667239365413805171117228224038610372917624789072353708683125159060826562818747010841317085641976449682785633323065168166912, -543572941741830180041809108788972852088286353514037449009314375807629981392222745821738600384052279414573359557219664749816377423593927853934679575539031653171860835054189365910505964401698681741337114042647825587206141253854622176393722332089154416027936733769052844090942286744523158252409877335934975444493201636614524988672156341941737002480173056, -200767930476569742550792250566721840628716042419175583960935467779647106691400899671327182104536774350196359065785179356515349493402431040542324126725192177118681845451312404221397333258206027229236537101823988741983256111904050005170583512224718430046302580099758423836270155112413404011583155326582143841520357006226876973306742720698268517138432, 86506335269489604977755949366593841647676231736932239491681739469103231725353051092214583985498211285214687555161959224825225204757007493198297089328959583302263025423459786013979273061830426252419920887024118027690506534161451794255021225205527128959012379602225538554113711156219041913276582481161564054905009223729309541590515579452021311275008]
+
+private def qRoots_dim32_tight : List (ℤ × ℤ) :=
+  [(2, 63), (2, 89), (2, 115), (2, 143), (2, 175), (1, 105), (1, 128)]
+
+private def qSosSq_dim32_tight : List (ℕ × ℤ × ℤ × ℤ) :=
+  [(11, 5021549696635195978835100574167661949326610391084120391973289760584486430755512632481139261218355979385957049314941163702989260282084547699392520139671891076052719593523722494645048995439523659363084697992811629534219923576424456728269272413288567607403767880336102652812933788705164038866963969386252656889476825538999600912853322712332503433313654667046612693172547483469698104130390972838286164821077720758078079630240788478511631008287360635288203677749964866354043097635267440522661039447486060680131539693668506025731324680521748932705013509804692534556518566623161919973545680069019500315247911094840171574627523208854254465117196534867780084589537437857543173474958920094006369930448763710515770204586530755883892413294161037512195666647865442232552135181819178134954342086261188832913459615241804619706648897253427204684406321463558989713775468139486304011396070301661976989073917154537701529388471933801667418139868934705683492140892127956876781615571807601758665412890909225833114450263163345702802606787058914395737272589433739778932531509280428614581843132735837496628565393848936298132727259586273945992091163613509817795343324723667692990374372066786713880789948778835483880794326818526386151020392287835965378231696466993013264331380554714195531909111381095629639432741830372723701920077244585903767601190250228784819300781147460330019844041387586527400869935954142315968198258574385240422999332954501841349528758255193280894790801900477909240898162981732367844006337082818582830771080321932633075458836983791655119185573421150044786928180965199675296980374678309585279591099358781713799507502462447972905921012727713891038827639081324805878751225015494458970229574703522555690871668178398744337407476178647067442557110746489411944457627416724988151016912166214831795274194223727615945657021950875623716413157930812796995515336674065900084498461508089374047752424274694153001160952264955065779849561092632006024134539955583946779673451447639707988587551585323809967023662970218539270432931982371798118264386200106714372424819305349816537699720772966533970463499522772888958197394241863702977250989335461232443558875290766465156286569758072087148410151598183968558931314397472437028947902666069978086433871711172353148230715504262623900369287433686266270775448313476617819605964547964663250473589599801043648677424800262234646130930268056258445510338090706427861145628739189369077850147063401577413046573077207438886630966878217421438466223377291439980878570989284596996453385129074425484038592986656030316858641280505997661892552315994440083920356412866857936207880250324385202273448074537623743044261600134683032472742629326832231216211994136809319745760390158935241414476624310951741478089552598682110182024055197854859488043773240989626055672774616223472155635145022460242036781100335034223037360289529917477407276201353589911666293871149842607893164722894178534753162490974622918360921855108073235010462243940376800133944983060549345662659735761930692032676719812866530513642209074579207018912867403104473936440513150221964848056287507645873989504570109835561498854819669938433803850640, 94284423031931855313716288284948993843815647383479788089950277567294782066730009996920540930064840355153424459361440631131008916317539207674622769305593853871223477416403400981335528849825642452152710927717065023902355231324824517664251300490817619279057507762609796310548740012271381828609556450066227564026978872821600278135589141248453752, 4022213395170052095524671308241713767670682240395982721476156967007890614044028222397470557567535569884717356079225700932643912990152660356794620263796581590492528073773234036789854320738727790930660776805782745928244072204210852992650356404050265793742768471355153832477955508138707778284094402456551666477005071681300337069549307586242696137), (9, 3518955655420871225629931945013452043212906056562639315452385264567673821341950907284027352462501165515498200034773315167882072223054441917385107982998872752164601204374399509231754011015308549707548622103350222963321565528903123828719753718713629701736808809511828516209958689504092683739860579761415275764367391131413445507556351832767789750659077078005963260873150718469300548393728472641589209505747646465877224826961943354437772162142640084041812171763768302993350051788437458993310641936714327831679046957970304835945851062017253916727649322773599710648164079017835269443917595097694467423262042691319560983202244526752798623293461385272332608561023929074817049552833564095306998115452977011801642157313655692857859251877089897776157932580072916100418876648861662148395750055866629621164604490580350144440001315997147140725031227806783262329538425848812731314006685462172120152116822129890068287820500421783764611382474200302267347825213955222649181304215066525898135479439023443913338631490131502275870960398333680350117851548763658920814701587862728363390229023723217161816606151312961130247261978380613829213318087222317769199791540496757486990072121878515309259880375161012074185730505810119545506366233715331842012902295828580327221855221715760573765255264333488207977429591822714601279785132693144043646019112025027608926999635198678860749983378574185485282787089366879468075164667758716440059056124856295496346884528611667765779524032264873335831710054663448361296802689912327857991911644750842337819411972699665481792811766880389153851911648750628833467587362645545767831126804408186201342379334811995016216206447688263460351552028450144879011514491260680300231877669202155177358972116264358412453050003984977851583734883229278670813052404629535003818070602887177177696021020600112112632062298593571185038992084693389298851630920864925672152418549797958254438859956551969942293001793607250391213493638364300826862360576230376975957167478519734257775538149167741411897497001137499157514080407645981000794761968772123781617752703118966402744868925071963892676684471259409221306553962759511713250554550870331435581338537728521591180919401310491244508018710553005824843757030286307304802903520898670564916935753572069505531088198866474777901623268984926133127963382654229493592255731337707502861188545880683136059902097522712360401125061768555683747459368846204691969170465518236467017471681018534293406112880, 203857141897020854399314745271087411225188345467540809823513856037325321305147925342837804297455772829801445706612111001323414971969314686633147417251091125209444941763476511935896556368563975046405768535304439290331202173939300759109798453090545282348136815024847963277585898013197461134876258596677886595050289489998075445938111648919072527710780387645758951614951383436544945867475201564463816052197492705264813916743198030087152310170114955157127684030833774851910224691261086120181129403421524701344244501751814884225761883635207367278592823948717986095762371332594529966711145018969176982415029435879430029375918768516644339553733864694878425717691596847965578841705794016517837129, 5073198097303208007586849199262391948888255981349576009186762537461792892199416344886591135310477324500547558203621905629815926276315961673410399725330611547002353970022442038035781849641110303318273421524743182442141566465787397799495078229869938862502912243261676278324038384080849556606924809882638822304392828989708881872964371583843411543928721088737987184229082826858339330868663943874979022407150516396119563132820884868751942024775798396919565134691709728133109539397247862466320755284627087485704366948086731054396114835251712801256097859765940912822991821304040182358234669671132605832822192260843860970221167216968092687769767182635769860339533386352969614769796042789566523912), (7, 388592110858009648911676979129175825552377371406620688290877666198076991454643282221289180918980000814983143032066464497677463905231220670745845258037044301783535920461420709936702558475463604377098079315748931319065954034886363907641797383834696866929463581105794199729295710478481537188992904960005333867762270734247636948362015533882400691724280009008487541599713052375706189122306670590252433836478943647875289291804000044535362528837384743354945150367151680525537576603951079958245940363089773458305725358100361046590991578591054666315323356165644526169673070298245504066764409640969611208385816463394781937590297994216089437884943269556454027238924897899582611328845270901426637159953271111824647078711848252932007837725923440101820017413054273017430588294544104811413612003073967228431983936592176893656119027516452278883946730845580503723519947837572066631441542399809653517356742901718356843708252697534787332098530641256616575683930693806161949449002424192757226676044664871359623433944580432960589107107038098337031711072350015451342128231368269820563228700357737457282043782834440443690423589872294353492257858857625913729004181346386039642881045222686045038747200006391118529347868095740189438424655118621467699087840207660060668330090379452918083457650719970494128708906099742315064582841230043733681028847025967907886065854629384018623262573357358647883017364772789720050893754651232018270216338448295970536088600511982390330671759947982319053981368538620562711457768560490241659614610445693228672751875260126752901756669271812443249731024418147682432092350653680619630547880839266894179534920351112455360435667985458251788098650235724894916051728556947005564876205047036400065505312992545703280693450436825037, 533629438130086643961669290285979378910469097500646443950097607712559284688335219026178631127834453018547894112178361612194780709847248860777008187877330979521954086053290945126344775197508928366099416334813261060721985876273645290557486235876758830324380786402015234698411440679864458253458642300644997309909327334195379532304640798725779323783672091609943853246647010361433250041242591021060338827073236949042011357843802905782506605029505679734684083056234530904914988912464828215185640964599190622619209517148550203339697498563726750259056589714161193008536748796000543276211854237471346589732597546805369927366131073179491678297848615038924879559296700656977531637437085882479809273492654976681165703514080116617660848308105958780338946056740994842983801271639549571867138164047761808008822763585748409511372658962375371984763925353142760590606703280512909559008349468554050031476898671607696715938516091164151184306815927947082876362614337908083872010934170543876001774421248338212090480243061196620337669218521535241204253302800, 7324086987233735107984254318662189625158773436947205699587216833693523105750543410379382909820008861944559413537735563499735453704285947363326742085655550494554402712277903401298948076413098293904489622452008220289446341894780491385434441882576671683517953664270376032681821991727531968364802552815465717792578220040460868560526725424660786786032053227577588174953595433274818213961348842453447464656997678706697404211483145475677179779199106995399443586046352077437269955202029967566670621040915330630053225746048931053037578834392183795283888155367102700974301692422438901546875540022710016369706760885678177553759959899088188938067582211933680805960606582037895301314305911079937283138417237465060627539014148996068764761705614115584892282748606608546350915880477216168564895601641673335372816293853628462400860191107323614709431753294046805696218908401266940400761063277536701753926061687596059776113864370147644720432659789975570602027812794847833797729111073356656913761845499027881962983982473779438328266239377475884232161737713), (5, 184813009660569936882017337540798402571754279625729261627006687416225686714025926155499230698675539768027419578300661640048751519414122851783307157104296130474688706518586140558023170555187416417631918989263391922993760433968101007988459695839197165114997733561203024358750183405846570245946566253451658355971120711095575701214314650801452034619947884222833873401862237113014598070140785367489879207851877437209973627204421905646095079870321836331208521903505865449686497624231798886983705479710013914258389154009029560904759522771708679326656850245327551360891779639536855052747629747471940429177934162802728481083181624282208679865021387708896082590445446221284216795194190967499057153402457589494909462027203980403248028617466025834518049324459967511637639182690001069129678805646291721938292464000394521695363677454354794849660199783571447425197152267517547201398677579142775343382171064164860788242358915182615562895180824909957825709706034390415242676347893378085305311124120459197626694855916160012825125404065371393827, 428634743997382270229920947599727549217020352720227790446309686972499546690856557642207876463103508545903072723500606398439307231697635248294999069119155911829226677658434153906777959868509704043889757007251494536165117817368199612608803969419162370248403076977294078134524169041152060558445269375505286637284472203275453913936959879185903241784627479271091279320799347341080957605056688342844693741563385369882260569917745866656447225381452974603091186057185607988631320701234129869253576193905608283503973864686091974332100338894948108746149129050332606389031462162997615540175596136357314995956206490248576626097112997236597278081317341769154602194295663892675017863888904612398199974570430858070094133727106892026310750163531044702103759366232819908797447577060961980469059978070930922766732939513121551687895151920147145049708512557283938510356547602370996931175141789999320185024849876221397522873068179730570304663322389229817250724233749253534309765967875648064532652362033924895351761163511115436684306668864049839697462167536024154871438198154773652267075947278828024628593220973393382359410407448029290603311118841807931152316572377906571577624600203298406331987867496448023399804584822014828386624984032904454971584509075479033515299957945412571457390299693947478364378800281449775986744789084299217558004175525033211010221353062475759157454985877653765477872391163620753799, 1667618768251078704682984814204465228792122336684756033754916119316829605751795738416914070093098500534997965538714291706572848067740293013576577804666445046341276664632546724565842991453975722082859236450448672726600882236559577791665205412177290603168864946629413914585854359762390729868424232523647376134824757218485158190146165448257469151707020028162604335414600711015778052007800866887158357250093190788217393952198146374168364200559086573408257864953248100041137678061451236922108341659219180995915128688790657825340511063676195995160249263559824010457872960603581557176958335470778295617240098234461506609532996229472064809266836241055660766428191602051355515550119994463917449282355009862966467560109438777376641071475870774957028900133321488869420528613690506616340226094505883834776424882975444096733977253297386239486431206806615041998743641235900552005482688100468721135345080970270723945823059741544037583645167185933924849107198197342348196468889849213089726767785696326171466399841665939504479009108036453367510226231616789830713066344658968960918037283187976713245997088916013203165473825209670152464034403324589555798309607343558740256364509869042994803247139012265357621644044416214664294689846752145280808979414685170653842807869807540783291897761079670943910403682006044754282700723874698594353025594316003724011578826450136974375629726393678383683988517592919717400)]
+
+private def qSosRem_dim32_tight : List ℤ :=
+  [43487164299789634084665676107352435929812976068698624464242925317379396921612107879706457697305956766027034067463676464941959902386805344223924103977525316904737283574689323912198862642965923254363684420665268548539893637301716242598936335539069522978355864187206937581507678264270045297647604450482804638721307833924754144154761046498680295865262223237220868917919058791459332218959725064245382565591027872371568312531590632321788900037561618475955231733778311621009626926133938321357775631772270697918283581800559375141184781351278565752531003658370242119742474536629387596362439158955728801104613076099838045135836566325365925354692139811190119423155176827153348036677320910349687535258592750070172925704465054874988120155654230932424843816810678867169896076718861609965006978237807523824737368625326903003672005416815600437225566096548436716438866765162388607551678434760886981920036521614014840375322543394708632130885184580438702480573131908743138245243573087999832259225070189110658559448491970586868095692015227060967995132905378316972615335617713755754958511457867582540372832989201614183752903949205876902208922985657372949136697738416627817957627563315597090802618168783038968949316005840216050003580592946800075502883043769337067193738811343303910855309621006280296543907297378222637132621633797234881995649014008136766150370605300922985642674550465397490593759473454146402895310721288953714372123345340353081137681606517421918724310311693417664564662884584556122853221554166946644148687755172128877873164887445603884270723482732196398018356996465018416718989139394385254334871361109354512629537247482103385637677408194641426888455285805029094688054901687501517467103539611173241672787146232598184448181378930257218896763395902950199564093229495783010811831737570746861396695125538239024374494778367457145529906234863637704589920195326980801783775741664815757676574311941394397243920821022262986713977449050808188968070442068650355314261004731736596378897704449791199620482727359733870656379439541359976409623341093291457889442399334093086338865740597502771409958948714574530764039910564361645638086927168114737845107328308889542692095647027650800603806981156962643224860350019776253367311782286801481668472625565793494801996942471698020710877472049675253061127755506200828921431212028673822146018406975973445362165782526008062306375536584196616800153019599345058778909093284003254738743362744670030183039922959879920770883014503958924279573055394160064850722345750332736791155095700285701082913582417026656350229851517596001371986590036257529160403489507599607592916123926920417800341624961164622200512392513819870892261378824158047689582608249595331707752564530649618908313844199159403886714054186384304154399747440291157984734115227555658588363998342153755134400879069554673626436569471790684683649380228096986720464452998752910203985370036279935772796711664594722541932910692696734692884398979982092253092417081076440813870056490898717947172879451679243884538326327150860155485815340112575008140408446785035680516854426105357374686132661685495837623547556061532429901776118791417014861651694289821794419533083761707232953435076488327534985353789401439192297806789098079035636357899857697220354605723498226891049131868588792073166726643250538429236756809468573204607820038088538117967697087977117290740342557877431561758630862566308090949554331239759415184629249259322082569118726411891849144969611487400161487090171964190756779848709077085193812808017769651816194788413022501564348666938619881649584526745010164763612351129568289414297074350889518991848723765639353384803691208698718517242292881810966340230134109383030322528259766140307382403028017805883118615155035980413842027964926782381820758596123641143353247974395705125612722137346926526926250632619373379853361761609786377624000, 23232447317320613752099041877940684066697670719634311937202533143064631869741906302071091300422993323270757375277432734473970947416498725162249081700086147692439390685158227759414834475896366427911287626264767862728220948882536942595845305945271040016750890624230290517587128881799700058044099968808752836743438764399825449426302091665780641752969243674142873404341521584842582463210837263725085311409412341575006737466591730460523227338613184506367718315279637626047062373978538432739174693117398270341497541770745932211111363957320529789294244528820572608489203560467816631551102136087370417163762206341582444765726322846729982649632318346920970874491124771778866222892894593870060632265367113351656284435878909483676587784771533829492788930679676287334010440867718241880298114307913102002883776501484131489364773564402421090033273802693473263511659844793984093025357180226457517677307603201278864207207705348197883955755995317780462419859588940450286863142346965643319730986786798668699484925347260969554028711985144047040933766293350949691947474390202160397757667940520612209160448883760398512798530061063057564831993576994531790606259937527691316547290311633620001044039018155241145708520089201607109821799815902563964251757849058466763074479852912700914409486989617538276872608088452648593692591341917984248616246623395900309507702298785599778774629565304334919015007362572825817282800915173167248461041060619377382279401105038873095933861257777524988338167019205229910329104716505701350810838078230208997380349867314996204889915505695030059269260412750991123265509243182562605024218963151979922068912909670042246637537218807038517793925916862276448108288554323155056382831018894944342960641472031038098964356482628314982366913261976738601378990034750616802907224977254846450250199121533059901385459550067530138601929031517090014745105178095527553685858352670247545804903476923328778403780681031073857444600299741123840994142862178800902924598110360110181947105166513596755254007793030826603258685191661312092892228009175616470550880993963405652391006290797362508260378825145537262990106971496134788544323101525970898225720773702573560298577396545742389276182722872543504280305335337878177574178144073707293910848948198991400559371412116069023380471165435195595015824962137398059309018377252395583856589693011608806275396344217419288652615761426485477365348218185851063266462373487155629347905232834247201671721932934532709947710116790731056803445522566891390596682558845348189307171905578143164211217882613616200738234597815197884282313455553252824599954107819351858638207314333797773550719952294996920628337365030159383463535577272166069917471806239508743495486006596326987370934643155956241838557706440027469766803581920259670251553490064136895569638431187811838335719890243049414915347506902086995001289577996520325408204049210755858452393466275590378818507386948305200170252273811302817016845436431560506092329169143508194040614276585684975641771674682537443806564665181768298821087067878091692562543249384629714443458491375186256148513620134757589147680912605590408292622061764822362331952925645424007432147486475346505631806593599366730924547915098868041290711742403880596685634855630187956626138326174570067247763812201838252372618825262829590520565921239648451674640778927115088090137439408206863485594382427945948287939527276374232518491071933686482639747832926596840373324337970733147034644982394605533611935278870038387084837541970812790598848829177079244136783546423709705325506647121492830640524253688031746425383985202627184524895782605157654866737201120672748180167827821548890629094532628202050779294320891788260226240854928423296938424445860485150771430476359740071349711344851716756892851724894672074713338222674067378635248926165438695116628546515058355268374236633006409400000, 4237190640807380940634462296067474516124776400327567135750277976153186774962617055170672854536098101487209571226766523228695693641331910556356156528694559919453008597048682144076911874160741764338376091881507788987037060646413359165979068366381903795367231633310522006317377021975859339070151529534068994305804769639771848471493563563860244501813914989300889923352370430388971137560762672454004572273558857332379222901031871263928224480225212878412135879602779819441653069463266606087009205300214747622483673866018608305576468432910829722339661670556892255401042903546454718264441561866876986560494701378869522581948118029976174041684824537326590511582544420791688273567538451163608061322919083192954249860583180430226438251980271781746620312714506485094895319794957307650967602090160270128815505235324958826654307178870273660400069620687033377332915469758785184735353328468257868428363068295472577487656679102016783241009687653900134603567952648717022109565312156414330001711831409466553036785539473559569507820633370252179714321339400418801104213703406478533083927350830777497321537659001913763146813557635475510091463687660859130025020721018099802878107704340251448109271605829215197139744842527961125572981302734839531975471065879759764350973993163681839784732871179652731789695713397062512751031982878233723375232930526302936715724222127166668198035134927522976994200305970294218147654419475596102912068216870435291655589217357131374223115653304270608828348441917476688639312290293336815213252160516283593249158845523473470804969431944402187494415744981607923735001124695688877820964381316262409495631242078098947594275691160988941047829357933627475700715251776617886502656457306572464835118608516230105558431196883367593909415308376717428815299350273471690150090715058535975733821586785149266397192943598880611512397557275801954058000309649782268664779108584768503585132439500910285696775340941909618225901557900559756345497538107634827849151922599402118095909116256080474824182610021903981367105388348438482386589687757793469424709983190507359899456480791895068202187491240206042275666023816576410974578179863585828912116362216112419960049675581196552282802977461027778010899378807233462135848253121235231062327952486352075479049152445896856172636702529623688603229961641819301761019874229105933774038720051161433619285075863846620776229338759636042261919023312145435639051132457503301795040180183212611690099217226626748972203391154383299880401926661824116711374375560082283245546298551556618972704816402542701397844274132470775727190221834699164569374266461365276801230031693602037126030518908862733355342334409794232658059489693282707273634636176873039964878558827023043053012921908075473686301305816368871146750933383827073977379937112238031454786446712470360911623346598197949178070615123724245727456706024326575664402984796259069386526584568169039480178396006029752390832924555090500840790762773164115965521596119671851131941957610627411511753701913914049395635668437504250185174606686326092522241464294249612480944887189497266460872241467415356041168804206274795850352903091579174107205608209401852281960436090422896139827261333637572768753979799865145710004770182989067879659297585272532427099198856360687974641143085524568783455385103615181446183515621135404178097918922416402518227000709014794061570550802758126318912579090151286804524637751434338361052234687971492781073947790168040302461427493101614156317897073252825380942741557882886675429331007801698563550402425245238065296445070077626499709826741988873730846082194640621169352019580929423417736647955946702544842041713763239618799005968620824729887663601750113901349097635117248208854262010476826961144234487780468396082991867339898119427766909731313618448510104516879484690854009719580790521746540804647839433198668051369239000, 650739317923362011393206854470031850032803337785441959701504779094889279631655456186019981574686794786456933124621377164212393263274302664615819195722916132724463903682106514387594977326374918965258485373903052354297213224884564778444623464688433554590657786377735701840989146037477793369863737971732063204281749221471374063531977986392100564424986901069419187935071438361301731401902345314706615883581937138225476213147041566956046861420746508458412673360745716391047734628172410110633416530798892753182826146019513234855676640493192302605207866877479329367424577508100373155540459186018509701095653842479280239541115097237308693613602424251627192742137346764576529488204033345600648388637685393389603001598745950967316470939312071113126728906739849956799470501860882971520461962338411283181931818972110958760014620337819043155666040408137031692766577977282414971716968085411887261397418503890031214657392526499546403553701269627239531166674878540278777584390576981270796472691551325017328582795001602944778638636299271336877731832173333511162107320718561373774086280638140643932327248682861824452362910075687432340235644690947902627440017622135758122305375831389826550362456005314808928614790799627241454313269280027286927285858898986586305341074622334338691663166973544191186269012114537210861252809013859163542713498666731343923963192185795922768558997027499299071040647074036571779636130916772818193120739220450534906679233114346762466523692877101241655651624974133067468952098009494551533295677507662307275389955936998752470107740641151587800298679502878308664514919638195501944202430521175810886957253220052852776861136888537900587486283939605965770050330346609405850413368746133446934066536637870140772464388984254315739996988907980417339233718876995480319529657435000198936324327698376759076117144418814545569919710547798890635119318066467725505651014012097336060682508217364984435199807349344265375235897978963191916038945683620744395598255202170526661663405793916790288359210343119453267945875373424548535196264665658270294711445178130967244630452047423798884936190177442745503955725572214951166861113717509066981532129056798332474957210141322013815857757532478483716343807083351531927155040394523235007296432842298526610537044983486762505948331727986462065077428290982068828942962832595256907974420538147013190097676120817465485494789580382337879278557299854855462427058625780109208811395080680588017950278633375815772973398159238181017538458806954505591316519060027760855579733415650279473687231307601148390527614087918265164800388739094844272498266644461313141466244045901038690134523816297555741809367266566947382350901510542115691912896923421234187954231642117691191977115155322068871288255221600796253413085846596437399772938741972221285169576235186142013541727280668917634089101060205193478317621870193492995183498515911756142348235501453837323031633030767626142605464681717333627645186751320212193934164347883086081548057271044233742426029140611369261171881877639096809078718246763740837890474161652145421306659313208947672047350496191212068470341773488547598656869425246878384529200173349619271949361111790881943305450150019821508881006294146524362840569817249475837720426263641135850643241502722391224802316778744404257187201282545940209071034175927404387568709277109841349526916914839084711185800441819745605051321923968850489154895894055463008085471623631998676448184392746666064185149484377964088918304327471796700659381759424693933774626214930616109721333673917494184356996551826101468175361069387737529361373420383527752166406734873876169619132483061319478668475306810190630028528018364291292312855058421853543705257080962131007560899346169411146095917659759790688940710471005412317575639735254772524127970132093159749340907561875136655601585990184987459738226773242653390250, 30780945457720187855280435119273018731284693381899814157545487188880651892771420615288380873129871830690759789751255918819745867414290781952475903999432104395965769319125177519769426242189699671420977785738673846092840807873173101235734154775636836314529207022022911963353003908080059886638419873849866196211596877390322873942861737409838437531687220758567996646477452797240950862856500190854038218654818986401085258112609336379244049956166725500101402579251448679176073185892301242121798145772449622825845482191109249454426675432772867046103432286882973041985140077287605070971485881722394494392115335312593218435443706242874334159809302549652093672728254191563895620566599979341484117870844222018711346437137318485761425631131689955321247399673453331774533526838911700080509010131421399977651507631853650944774116769642474800276070900632895190421446142430567552497233715270698840021119029905175047703872456779817378912879953176964411011773403551415049989462848437874208254308642762486885323907013716413400624914372008086647103128733737831140620868174548008369453398739508044021279403283933134594651162232486455431662850268358330038380563852551199639165728141899876153190058026850913069168478477133084875628217156668811042934783126398811336402018192452383570668576055758055609391444921713348876512850483906104522818691422125272916586604227086571129960770837677005934698011979484292678675765249181720888255805066462831745413558842236122874633633689515590778875497609445390155081522274803450134588134776157517187862516989862348285043482281377844651007660133029679523099209692348277575701830465393980060327471363416662160756818817025616304203325972465936743980688282782605571799877340092249548827664844581892176426869082797907596733586983557744593762376091799418940496822935956447906876971644531585345893665343408445327942249907464956785010329893331006555208426180688165208812296002222887384591142163521054297628107547004354482259974354158769534967598874968459238674224628293808497656123462947932925837764138876084417647556506006554878718921847165454118319108020342203420975168654498992292694457501812414114506885481768565384025824938980028269636323756960055068474705326418348613256592949199943793695844321812449123470683179172393825875614639604512060815696773119186791025759045158270231275125647636833816879955640053569483109892261429532001440155943669132814050097149723475116417156086810781088896319548568392577911540826667396943756186291884855370306064328365665516856680955399216899385825165062914426066486830358298313191463281223901440136013351620495221623659471157937746703527517249318152579050600396895462186428483694109359138422089542638755122183304704918441071058538022489002873750857086199277110664265675758044407621961184985709183610068977833051034648201464380281457011678511733005551613059175130338046630710667528305101886495410796819155903591901999057254675501811446328255472586787026323061073419226225369339343071250014270444205109416594912626177813558202861137803621380753738678834794000465470951325198541831737639978324028874753242726562431612069231919073127862409535190553628915785696133409529063353705221733334967285811463471093319018404644510618903437068597779462786457828869044552485081195569382087207161104849080697124646034911331652274432351284260768959170061303899896314257426365949345385990755097039571766152836319935385312246598289460667715378241827462267534509603177548128966386734366384605391087603056767892869196363880252939970922632934187619132209567955812387553238580502205260211788120410694626255366247560226579170309795631929175309047970150998714939942345466735746773821096320420235885501748028363682307124736101736792762009310117784871460659586045479821027431715009071132241399403343615126618842966496679208359519135386298366205345200597593788334682705172040584462553825, 6486451626651381244447966198854711196681448392699338638485748030752698544637543407585876836163267211932563592851761399407293357865364724224910080036394081487433724665649518842880239466234473729516787221418137902591422067127196749268226421289547971483617583390516207787041553866518233849809377449953618353333435107625735278277862802363048707770734704975567457096075854089415218164729152741903886510164842333760342623212225659788811610133169624965976449611613564896559291060367598455614565036523376579904242402268294671773010943304097354508600572351370321505573855080686853225941630053589629789467982706026753367917295175827116832250138810917777084646061713370918572589649178839102718937207574207917402804759290480904237285294795995786519334682793350834031289660444420499357119611929476887126356086886247969765530841779674581044906657350565690782684148036705120409155760221179444550593061010448157739462451218318050681554460706892573295647972508387680220676877978606212247386275778933396343430771140428564588027122209013659298301279548747764216527820907363611642025897264788351084803769123766776197774004708788976146152329660631160574198804959528037320576434318909382623957400807430894092324453239112942941609835020639878499435055403006114809876940345874533712986763690474052398206435264498110500210298541371144214263616917251569410053195202903940493059111307765786500294906988701730227174383309165310251590783642418863892172786334243145126465683970935318562582046557824986365867696598917802582710716217625472355963644173434546905731900479206155104195525693257024569698915475178937651947991426984336468082461668947732017123820268879563022052905858448515126530639712487546806005964414174932389652557282972920033857773869883157692032077450576761187471157428133913154655988314859835480447090303377682697249043325154143203726679141073777344344513922103550207402648746384960445510039437247672519335954747112889871125972987289879524632370303114533020410525166402282491806980548574325578094069460265302528478107907742814571383038738429446988666475043278677294928932774971338322331725745864385768326337091352991682075365364140583498418349078939686779895237664221280735315497610435048642692384467247098475254395465360340726856086171711974716290113482628108860216927714260929474645834244011539083947612284531042002682207104885183560329927854902194468761287065998235313982377752371419064854795984289102628689974834368968314356387802137976447803129069326385972468035652898226904790869476600716349703377134068694325203300094526270890790502710587081246057293523222231181905543420054260298841406526414296159180485305987053013112795393106211409299916570541439610051963399763802333812011632752890092715213299872321279455950590838999288375129205536666072198794708508896482981705252683785911852529521737193981454230902826616416529786841595876179687766615888396684105689257183592568392149760928787218189502179051405989606579312231177373044242560488327585995551767101869006118390535156524639193775776203709923800088489745666145363892747968646548790001231019133520287544119544214716168109141192084590875575355366825709686691925019711987703172350009142364413936410698534940427765003848548489182922410319019444737987799055884413708070669566856179945785988447549138630644704674477492537594937026461532980687080493471448356047118823312742655889653126735928809448278716338471292979793119869951665832068022353649037520916359253574800545682043726566531421070940055062152622570179848487914815871586693238932551111158539381119421644942035998034679573537128102881547853111490169020255837037205153592431373248319093972594068167652867257766574013393542331656155668638835325882410746543399731014513589236688053377531633780979153329426232816666958767221740885797157464382524261242127474530106226655000370788405514133573471400861035998380, 0, 0, 0, 0, 0, 0, 0, 0]
+
+private def pShiftRoots_dim32_tight : List (ℤ × ℤ) :=
+  [(20000, -265582), (20000, -525582), (20000, -805582), (20000, -1125582), (10000, -737791), (10000, -967791)]
+
+private def pShiftRem_dim32_tight : List ℤ :=
+  [28234881504651757742947264594148327192360021410137286794976994410683829767814493067871715406090721812442308609891288480625691682847224144727631298446567378533564410186871849733296963792137945671623756936267554598107983469326702270791196123722965439274207114959070032777252921054754255000261737966211400663973361422099039980084046026439343600449477600357475278017971502712483218923091107169330019486715581404661753376428032, 348883053260031029449566374880902468939772828201605045579875789052135369589989173353087122298080294647359920591051791423741263549245590430310619685222681299534080198927545419874632565915915122759982655918312483648609250626455913825819015528135324803681797308731456912905621084704868702744458204801856163103551504813974603512562300976032214976644815481441468984024488332981510768938485899458063874948763097110421457293107200000, 109968312093497958193000492101771500088409556353353132762568920393456244398303773254689707128629504955881850001648653902075382476549740711150138396396388075981383356412039487518041844201527574645037818403446358117948944332499481013833021813898920225358263429899383030845435361020960103098955318989870635810291050794398053571875367289239681713968345308322636971735397012546600166093682873531553892885373098456185440256000000000, 16896982206619503256004752147060976573495583781144669666689027862437549899732569213164770822843859432948667070627021433453899668943648997371573469297617749927280966245922717298058850008687284711372321912002368725631505670410453176962695254311073122956012666779539471006383361351278964210964953664460300655070875882767116780481005243197326213037927136641885587694227935412576407405064163307247431479814551761776640000000000000, 1680074884543214652273502780151046440386634297160491072675633930187953079234694678834039563662731872900140513800330031626380592576636556360242281421511521673240983250949542674644740301792616438469873563866330190510713330107674662189154690290272724106432112625574656696999357777314732470606597388596234389108967427673541463128271159526420036647127784337386279297472217699130120083757813600822539262881747148800000000000000000, 120963754973161990421478428484675892131512612542495367818389865497017976033051456327700156314574263838664764906184935005329364359170504785464831010437920064837245014436950653819638913031324994118657758504506960789332345873435025441383392911264769497936839027638717839962344698174498268856770919154372151767002975384624172643890264697650529573421283164718180639545686540590295818252910991757173793873510400000000000000000000, 6681885420354314081707756996041216925000806888880782888277097610298286653754769522621072932991120253396857275452519612004173467593778327632673564490559560299225969969700492568039503783052940213305704948557234636210134402680381565641636247956017445344090738969118168998107787153069743336583579511196052228960911054970090277478252093325584909875933149970267479339607295350674848067595041531372277760000000000000000000000000, 292428051908480677100166686640778246476546956714357092814649748811571484966369533510774322125645211440937186782214869539918253593924374159814727074740061011328099409281635321743881219453826553028640704537088083286985659474634845300278823672322621667374065614640431317081283797600846489475796121381478588070122594807342153213043820577729669904036965337601446673473329579503020055398992484556800000000000000000000000000000, 10310117640275823597347847075581984658076049075437952466713865278115758611827632737696691762546495193503947207441089489353142846738903813631895019713789366828505067836109743574579801245843625364920203395481606400362909556277946862335895350092725674376981364245413493635895911974512679813040149477040231628285286716510665621301176542179167106089834368698490144253589519869980324051556352000000000000000000000000000000000, 294342313980285867180576901686157520537918004769232706323343123403194821134547271647115986475162356779510711102206783087547715206524589615539282184093455336529714721459462050127447448053045225753454176228979495401489980516839701041837557543363598224665150430597249711508377838802383891589185174135276409953073845538114988153842624950566745712244048013649642730857121144794131517440000000000000000000000000000000000000, 6766216775503267521264819570754169340296972084597336556754860133794388538178967562947419585849584067322847649770764408926747614754238195002298401761273138387208646704898893447411906848942167341214967905555932351693698112003846444955737236881599569118562785032956758240984514745846591410360669870467963725008535999284284124845019119414479622290045150553930882339044948473896960000000000000000000000000000000000000000, 123040840627292247742785273429930890847887160275962484008382805114911757768458602894170043018051177381199251460857099253684469815843489046570312954571208320158845953130502422465248155688135307892043304708423755055840064101737215163428742341925559499492569864281863941804148504367824186925890543332736262871998371671760385362257487537096184034748120870470977214881482752000000000000000000000000000000000000000000000, 1710716936882487287349966989700854877700894628858118609388737779133361847137321445728554342568886778238810570130060763304602042411001495000811948919146412691934373128073346192371396886221743181582913009979502298294718879465888562249723043145993956164729215146691035827769602189143594242534742817826222331239665366999086786336172184485918054650077632623151236853760000000000000000000000000000000000000000000000000, 17114887076894410659463428969107494741816984302036639972102826657869132759643454663522348699706089972387368146253073409309679830474808178803061589944784658423250971217988410985078133548128952929941435680187443512035455575782514124743567214577241618569273532089932646477194646743493617033034323636279372564725475322418487068959043342451392909016507701029478400000000000000000000000000000000000000000000000000000, 109698936028746904439643493893501429767722692032659706864699600789665826505472584112819658193415681630575158423345622359246955365339258459763717394641229714178955607383889133373586350629970652809135096515319031463515653648087309151924946746806665573085066168722740935721084374202587576444243964542454882499422445497807436280885708538821903669643655168000000000000000000000000000000000000000000000000000000000, 337915372146443769444359177213257193936235280222391560514381794801184498927160355828963218693352387832869873262351403221973535956082060520305848005191248372274464943060389789117106535397775102548515315964937961045666041149068171071308676660959090347496142107821193509977006684203980632473736650317037359589472692280192615396837951482234458247168000000000000000000000000000000000000000000000000000000000000]
+
+private theorem dual_eq_dim32_tight :
+    polyTrim (polyScale 528408388251586933839261906185175802256299479040054191646283518325355690809188186853634353574547403320630891744094161832895187379280916743928416858739713242487516000132085471427909529195993407177500736326971537309454538084688907793321551067469049569405065362609204566101682017537284262384171987714392384363023849733333015474714212571132012277559589267288478574267593016743587687690458473273805845832338726457781941580423761728696981031855203960840925936654158254663047877958260566303942464008673713952077351142265637666655917311839448885213738895023962307575447409068533584771384139782043473341324814144221915924423837297456610373724064530294172353245328339951196251070332714718255773294159031960390974647889459732025183055748794499478182787281107249840993652497571897230076928682731177937859724919167999193117969212569955946192824563645826706791778086105841454052815148769228521426130756571625038864848047063833964204887631528321101861657327923377626951171300358155312407620886685585817938719511685367599022377944605049820618528727477040651328432441164287700928009173991272086735018786927193285849851864494602954960582509371623225731469101353566797016817513089253857853524362610435597142861497488625670234639024366084175748013837256705599789012493612227785939261873285830952128779605640992021962190471602785819020394222748355408599108187675238908063530694066823999454271176328225690563258136349752198234491233913067672913511934088955844454479626303217709907036260835488981400159310260906293159374420440921658488859414904535633577835300844981857380759375844538390629036164406220129155622782282057712581436387055550865510491373337063408489331689008020337249568364191632174405934610532687379993653305371579964369521427607507937467414489084311605847115119634123775139972327217694142301180054606817636836873909988050742467784403075213443899597292762863865253393126269422605494593855803009670690728742476752307372456534387463348796560181109957175080119550776518008272586177166502360993225568262419995259072173661620819366687170908741729064745188215591990654753505443947708775005620138865989974510641080967973333643707465247851172075376032995534539972922267537361632778492422031066054967122854212259051574009118048904368122131479904258527844272742539762137916426621523573987378703700464966547785614744661521400643070420232545348529463981460077748643693996110461490715053189055636612213654817301144137744755687251944706413725757996389470189173771818654120510686107102892366761831078240830485560656570699832214685826193100609206012275739341023076157699428546072542361952615796966572170692238110164004974003210840970358977922029151986822750744941978628358383674209922512456979550643569824057652919603717610934411776147649856961053211822080040240178935496593263330782898138396253522380772525056213237200172806872628792981930555219379774383179431585819415229435083927681515249624095833812244647450478635576866955691969607805230174338127981625252923713728496979727662174002575852221987918415405668138778930073399241244852275297091777468991233787405867567531433333653102202750543250935838386923704966306895126027688481076662426347042875034438534508345445537111470689533939290203402750973754874867119402438264961292249685560986032773326186948344291248695609043064476948822512181915653142986930142458325322836161343673230041634362687618550848865404169896060914450371360884874676101734912928518809687511984434033944584802226450691942458378467629751641253968305 (dualComboZ 15 coeffsZ_dim32_tight)) =
+      polyTrim (polyMul (sqRootsPoly qRoots_dim32_tight) (sosPolyZ qSosSq_dim32_tight qSosRem_dim32_tight)) := by
+  decide
+
+private theorem dual_nonneg_check_dim32_tight :
+    qSosSq_dim32_tight.all (fun x => decide (0 ≤ x.2.1)) = true ∧
+      qSosRem_dim32_tight.all (fun x => decide (0 ≤ x)) = true := by
+  decide
+
+private theorem primal_eq_dim32_tight :
+    polyTrim (polyScale 1 (polyShiftRat 312209 10000 (primalComboZ 15 coeffsZ_dim32_tight))) =
+      polyTrim (polyNeg (polyMul (sqShiftPoly pShiftRoots_dim32_tight) pShiftRem_dim32_tight)) := by
+  decide
+
+private theorem primal_nonneg_check_dim32_tight :
+    pShiftRem_dim32_tight.all (fun x => decide (0 ≤ x)) = true := by
+  decide
+
+private theorem zero_vals_dim32_tight :
+    (primalComboZ 15 coeffsZ_dim32_tight).headD 0 = 3870747915945485370588343922108377606256661708129613277716155246151501075485053448340388844656380558359054867630443335419500268448151508315383383257753758659118843080285625773112212059852818386031916124047650797180859492393690928713728641998437484783903120560885971883295586107640341804300467333527857185791226108947933604981610676380371935757388258303146946320394354052203550720000000000 ∧
+      (dualComboZ 15 coeffsZ_dim32_tight).headD 0 = 3870747915945485370588343922108377606256661708129613277716155246151501075485053448340388844656380558359054867630443335419500268448151508315383383257753758659118843080285625773112212059852818386031916124047650797180859492393690928713728641998437484783903120560885971883295586107640341804300467333527857185791226108947933604981610676380371935757388258303146946320394354052203550720000000000 := by
+  decide
+
+private theorem len_coeffs_dim32_tight : coeffsZ_dim32_tight.length = 28 := by decide
+
+noncomputable def cohnElkiesWitness_dim32_tight : CohnElkiesWitness 32 :=
+  mkIntLaguerreWitness (n := 32) (α := 15) (M := 27)
+    (by norm_num) coeffsZ_dim32_tight len_coeffs_dim32_tight
+    312209 10000 (by norm_num) (by norm_num)
+    528408388251586933839261906185175802256299479040054191646283518325355690809188186853634353574547403320630891744094161832895187379280916743928416858739713242487516000132085471427909529195993407177500736326971537309454538084688907793321551067469049569405065362609204566101682017537284262384171987714392384363023849733333015474714212571132012277559589267288478574267593016743587687690458473273805845832338726457781941580423761728696981031855203960840925936654158254663047877958260566303942464008673713952077351142265637666655917311839448885213738895023962307575447409068533584771384139782043473341324814144221915924423837297456610373724064530294172353245328339951196251070332714718255773294159031960390974647889459732025183055748794499478182787281107249840993652497571897230076928682731177937859724919167999193117969212569955946192824563645826706791778086105841454052815148769228521426130756571625038864848047063833964204887631528321101861657327923377626951171300358155312407620886685585817938719511685367599022377944605049820618528727477040651328432441164287700928009173991272086735018786927193285849851864494602954960582509371623225731469101353566797016817513089253857853524362610435597142861497488625670234639024366084175748013837256705599789012493612227785939261873285830952128779605640992021962190471602785819020394222748355408599108187675238908063530694066823999454271176328225690563258136349752198234491233913067672913511934088955844454479626303217709907036260835488981400159310260906293159374420440921658488859414904535633577835300844981857380759375844538390629036164406220129155622782282057712581436387055550865510491373337063408489331689008020337249568364191632174405934610532687379993653305371579964369521427607507937467414489084311605847115119634123775139972327217694142301180054606817636836873909988050742467784403075213443899597292762863865253393126269422605494593855803009670690728742476752307372456534387463348796560181109957175080119550776518008272586177166502360993225568262419995259072173661620819366687170908741729064745188215591990654753505443947708775005620138865989974510641080967973333643707465247851172075376032995534539972922267537361632778492422031066054967122854212259051574009118048904368122131479904258527844272742539762137916426621523573987378703700464966547785614744661521400643070420232545348529463981460077748643693996110461490715053189055636612213654817301144137744755687251944706413725757996389470189173771818654120510686107102892366761831078240830485560656570699832214685826193100609206012275739341023076157699428546072542361952615796966572170692238110164004974003210840970358977922029151986822750744941978628358383674209922512456979550643569824057652919603717610934411776147649856961053211822080040240178935496593263330782898138396253522380772525056213237200172806872628792981930555219379774383179431585819415229435083927681515249624095833812244647450478635576866955691969607805230174338127981625252923713728496979727662174002575852221987918415405668138778930073399241244852275297091777468991233787405867567531433333653102202750543250935838386923704966306895126027688481076662426347042875034438534508345445537111470689533939290203402750973754874867119402438264961292249685560986032773326186948344291248695609043064476948822512181915653142986930142458325322836161343673230041634362687618550848865404169896060914450371360884874676101734912928518809687511984434033944584802226450691942458378467629751641253968305 (by norm_num) qRoots_dim32_tight qSosSq_dim32_tight qSosRem_dim32_tight
+    dual_eq_dim32_tight dual_nonneg_check_dim32_tight.1 dual_nonneg_check_dim32_tight.2
+    3870747915945485370588343922108377606256661708129613277716155246151501075485053448340388844656380558359054867630443335419500268448151508315383383257753758659118843080285625773112212059852818386031916124047650797180859492393690928713728641998437484783903120560885971883295586107640341804300467333527857185791226108947933604981610676380371935757388258303146946320394354052203550720000000000 (by norm_num) zero_vals_dim32_tight.1 zero_vals_dim32_tight.2
+    1 (by norm_num) pShiftRoots_dim32_tight pShiftRem_dim32_tight
+    primal_eq_dim32_tight primal_nonneg_check_dim32_tight
+
+theorem hermiteFactor_dim32_tight_le :
+    cohnElkiesWitness_dim32_tight.hermiteFactor ≤ (2229117 : ℝ) / 1000000 :=
+  hermiteFactor_mkIntLaguerreWitness_le
+    (n := 32) (α := 15) (M := 27) (hα := by norm_num)
+    (cs := coeffsZ_dim32_tight) (hlen := len_coeffs_dim32_tight)
+    (u_num := 312209) (u_den := 10000) (hu_num := by norm_num) (hu_den := by norm_num)
+    (S_Q := 528408388251586933839261906185175802256299479040054191646283518325355690809188186853634353574547403320630891744094161832895187379280916743928416858739713242487516000132085471427909529195993407177500736326971537309454538084688907793321551067469049569405065362609204566101682017537284262384171987714392384363023849733333015474714212571132012277559589267288478574267593016743587687690458473273805845832338726457781941580423761728696981031855203960840925936654158254663047877958260566303942464008673713952077351142265637666655917311839448885213738895023962307575447409068533584771384139782043473341324814144221915924423837297456610373724064530294172353245328339951196251070332714718255773294159031960390974647889459732025183055748794499478182787281107249840993652497571897230076928682731177937859724919167999193117969212569955946192824563645826706791778086105841454052815148769228521426130756571625038864848047063833964204887631528321101861657327923377626951171300358155312407620886685585817938719511685367599022377944605049820618528727477040651328432441164287700928009173991272086735018786927193285849851864494602954960582509371623225731469101353566797016817513089253857853524362610435597142861497488625670234639024366084175748013837256705599789012493612227785939261873285830952128779605640992021962190471602785819020394222748355408599108187675238908063530694066823999454271176328225690563258136349752198234491233913067672913511934088955844454479626303217709907036260835488981400159310260906293159374420440921658488859414904535633577835300844981857380759375844538390629036164406220129155622782282057712581436387055550865510491373337063408489331689008020337249568364191632174405934610532687379993653305371579964369521427607507937467414489084311605847115119634123775139972327217694142301180054606817636836873909988050742467784403075213443899597292762863865253393126269422605494593855803009670690728742476752307372456534387463348796560181109957175080119550776518008272586177166502360993225568262419995259072173661620819366687170908741729064745188215591990654753505443947708775005620138865989974510641080967973333643707465247851172075376032995534539972922267537361632778492422031066054967122854212259051574009118048904368122131479904258527844272742539762137916426621523573987378703700464966547785614744661521400643070420232545348529463981460077748643693996110461490715053189055636612213654817301144137744755687251944706413725757996389470189173771818654120510686107102892366761831078240830485560656570699832214685826193100609206012275739341023076157699428546072542361952615796966572170692238110164004974003210840970358977922029151986822750744941978628358383674209922512456979550643569824057652919603717610934411776147649856961053211822080040240178935496593263330782898138396253522380772525056213237200172806872628792981930555219379774383179431585819415229435083927681515249624095833812244647450478635576866955691969607805230174338127981625252923713728496979727662174002575852221987918415405668138778930073399241244852275297091777468991233787405867567531433333653102202750543250935838386923704966306895126027688481076662426347042875034438534508345445537111470689533939290203402750973754874867119402438264961292249685560986032773326186948344291248695609043064476948822512181915653142986930142458325322836161343673230041634362687618550848865404169896060914450371360884874676101734912928518809687511984434033944584802226450691942458378467629751641253968305) (hSQ := by norm_num)
+    (qRoots := qRoots_dim32_tight) (qSq := qSosSq_dim32_tight) (qRem := qSosRem_dim32_tight)
+    (hdual_eq := dual_eq_dim32_tight)
+    (hsq_nn := dual_nonneg_check_dim32_tight.1) (hrem_nn := dual_nonneg_check_dim32_tight.2)
+    (D0 := 3870747915945485370588343922108377606256661708129613277716155246151501075485053448340388844656380558359054867630443335419500268448151508315383383257753758659118843080285625773112212059852818386031916124047650797180859492393690928713728641998437484783903120560885971883295586107640341804300467333527857185791226108947933604981610676380371935757388258303146946320394354052203550720000000000) (hD0 := by norm_num)
+    (hP0 := zero_vals_dim32_tight.1) (hQ0 := zero_vals_dim32_tight.2)
+    (L_P := 1) (hLP := by norm_num)
+    (pRoots := pShiftRoots_dim32_tight) (pRem := pShiftRem_dim32_tight)
+    (hprimal_eq := primal_eq_dim32_tight) (hp_nn := primal_nonneg_check_dim32_tight)
+    (a := 2229117) (b := 1000000) (ha := by norm_num) (hb := by norm_num)
+    (by
+      have hpi : (3.141592 : ℝ) < Real.pi := Real.pi_gt_d6
+      rw [div_le_iff₀ (by positivity)]
+      nlinarith)
+
+theorem exists_short_sq_dim32_tight {B : Basis 32} (hB : B.det ≠ 0) :
+    ∃ v : Vector 32, v ≠ 0 ∧ InLattice B v ∧
+      (squaredNorm v : ℝ) ≤ ((2229117 : ℝ) / 1000000) ^ 2 * (|B.det| : ℝ) ^ ((2 : ℝ) / 32) := by
+  obtain ⟨v, hv_ne, hv_in, hv_sq⟩ :=
+    exists_short_vector_sq_of_cohnElkies (by norm_num) hB cohnElkiesWitness_dim32_tight
+  refine ⟨v, hv_ne, hv_in, hv_sq.trans ?_⟩
+  have hle := hermiteFactor_dim32_tight_le
+  have hnn : 0 ≤ cohnElkiesWitness_dim32_tight.hermiteFactor := by
+    unfold CohnElkiesWitness.hermiteFactor
+    exact mul_nonneg (cohnElkiesWitness_dim32_tight.radius_pos.le)
+      (Real.rpow_nonneg (div_nonneg (cohnElkiesWitness_dim32_tight.fn_zero_pos).le
+        (cohnElkiesWitness_dim32_tight.fourier_zero_re_pos).le) _)
+  have hdet_eq : ((|B.det| : ℤ) : ℝ) ^ ((2 : ℝ) / (32 : ℕ)) = (|(B.det : ℝ)|) ^ ((2 : ℝ) / 32) := by
+    rw [Int.cast_abs]; push_cast; rfl
+  rw [hdet_eq]
+  exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hnn hle 2) (by positivity)
+
+theorem hermiteShortVector_dim32_tight {B : Basis 32} (hB : B.det ≠ 0) {v : Vector 32}
+    (hv_ne : v ≠ 0) (hv_in : InLattice B v)
+    (hv_min : ∀ u : Vector 32, u ≠ 0 → InLattice B u → squaredNorm v ≤ squaredNorm u) :
+    HermiteShortVector 2229117 1000000 B v :=
+  hermiteShortVector_of_cohnElkies (by norm_num) hB cohnElkiesWitness_dim32_tight hv_ne hv_in hv_min
+    (by simpa using hermiteFactor_dim32_tight_le)
+
+end HermiteSVP.AnthropicLattice.CohnElkies
