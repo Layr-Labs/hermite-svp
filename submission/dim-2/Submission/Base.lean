@@ -1,6 +1,15 @@
 import InputLayout
 import RiscvCandidate.Execution
 
+/-!
+# `Base` — exact-cost straight-line blocks
+
+`GuardedRuns` and its three consumers, as shipped in the checked-in starter
+(`submission/dim-2/Submission/Input.lean`), kept verbatim so that `RiscvHoare`
+and every emitted execution file share one notion of "this block retires
+`steps` instructions for `cycles` modeled cycles".
+-/
+
 namespace HermiteSVP.Starter
 
 open Riscv RiscvZkvm.Rv64 RiscvCandidate
@@ -11,7 +20,8 @@ def GuardedRuns (regions : MemoryRegions) (image : Image) (start finish : State)
   ∀ fuel, execute image (steps + fuel) start (some regions) =
     (execute image fuel finish (some regions)).charge cycles
 
-theorem GuardedRuns.zero (regions : MemoryRegions) (image : Image) (state : State) : GuardedRuns regions image state state 0 0 := by
+theorem GuardedRuns.zero (regions : MemoryRegions) (image : Image) (state : State) :
+    GuardedRuns regions image state state 0 0 := by
   intro fuel
   simp [charge_zero]
 
@@ -64,16 +74,5 @@ theorem GuardedRuns.halt_success {regions : MemoryRegions} {image : Image} {star
       { exit := .success, state := finish, cycles := cycles + 1 } := by
   rw [run, execute_guarded_halt_success regions image finish extra fetched halt status]
   rfl
-
-/-- Through cutoff four the input format uses one signed limb per entry. -/
-theorem initial_firstColumn {p n : Nat} (image : Image) (basis : Basis n)
-    (hn : n ≤ p) (hp : p ≤ 4) (S : Nat) (i : Fin n) :
-    (riscvDimensionInitial p image basis S 262144 1).getMem
-      (BitVec.ofNat 64 (DIMENSION_INPUT_BASE + 8 * (1 + n * i.val))) =
-        BitVec.ofInt 64 (basis i ⟨0, Nat.zero_lt_of_lt i.isLt⟩) := by
-  have width : inputLimbs p = 1 := by interval_cases p <;> decide
-  have limb := dimensionInitial_limb (by omega : p ≤ 1024) hn image basis S 262144 1 i
-    ⟨0, Nat.zero_lt_of_lt i.isLt⟩ 0 (by omega)
-  simpa only [width, Nat.add_zero, Nat.mul_one, Nat.add_comm 1, signedLimb] using limb
 
 end HermiteSVP.Starter
