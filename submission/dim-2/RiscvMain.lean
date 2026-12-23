@@ -1,7 +1,17 @@
 import DeterministicCertificate
 import RiscvArtifact
-import Submission.Copy
-import Submission.FirstColumn
+import Submission.Gauss
+import Submission.WorldRecordGamma
+
+/-!
+# dim-2 truncated Lagrange-Gauss, `K = 9`
+
+`gamma = 1653934702460 / 10000000000`. The image is a 40-instruction Lagrange-Gauss reduction
+whose loop is cut off after `K = 9` rotations by a trip counter in `x31`, so
+`W = 18 + 10*34 + 1 = 359` and `S = 2560 + 32*40 = 3840`.
+`Gauss.run1` / `Gauss.run2` carry the machine semantics, `WorldRecord.short_k1` /
+`WorldRecord.short_k2` turn the output into the scored `HermiteShortVector`.
+-/
 
 namespace HermiteSVP.RiscvChallenge
 
@@ -9,33 +19,60 @@ def image : Riscv.Image := RiscvArtifact.image
 
 def n : Nat := 2
 
-def cycleBound : Nat := 16
+def cycleBound : Nat := 359
 
-def spaceBound : Nat := 2880
+def spaceBound : Nat := 3840
 
-def gammaNumerator : Nat := 262144
+def gammaNumerator : Nat := 1653934702460
 
-def gammaDenominator : Nat := 1
+def gammaDenominator : Nat := 10000000000
 
-/-- One image and one budget cover every admitted dimension and encoding. -/
+/-- One image and one budget cover every admitted dimension and encoding at cutoff two. -/
 theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
     gammaNumerator gammaDenominator := by
   refine ⟨by unfold SupportedDimension; decide, by decide, by decide, by decide, ?_⟩
   intro p k hk hkp hpn
   unfold n at hpn
-  constructor
-  · unfold DimensionLayoutValid
-    interval_cases p <;> interval_cases k <;> decide
-  · apply riscvDimensionSolvesWithin_of_deterministic
+  have hp1 : 1 ≤ p := Nat.le_trans hk hkp
+  have himg : image = Gauss.image := by rfl
+  interval_cases p
+  · -- p = 1, so k = 1
+    have hk1 : k = 1 := by omega
+    subst hk1
+    refine ⟨by unfold DimensionLayoutValid; decide, ?_⟩
+    apply riscvDimensionSolvesWithin_of_deterministic
     intro basis input
-    have fuel : 6 * k + 4 ≤ cycleBound := by unfold cycleBound; omega
-    obtain ⟨halted, output, cycles⟩ := FirstColumnCopy.run basis hk hkp (by omega) spaceBound fuel input
-    rw [show image = FirstColumnCopy.image by rfl]
-    refine ⟨halted, ?_, cycles.le.trans fuel⟩
-    rw [show gammaNumerator = 262144 by rfl, show gammaDenominator = 1 by rfl, output]
-    exact firstColumn_short hk hkp (by omega) basis input
+    rw [himg]
+    simp only [cycleBound, spaceBound, gammaNumerator, gammaDenominator]
+    obtain ⟨halted, cycles, output⟩ :=
+      Gauss.run1 (p := 1) (by omega) (by omega) basis input 359 (by omega)
+    exact ⟨halted, by rw [output]; exact WorldRecord.short_k1 (by omega) (by omega) basis input,
+      cycles⟩
+  · -- p = 2, so k = 1 or k = 2
+    interval_cases k
+    · refine ⟨by unfold DimensionLayoutValid; decide, ?_⟩
+      apply riscvDimensionSolvesWithin_of_deterministic
+      intro basis input
+      rw [himg]
+      simp only [cycleBound, spaceBound, gammaNumerator, gammaDenominator]
+      obtain ⟨halted, cycles, output⟩ :=
+        Gauss.run1 (p := 2) (by omega) (by omega) basis input 359 (by omega)
+      exact ⟨halted, by rw [output]; exact WorldRecord.short_k1 (by omega) (by omega) basis input,
+        cycles⟩
+    · refine ⟨by unfold DimensionLayoutValid; decide, ?_⟩
+      apply riscvDimensionSolvesWithin_of_deterministic
+      intro basis input
+      rw [himg]
+      simp only [cycleBound, spaceBound, gammaNumerator, gammaDenominator]
+      obtain ⟨halted, cycles, ux, uy, al, be, hout0, hout1, hux, huy, hpos, hN2, hexit⟩ :=
+        Gauss.run2 (p := 2) (by omega) (by omega) basis input 359 (by omega)
+      exact ⟨halted, WorldRecord.short_k2 (by omega) (by omega) basis input hux huy
+        hpos hN2 hexit _ hout0 hout1, cycles⟩
 
 theorem image_matches_artifact : image = RiscvArtifact.image := by
   rfl
+
+#print axioms HermiteSVP.RiscvChallenge.certificate
+#print axioms HermiteSVP.RiscvChallenge.image_matches_artifact
 
 end HermiteSVP.RiscvChallenge
