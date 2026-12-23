@@ -1,7 +1,7 @@
 {
   "n": 2,
-  "W": 16,
-  "S": 2880,
-  "gammaNumerator": 262144,
-  "gammaDenominator": 1
+  "W": 461,
+  "S": 3840,
+  "gammaNumerator": 127671453349,
+  "gammaDenominator": 10000000000
 }
