@@ -5,13 +5,13 @@ namespace HermiteSVP.Starter
 
 open Riscv RiscvZkvm.Rv64 RiscvCandidate
 
-/-- A block runs for exactly `steps` ordinary instructions and charges `cycles`,
-then leaves all remaining fuel to its continuation. -/
+/-- A block runs for `steps` instructions, charging `cycles`, leaving remaining fuel to its continuation. -/
 def GuardedRuns (regions : MemoryRegions) (image : Image) (start finish : State) (steps cycles : Nat) : Prop :=
   ∀ fuel, execute image (steps + fuel) start (some regions) =
     (execute image fuel finish (some regions)).charge cycles
 
-theorem GuardedRuns.zero (regions : MemoryRegions) (image : Image) (state : State) : GuardedRuns regions image state state 0 0 := by
+theorem GuardedRuns.zero (regions : MemoryRegions) (image : Image) (state : State) :
+    GuardedRuns regions image state state 0 0 := by
   intro fuel
   simp [charge_zero]
 
@@ -23,7 +23,6 @@ theorem GuardedRuns.thenDo {regions : MemoryRegions} {image : Image} {start midd
   intro fuel
   rw [Nat.add_assoc, first, second, charge_add]
 
-/-- One checked ordinary instruction with its precise modeled price. -/
 theorem execute_allowed_step (regions : MemoryRegions) (image : Image) (instruction : Instruction)
     (state next : State) (fuel : Nat)
     (fetched : fetch image state = some instruction)
@@ -47,7 +46,6 @@ theorem GuardedRuns.ordinary {regions : MemoryRegions} {image : Image} {instruct
   rw [Nat.add_comm 1 fuel]
   exact execute_allowed_step regions image instruction state next fuel fetched allowed stepped
 
-/-- HALT success requires the exact syscall and exit status from the contract. -/
 theorem execute_guarded_halt_success (regions : MemoryRegions) (image : Image) (state : State) (fuel : Nat)
     (fetched : fetch image state = some (.base .ECALL))
     (halt : state.getReg .x5 = 1) (status : state.getReg .x10 = 0) :
@@ -65,15 +63,16 @@ theorem GuardedRuns.halt_success {regions : MemoryRegions} {image : Image} {star
   rw [run, execute_guarded_halt_success regions image finish extra fetched halt status]
   rfl
 
-/-- Through cutoff four the input format uses one signed limb per entry. -/
-theorem initial_firstColumn {p n : Nat} (image : Image) (basis : Basis n)
-    (hn : n ≤ p) (hp : p ≤ 4) (S : Nat) (i : Fin n) :
-    (riscvDimensionInitial p image basis S 262144 1).getMem
-      (BitVec.ofNat 64 (DIMENSION_INPUT_BASE + 8 * (1 + n * i.val))) =
-        BitVec.ofInt 64 (basis i ⟨0, Nat.zero_lt_of_lt i.isLt⟩) := by
-  have width : inputLimbs p = 1 := by interval_cases p <;> decide
-  have limb := dimensionInitial_limb (by omega : p ≤ 1024) hn image basis S 262144 1 i
-    ⟨0, Nat.zero_lt_of_lt i.isLt⟩ 0 (by omega)
+/-- Single-limb initial basis read for `p ≤ 4`. -/
+theorem initial_entry {p k : Nat} (image : Image) (basis : Basis k)
+    (hk : k ≤ p) (hp : p ≤ 4) (S a b : Nat) (i j : Fin k) :
+    (riscvDimensionInitial p image basis S a b).getMem
+      (BitVec.ofNat 64 (DIMENSION_INPUT_BASE + 8 * (1 + (k * i.val + j.val)))) =
+        BitVec.ofInt 64 (basis i j) := by
+  have width : inputLimbs p = 1 := by
+    have : 0 < p := Nat.lt_of_lt_of_le (Nat.zero_lt_of_lt i.isLt) hk
+    interval_cases p <;> decide
+  have limb := dimensionInitial_limb (by omega : p ≤ 1024) hk image basis S a b i j 0 (by omega)
   simpa only [width, Nat.add_zero, Nat.mul_one, Nat.add_comm 1, signedLimb] using limb
 
 end HermiteSVP.Starter

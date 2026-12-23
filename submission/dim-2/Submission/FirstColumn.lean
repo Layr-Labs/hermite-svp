@@ -2,45 +2,234 @@ import Challenge
 
 namespace HermiteSVP.RiscvChallenge
 
-/-- Every starter basis has at most four rows with entries of magnitude below 2^17.
-Its first column therefore has norm at most 2^18 and its integer determinant has
-absolute value at least one. -/
-theorem firstColumn_short {p n : Nat} (hn : 0 < n) (hpn : n ≤ p) (hp : p ≤ 4)
-    (basis : Basis n) (input : RiscvDimensionInput p basis) :
-    HermiteShortVector 262144 1 basis (fun i => basis i ⟨0, hn⟩) := by
-  obtain ⟨determinant, entries⟩ := input
-  have width : riscvDimensionEntryBits p = 17 := by
-    have : 0 < p := by omega
-    interval_cases p <;> rfl
-  rw [width] at entries
-  let first : Fin n := ⟨0, hn⟩
-  let column : Vector n := fun i => basis i first
+abbrev gn : Nat := 8831390687
+abbrev gd : Nat := 24393594
+
+/-- `k = 1` short-vector proof: outputting `[B_{0,0}]` achieves ratio `1 ≤ gn / gd`. -/
+theorem dim1_short {p : Nat} (_hp : 1 ≤ p) (_hp2 : p ≤ 2)
+    (basis : Basis 1) (input : RiscvDimensionInput p basis) :
+    HermiteShortVector gn gd basis (fun _ => basis 0 0) := by
+  obtain ⟨hdet, _⟩ := input
+  have hdet_eq : basis.det = basis 0 0 := Matrix.det_fin_one basis
+  have hnz : basis 0 0 ≠ 0 := by intro h; exact hdet (hdet_eq.trans h)
   refine ⟨?_, ?_, ?_⟩
   · intro hzero
-    exact determinant (Matrix.det_eq_zero_of_column_eq_zero first (fun i => congrFun hzero i))
-  · refine ⟨fun j => if j = first then 1 else 0, fun i => ?_⟩
-    simp [first, mul_ite]
-  · have entry (i : Fin n) : column i ^ 2 ≤ (131072 : Int) ^ 2 := by
-      have habs := entries i first
-      change (column i).natAbs < 131072 at habs
-      have hi : |column i| ≤ (131072 : Int) := by
-        rw [← Int.natCast_natAbs]; exact_mod_cast habs.le
-      rw [← sq_abs]
-      exact pow_le_pow_left₀ (abs_nonneg _) hi _
-    have hnorm : squaredNorm column ≤ 262144 ^ 2 := calc
-      squaredNorm column ≤ ∑ _ : Fin n, (131072 : Int) ^ 2 := Finset.sum_le_sum fun i _ => entry i
-      _ ≤ _ := by
-        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-        have h : (n : Int) ≤ 4 := by exact_mod_cast (show n ≤ 4 by omega)
+    exact hnz (congrFun hzero 0)
+  · refine ⟨fun _ => 1, fun i => ?_⟩
+    fin_cases i
+    simp
+  · unfold HermiteLengthBound squaredNorm
+    simp only [Finset.univ_unique, Fin.default_eq_zero, Finset.sum_singleton, Int.cast_pow]
+    rw [Real.sqrt_sq_eq_abs, hdet_eq]
+    rw [← Int.cast_abs]
+    simp only [Nat.cast_one, inv_one, Real.rpow_one, Int.cast_abs]
+    have hpos : (0 : ℝ) ≤ |(basis 0 0 : ℝ)| := abs_nonneg _
+    have hge1 : (1 : ℝ) ≤ (gn : ℝ) / (gd : ℝ) := by norm_num [gn, gd]
+    simpa only [one_mul] using mul_le_mul_of_nonneg_right hge1 hpos
+
+/-- Unified `k = 2` length bound: any vector `v` with `squaredNorm v ≤ 131071 * |det B|`
+satisfies `HermiteLengthBound gn gd B v`. -/
+theorem dim2_length_of_sq_le (basis : Basis 2) (hdet : basis.det ≠ 0) (v : Vector 2)
+    (hsq : squaredNorm v ≤ 131071 * |basis.det|) :
+    HermiteLengthBound gn gd basis v := by
+  unfold HermiteLengthBound
+  rw [Real.sqrt_le_iff]
+  have hdet_pos : (0 : ℝ) < |(basis.det : ℝ)| := by
+    rw [← Int.cast_abs]
+    exact_mod_cast abs_pos.mpr hdet
+  refine ⟨by positivity, ?_⟩
+  rw [mul_pow]
+  have hrpow : ((|(basis.det : ℝ)|) ^ ((2 : ℝ)⁻¹)) ^ 2 = |(basis.det : ℝ)| := by
+    rw [← Real.rpow_natCast, ← Real.rpow_mul hdet_pos.le]
+    norm_num
+  simp only [Nat.cast_ofNat]
+  rw [hrpow]
+  have hsqR : (squaredNorm v : ℝ) ≤ 131071 * |(basis.det : ℝ)| := by
+    rw [← Int.cast_abs]
+    exact_mod_cast hsq
+  have hfrac : (131071 : ℝ) ≤ ((gn : ℝ) / (gd : ℝ)) ^ 2 := by
+    norm_num [gn, gd]
+  exact hsqR.trans (mul_le_mul_of_nonneg_right hfrac hdet_pos.le)
+
+/-- Sublattice membership: `(B_{0,0} - m0 * det B, B_{1,0} - m1 * det B) ∈ L(B)`. -/
+theorem sub_det_inLattice (basis : Basis 2) (m0 m1 : Int) :
+    InLattice basis ![basis 0 0 - m0 * basis.det, basis 1 0 - m1 * basis.det] := by
+  refine ⟨![1 - m0 * basis 1 1 + m1 * basis 0 1, m0 * basis 1 0 - m1 * basis 0 0], ?_⟩
+  intro i
+  fin_cases i <;>
+    simp [Matrix.det_fin_two, Fin.sum_univ_two] <;> ring
+
+/-- Cramer axis membership: `(|det B|, 0) ∈ L(B)`. -/
+theorem abs_det_axis_inLattice (basis : Basis 2) :
+    InLattice basis ![|basis.det|, 0] := by
+  by_cases h : 0 ≤ basis.det
+  · rw [abs_of_nonneg h]
+    refine ⟨![basis 1 1, -basis 1 0], ?_⟩
+    intro i
+    fin_cases i <;> simp [Matrix.det_fin_two, Fin.sum_univ_two] <;> ring
+  · have hlt : basis.det < 0 := lt_of_not_ge h
+    rw [abs_of_neg hlt]
+    refine ⟨![-basis 1 1, basis 1 0], ?_⟩
+    intro i
+    fin_cases i <;> simp [Matrix.det_fin_two, Fin.sum_univ_two] <;> ring
+
+/-- Positive bias `131072 * A + A / 2` and centered remainder `centeredRem`. -/
+def biasNat (A : Nat) : Nat := 131072 * A + A / 2
+
+def centeredRem (z : Int) (A : Nat) : Int :=
+  (((z + (biasNat A : Int)).toNat % A : Nat) : Int) - ((A / 2 : Nat) : Int)
+
+theorem centeredRem_mod_and_bound (z : Int) (A : Nat) (hA : 1 ≤ A) (hA_hi : A ≤ 262143)
+    (hz : |z| ≤ 131071) :
+    (∃ q : Int, z - centeredRem z A = q * (A : Int)) ∧
+      centeredRem z A ^ 2 ≤ ((A / 2 : Nat) : Int) ^ 2 ∧
+      |centeredRem z A| ≤ 131071 := by
+  have hz_bounds := abs_le.mp hz
+  have hbias_eq : (biasNat A : Int) = 131072 * (A : Int) + ((A / 2 : Nat) : Int) := by
+    unfold biasNat; push_cast; ring
+  have hnum_nonneg : 0 ≤ z + (biasNat A : Int) := by
+    unfold biasNat at *; omega
+  set m : Nat := (z + (biasNat A : Int)).toNat
+  have hm_int : (m : Int) = z + (biasNat A : Int) := Int.toNat_of_nonneg hnum_nonneg
+  have hrem_lt : m % A < A := Nat.mod_lt _ (by omega)
+  have hdiv : m = (m / A) * A + m % A := by
+    rw [Nat.mul_comm]; exact (Nat.div_add_mod m A).symm
+  have hdivZ : (m : Int) = ((m / A : Nat) : Int) * (A : Int) + ((m % A : Nat) : Int) := by
+    have hc := congrArg (fun k : Nat => (k : Int)) hdiv
+    simpa only [Nat.cast_add, Nat.cast_mul] using hc
+  have hr_eq : centeredRem z A = ((m % A : Nat) : Int) - ((A / 2 : Nat) : Int) := rfl
+  refine ⟨?_, ?_, ?_⟩
+  · refine ⟨((m / A : Nat) : Int) - 131072, ?_⟩
+    rw [hr_eq, sub_mul]
+    linarith [hm_int, hbias_eq, hdivZ]
+  · have h_le : |((m % A : Nat) : Int) - ((A / 2 : Nat) : Int)| ≤ ((A / 2 : Nat) : Int) := by
+      rw [abs_le]; omega
+    rw [hr_eq, ← sq_abs]
+    exact pow_le_pow_left₀ (abs_nonneg _) h_le 2
+  · rw [hr_eq, abs_le]; omega
+
+/-- Complete short-vector theorem for the `k = 2` centered-modulo branch (`1 ≤ A ≤ 262143`). -/
+theorem dim2_centered_short (basis : Basis 2) (input : RiscvDimensionInput 2 basis)
+    (hA_hi : basis.det.natAbs ≤ 262143) :
+    let A := basis.det.natAbs
+    let r0 := centeredRem (basis 0 0) A
+    let r1 := centeredRem (basis 1 0) A
+    let out : Vector 2 := if r0 = 0 ∧ r1 = 0 then ![(A : Int), 0] else ![r0, r1]
+    HermiteShortVector gn gd basis out ∧ (∀ i, |out i| ≤ 262143) := by
+  obtain ⟨hdet, hentries⟩ := input
+  intro A r0 r1 out
+  have hA_pos : 1 ≤ A := Nat.one_le_iff_ne_zero.mpr (Int.natAbs_ne_zero.mpr hdet)
+  have hA_abs : (A : Int) = |basis.det| := Int.natCast_natAbs basis.det
+  have ha0 : |basis 0 0| ≤ 131071 := by
+    have h := hentries 0 0
+    rw [show riscvDimensionEntryBits 2 = 17 by decide] at h
+    rw [← Int.natCast_natAbs]; exact_mod_cast Nat.le_sub_one_of_lt h
+  have ha1 : |basis 1 0| ≤ 131071 := by
+    have h := hentries 1 0
+    rw [show riscvDimensionEntryBits 2 = 17 by decide] at h
+    rw [← Int.natCast_natAbs]; exact_mod_cast Nat.le_sub_one_of_lt h
+  obtain ⟨⟨q0, hq0⟩, hr0_sq, hr0_abs⟩ := centeredRem_mod_and_bound (basis 0 0) A hA_pos hA_hi ha0
+  obtain ⟨⟨q1, hq1⟩, hr1_sq, hr1_abs⟩ := centeredRem_mod_and_bound (basis 1 0) A hA_pos hA_hi ha1
+  by_cases hzero : r0 = 0 ∧ r1 = 0
+  · have hout : out = ![(A : Int), 0] := ite_eq_left_iff.mpr (fun h => (h hzero).elim)
+    rw [hout]
+    have hcol_nz : basis 0 0 ≠ 0 ∨ basis 1 0 ≠ 0 := by
+      by_contra! hall
+      apply hdet
+      rw [Matrix.det_fin_two, hall.1, hall.2]
+      ring
+    have hA_le_M : A ≤ 131071 := by
+      rcases hcol_nz with h0 | h1
+      · have hdvd : (A : Int) ∣ basis 0 0 := ⟨q0, by dsimp [r0] at hzero; linarith [hzero.1]⟩
+        have hdvd_nat : A ∣ (basis 0 0).natAbs := Int.ofNat_dvd_left.mp hdvd
+        have hle := Nat.le_of_dvd (Int.natAbs_pos.mpr h0) hdvd_nat
+        have hb := hentries 0 0
+        rw [show riscvDimensionEntryBits 2 = 17 by decide] at hb
         omega
-    have length : Real.sqrt (squaredNorm column : ℝ) ≤ 262144 :=
-      Real.sqrt_le_iff.mpr ⟨by norm_num, by exact_mod_cast hnorm⟩
-    have det1 : 1 ≤ |(basis.det : ℝ)| := by
-      have dint : 1 ≤ basis.det.natAbs := Nat.one_le_iff_ne_zero.mpr (Int.natAbs_ne_zero.mpr determinant)
-      rw [← Int.cast_abs, ← Int.natCast_natAbs]; exact_mod_cast dint
-    have detRoot := Real.one_le_rpow det1 (show 0 ≤ (n : ℝ)⁻¹ by positivity)
-    unfold HermiteLengthBound
-    norm_num only [Nat.cast_ofNat, div_one]
-    exact length.trans (by simpa only [mul_one] using mul_le_mul_of_nonneg_left detRoot (by norm_num : (0 : ℝ) ≤ 262144))
+      · have hdvd : (A : Int) ∣ basis 1 0 := ⟨q1, by dsimp [r1] at hzero; linarith [hzero.2]⟩
+        have hdvd_nat : A ∣ (basis 1 0).natAbs := Int.ofNat_dvd_left.mp hdvd
+        have hle := Nat.le_of_dvd (Int.natAbs_pos.mpr h1) hdvd_nat
+        have hb := hentries 1 0
+        rw [show riscvDimensionEntryBits 2 = 17 by decide] at hb
+        omega
+    refine ⟨⟨?_, ?_, ?_⟩, ?_⟩
+    · intro hz
+      have := congrFun hz 0
+      simp at this
+      omega
+    · rw [hA_abs]
+      exact abs_det_axis_inLattice basis
+    · apply dim2_length_of_sq_le basis hdet
+      simp only [squaredNorm, Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one]
+      rw [← hA_abs]
+      have hA_int : (A : Int) ≤ 131071 := by exact_mod_cast hA_le_M
+      nlinarith
+    · intro i
+      fin_cases i
+      · simp; omega
+      · simp
+  · have hout : out = ![r0, r1] := ite_eq_right_iff.mpr (fun h => (hzero h).elim)
+    rw [hout]
+    refine ⟨⟨?_, ?_, ?_⟩, ?_⟩
+    · intro hz
+      apply hzero
+      exact ⟨by simpa using congrFun hz 0, by simpa using congrFun hz 1⟩
+    · have hsign : ∃ s : Int, (A : Int) = s * basis.det := by
+        rw [hA_abs]
+        by_cases hd : 0 ≤ basis.det
+        · exact ⟨1, by simp [abs_of_nonneg hd]⟩
+        · have hlt : basis.det < 0 := lt_of_not_ge hd
+          exact ⟨-1, by simp [abs_of_neg hlt]⟩
+      obtain ⟨s, hs⟩ := hsign
+      have heq : (![r0, r1] : Vector 2) =
+          ![basis 0 0 - (q0 * s) * basis.det, basis 1 0 - (q1 * s) * basis.det] := by
+        ext i
+        fin_cases i <;> (simp [mul_assoc, ← hs]; dsimp [r0, r1]; linarith [hq0, hq1])
+      rw [heq]
+      exact sub_det_inLattice basis (q0 * s) (q1 * s)
+    · apply dim2_length_of_sq_le basis hdet
+      simp only [squaredNorm, Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one]
+      rw [← hA_abs]
+      have hh_le : ((A / 2 : Nat) : Int) ≤ 131071 := by omega
+      have h2h : 2 * ((A / 2 : Nat) : Int) ≤ (A : Int) := by omega
+      have hh_nn : (0 : Int) ≤ ((A / 2 : Nat) : Int) := by positivity
+      dsimp [r0, r1]
+      nlinarith
+    · intro i
+      fin_cases i <;> (simp; dsimp [r0, r1]; omega)
+
+/-- Short-vector theorem for the `k = 2` large-determinant branch (`262144 ≤ A`). -/
+theorem dim2_large_det_short (basis : Basis 2) (input : RiscvDimensionInput 2 basis)
+    (hA_lo : 262144 ≤ basis.det.natAbs) :
+    HermiteShortVector gn gd basis ![basis 0 0, basis 1 0] := by
+  obtain ⟨hdet, hentries⟩ := input
+  have ha0 : |basis 0 0| ≤ 131071 := by
+    have h := hentries 0 0
+    rw [show riscvDimensionEntryBits 2 = 17 by decide] at h
+    rw [← Int.natCast_natAbs]; exact_mod_cast Nat.le_sub_one_of_lt h
+  have ha1 : |basis 1 0| ≤ 131071 := by
+    have h := hentries 1 0
+    rw [show riscvDimensionEntryBits 2 = 17 by decide] at h
+    rw [← Int.natCast_natAbs]; exact_mod_cast Nat.le_sub_one_of_lt h
+  refine ⟨?_, ?_, ?_⟩
+  · intro hz
+    have z0 : basis 0 0 = 0 := by simpa using congrFun hz 0
+    have z1 : basis 1 0 = 0 := by simpa using congrFun hz 1
+    apply hdet
+    rw [Matrix.det_fin_two, z0, z1]
+    ring
+  · refine ⟨![1, 0], ?_⟩
+    intro i
+    fin_cases i <;> simp [Fin.sum_univ_two]
+  · apply dim2_length_of_sq_le basis hdet
+    simp only [squaredNorm, Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one]
+    have hdet_ge : (262144 : Int) ≤ |basis.det| := by
+      rw [← Int.natCast_natAbs]
+      exact_mod_cast hA_lo
+    have h0sq : basis 0 0 ^ 2 ≤ 131071 ^ 2 := by
+      rw [← sq_abs]; exact pow_le_pow_left₀ (abs_nonneg _) ha0 2
+    have h1sq : basis 1 0 ^ 2 ≤ 131071 ^ 2 := by
+      rw [← sq_abs]; exact pow_le_pow_left₀ (abs_nonneg _) ha1 2
+    nlinarith
 
 end HermiteSVP.RiscvChallenge
