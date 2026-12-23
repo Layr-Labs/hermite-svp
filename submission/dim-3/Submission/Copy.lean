@@ -1,0 +1,560 @@
+import Submission.Input
+
+set_option maxHeartbeats 4000000
+
+namespace HermiteSVP.FirstColumnCopy
+
+open Riscv RiscvCandidate RiscvZkvm.Rv64 Starter
+
+/-- One straight-line image for every admitted dimension `k ≤ 3`.  A `4`-instruction
+dispatch chain tests `k = 3, 2, …, 2` in that order and falls through to the `k = 1`
+block; block `K k` issues all `k` loads into `x17…x19` before any store, so no store can
+disturb a later load.  Every path costs exactly `11` cycles (the `k = 1` path costs `9`). -/
+def image : Image := ⟨[
+  0xffd60093,
+  0x02008e63,
+  0xffe60093,
+  0x00008c63,
+  0x00853883,
+  0x0115b023,
+  0x00100293,
+  0x00000513,
+  0x00000073,
+  0x00853883,
+  0x01853903,
+  0x0115b023,
+  0x0125b423,
+  0x00100293,
+  0x00000513,
+  0x00000073,
+  0x00853883,
+  0x02053903,
+  0x03853983,
+  0x0115b023,
+  0x0125b423,
+  0x0135b823,
+  0x00100293,
+  0x00000513,
+  0x00000073
+], []⟩
+
+private def source (n row : Nat) := DIMENSION_INPUT_BASE + 8 * (1 + n * row)
+private def destination (n row : Nat) := DIMENSION_INPUT_BASE + 8 * (1 + n * n) + 8 * row
+private abbrev word := BitVec.ofNat 64
+
+private theorem address_bounds {n i j : Nat} (dims : n ≤ 3) (hi : i < n) (hj : j < n) :
+    source n i + 8 ≤ destination n j ∧ destination n j + 8 ≤ MEMORY_BYTES := by
+  have hrow := Nat.mul_lt_mul_of_pos_left hi (show 0 < n by omega)
+  have hsize := Nat.mul_le_mul dims dims
+  unfold source destination DIMENSION_INPUT_BASE MEMORY_BYTES
+  omega
+
+private theorem destination_aligned (n row : Nat) : destination n row % 8 = 0 := by
+  unfold destination DIMENSION_INPUT_BASE
+  omega
+
+private theorem source_aligned (n row : Nat) : source n row % 8 = 0 := by
+  unfold source DIMENSION_INPUT_BASE
+  omega
+
+/-- These are the only data addresses touched by the copy. -/
+private structure CopyAccess (n : Nat) (regions : MemoryRegions) : Prop where
+  load : ∀ i < n, regions.permits image (word (source n i)).toNat 8 false = true
+  store : ∀ i < n, regions.permits image (word (destination n i)).toNat 8 true = true
+
+private theorem copyAccess {p n : Nat} (hn : n ≤ p) (hp : p ≤ 3) (S : Nat) :
+    CopyAccess n (dimensionRegions p n image S 227022 1) := by
+  have iw : inputLimbs p = 1 := by interval_cases p <;> decide
+  have ow : outputLimbs p 227022 1 = 1 := by interval_cases p <;> decide
+  constructor
+  · intro i hi
+    obtain ⟨hsep, hend⟩ := address_bounds (by omega) hi hi
+    have haddr : source n i < 2^64 := by unfold MEMORY_BYTES at hend; omega
+    have allowed : regionContains (DIMENSION_INPUT_BASE, inputBytes p n) (source n i) 8 = true := by
+      have hrow := Nat.mul_lt_mul_of_pos_left hi (show 0 < n by omega)
+      simp [regionContains, source, inputBytes, iw]; omega
+    simp only [word, BitVec.toNat_ofNat, Nat.mod_eq_of_lt haddr]
+    simp [MemoryRegions.permits, dimensionRegions, allowed]
+  · intro i hi
+    obtain ⟨_, hend⟩ := address_bounds (by omega) hi hi
+    have haddr : destination n i < 2^64 := by unfold MEMORY_BYTES at hend; omega
+    have allowed : regionContains (riscvDimensionOutputBase p n, outputBytes p n 227022 1)
+        (destination n i) 8 = true := by
+      simp [regionContains, destination, riscvDimensionOutputBase, inputBytes, outputBytes, iw, ow]
+      omega
+    simp only [word, BitVec.toNat_ofNat, Nat.mod_eq_of_lt haddr]
+    simp [MemoryRegions.permits, dimensionRegions, allowed]
+
+private theorem access_word {address : Nat} (h : address + 8 ≤ MEMORY_BYTES)
+    (align : address % 8 = 0) : accessValid (word address) 8 = true := by
+  have h64 : address < 2 ^ 64 := by unfold MEMORY_BYTES at h; omega
+  have hnat : (word address).toNat = address := (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt h64)
+  simp [accessValid, rangeValid, hnat, h, align]
+
+private theorem encoded_ne {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (h : a ≠ b) :
+    word a ≠ word b := by
+  intro eq
+  have := congrArg BitVec.toNat eq
+  simp only [word, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at this
+  exact h this
+
+private theorem source_access {n r : Nat} (dims : n ≤ 3) (hr : r < n) :
+    accessValid (word (source n r)) 8 = true := by
+  obtain ⟨h1, h2⟩ := address_bounds dims hr hr
+  exact access_word (by omega) (source_aligned n r)
+
+private theorem dest_access {n r : Nat} (dims : n ≤ 3) (hr : r < n) :
+    accessValid (word (destination n r)) 8 = true :=
+  access_word (address_bounds dims hr hr).2 (destination_aligned n r)
+
+private theorem dest_ne {n i j : Nat} (dims : n ≤ 3) (hi : i < n) (hj : j < n) (h : i ≠ j) :
+    word (destination n i) ≠ word (destination n j) := by
+  obtain ⟨_, b1⟩ := address_bounds dims hi hi
+  obtain ⟨_, b2⟩ := address_bounds dims hj hj
+  unfold MEMORY_BYTES at b1 b2
+  exact encoded_ne (by omega) (by omega) (by unfold destination; omega)
+
+private theorem readMem_writeMem (s : State) (a b v : Word) :
+    (s.setMem a v).getMem b = if b = a then v else s.getMem b := by
+  simp [MachineState.getMem, MachineState.setMem]
+
+private theorem pc_add4 {a b : Nat} (h : a + 4 = b) : word a + 4 = word b := by
+  show BitVec.ofNat 64 a + BitVec.ofNat 64 4 = _
+  rw [← BitVec.ofNat_add, h]
+
+/-! ### Branch bookkeeping -/
+
+private theorem beq_taken (s : State) (r1 r2 : Reg) (off : BitVec 13)
+    (h : s.getReg r1 = s.getReg r2) :
+    (execInstrBr s (.BEQ r1 r2 off)).pc = s.pc + signExtend13 off := by
+  simp [execInstrBr, h, MachineState.setPC]
+
+private theorem beq_fall (s : State) (r1 r2 : Reg) (off : BitVec 13)
+    (h : s.getReg r1 ≠ s.getReg r2) :
+    (execInstrBr s (.BEQ r1 r2 off)).pc = s.pc + 4 := by
+  simp [execInstrBr, h, MachineState.setPC]
+
+private theorem beq_reg (s : State) (r1 r2 : Reg) (off : BitVec 13) (r : Reg) :
+    (execInstrBr s (.BEQ r1 r2 off)).getReg r = s.getReg r := by
+  simp only [execInstrBr]; split <;> rfl
+
+private theorem beq_mem (s : State) (r1 r2 : Reg) (off : BitVec 13) (a : Word) :
+    (execInstrBr s (.BEQ r1 r2 off)).getMem a = s.getMem a := by
+  simp only [execInstrBr]; split <;> rfl
+
+/-! ### One checked dispatch test: `ADDI x1,x12,-j` then `BEQ x1,x0,off` -/
+
+private theorem dispatch_taken {s : State} (regions : MemoryRegions) {k : Nat}
+    (imm : BitVec 12) (off : BitVec 13) (idx target : Nat) (hidx : idx + 1 < 2 ^ 40)
+    (pcEq : s.pc = word (4096 + 4 * idx))
+    (cnt : s.getReg .x12 = word k)
+    (hzero : word k + signExtend12 imm = (0 : Word))
+    (htgt : word (4096 + 4 * (idx + 1)) + signExtend13 off = word (4096 + 4 * target))
+    (dec0 : (image.code[idx]?).bind decodeInstruction = some (.base (.ADDI .x1 .x12 imm)))
+    (dec1 : (image.code[idx+1]?).bind decodeInstruction = some (.base (.BEQ .x1 .x0 off))) :
+    ∃ f : State, GuardedRuns regions image s f 2 2 ∧ f.pc = word (4096 + 4 * target)
+      ∧ f.getReg .x10 = s.getReg .x10 ∧ f.getReg .x11 = s.getReg .x11
+      ∧ f.getReg .x12 = s.getReg .x12 ∧ ∀ a, f.getMem a = s.getMem a := by
+  have step0 : GuardedRuns regions image s (execInstrBr s (.ADDI .x1 .x12 imm)) 1 1 :=
+    GuardedRuns.ordinary
+      (fetch_of_code image s idx (.base (.ADDI .x1 .x12 imm)) (by omega) pcEq dec0) rfl rfl
+  have pc1 : (execInstrBr s (.ADDI .x1 .x12 imm)).pc = word (4096 + 4 * (idx + 1)) := by
+    show s.pc + 4 = _
+    rw [pcEq]; exact pc_add4 (by omega)
+  have zero : (execInstrBr s (.ADDI .x1 .x12 imm)).getReg .x1
+      = (execInstrBr s (.ADDI .x1 .x12 imm)).getReg .x0 := by
+    show s.getReg .x12 + signExtend12 imm = (0 : Word)
+    rw [cnt]; exact hzero
+  have step1 : GuardedRuns regions image (execInstrBr s (.ADDI .x1 .x12 imm))
+      (execInstrBr (execInstrBr s (.ADDI .x1 .x12 imm)) (.BEQ .x1 .x0 off)) 1 1 :=
+    GuardedRuns.ordinary (fetch_of_code image _ (idx + 1) (.base (.BEQ .x1 .x0 off))
+      (by omega) pc1 dec1) rfl rfl
+  refine ⟨_, step0.thenDo step1, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [beq_taken _ _ _ _ zero, pc1]; exact htgt
+  · rw [beq_reg]; rfl
+  · rw [beq_reg]; rfl
+  · rw [beq_reg]; rfl
+  · intro a; rw [beq_mem]; rfl
+
+private theorem dispatch_fall {s : State} (regions : MemoryRegions) {k : Nat}
+    (imm : BitVec 12) (off : BitVec 13) (idx : Nat) (hidx : idx + 1 < 2 ^ 40)
+    (pcEq : s.pc = word (4096 + 4 * idx))
+    (cnt : s.getReg .x12 = word k)
+    (hnz : word k + signExtend12 imm ≠ (0 : Word))
+    (dec0 : (image.code[idx]?).bind decodeInstruction = some (.base (.ADDI .x1 .x12 imm)))
+    (dec1 : (image.code[idx+1]?).bind decodeInstruction = some (.base (.BEQ .x1 .x0 off))) :
+    ∃ f : State, GuardedRuns regions image s f 2 2 ∧ f.pc = word (4096 + 4 * (idx + 2))
+      ∧ f.getReg .x10 = s.getReg .x10 ∧ f.getReg .x11 = s.getReg .x11
+      ∧ f.getReg .x12 = s.getReg .x12 ∧ ∀ a, f.getMem a = s.getMem a := by
+  have step0 : GuardedRuns regions image s (execInstrBr s (.ADDI .x1 .x12 imm)) 1 1 :=
+    GuardedRuns.ordinary
+      (fetch_of_code image s idx (.base (.ADDI .x1 .x12 imm)) (by omega) pcEq dec0) rfl rfl
+  have pc1 : (execInstrBr s (.ADDI .x1 .x12 imm)).pc = word (4096 + 4 * (idx + 1)) := by
+    show s.pc + 4 = _
+    rw [pcEq]; exact pc_add4 (by omega)
+  have nz : (execInstrBr s (.ADDI .x1 .x12 imm)).getReg .x1
+      ≠ (execInstrBr s (.ADDI .x1 .x12 imm)).getReg .x0 := by
+    show s.getReg .x12 + signExtend12 imm ≠ (0 : Word)
+    rw [cnt]; exact hnz
+  have step1 : GuardedRuns regions image (execInstrBr s (.ADDI .x1 .x12 imm))
+      (execInstrBr (execInstrBr s (.ADDI .x1 .x12 imm)) (.BEQ .x1 .x0 off)) 1 1 :=
+    GuardedRuns.ordinary (fetch_of_code image _ (idx + 1) (.base (.BEQ .x1 .x0 off))
+      (by omega) pc1 dec1) rfl rfl
+  refine ⟨_, step0.thenDo step1, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [beq_fall _ _ _ _ nz, pc1]
+    exact pc_add4 (show 4096 + 4 * (idx + 1) + 4 = 4096 + 4 * (idx + 2) by omega)
+  · rw [beq_reg]; rfl
+  · rw [beq_reg]; rfl
+  · rw [beq_reg]; rfl
+  · intro a; rw [beq_mem]; rfl
+
+/-! ### One checked load and one checked store -/
+
+private theorem load_step {s : State} {regions : MemoryRegions} (n r : Nat) (rd : Reg)
+    (off : BitVec 12) (idx : Nat) (hidx : idx < 2 ^ 40)
+    (dims : n ≤ 3) (hr : r < n) (access : CopyAccess n regions)
+    (sr : s.getReg .x10 = word DIMENSION_INPUT_BASE)
+    (hoff : word DIMENSION_INPUT_BASE + signExtend12 off = word (source n r))
+    (pcEq : s.pc = word (4096 + 4 * idx))
+    (dec : (image.code[idx]?).bind decodeInstruction = some (.base (.LD rd .x10 off))) :
+    GuardedRuns regions image s (execInstrBr s (.LD rd .x10 off)) 1 1 := by
+  have addr : s.getReg .x10 + signExtend12 off = word (source n r) := by rw [sr]; exact hoff
+  refine GuardedRuns.ordinary
+    (fetch_of_code image s idx (.base (.LD rd .x10 off)) hidx pcEq dec) ?_ ?_
+  · show regions.permits image (s.getReg .x10 + signExtend12 off).toNat 8 false = true
+    rw [addr]; exact access.load r hr
+  · show (if accessValid (s.getReg .x10 + signExtend12 off) 8 then
+      some (execInstrBr s (.LD rd .x10 off)) else none) = _
+    rw [addr, source_access dims hr]
+    rfl
+
+private theorem store_step {s : State} {regions : MemoryRegions} (n r : Nat) (rs : Reg)
+    (off : BitVec 12) (idx : Nat) (hidx : idx < 2 ^ 40)
+    (dims : n ≤ 3) (hr : r < n) (access : CopyAccess n regions)
+    (dr : s.getReg .x11 = word (destination n 0))
+    (hoff : word (destination n 0) + signExtend12 off = word (destination n r))
+    (pcEq : s.pc = word (4096 + 4 * idx))
+    (dec : (image.code[idx]?).bind decodeInstruction = some (.base (.SD .x11 rs off))) :
+    GuardedRuns regions image s (execInstrBr s (.SD .x11 rs off)) 1 1
+      ∧ ∀ a : Word, (execInstrBr s (.SD .x11 rs off)).getMem a
+          = if a = word (destination n r) then s.getReg rs else s.getMem a := by
+  have addr : s.getReg .x11 + signExtend12 off = word (destination n r) := by rw [dr]; exact hoff
+  refine ⟨?_, ?_⟩
+  · refine GuardedRuns.ordinary
+      (fetch_of_code image s idx (.base (.SD .x11 rs off)) hidx pcEq dec) ?_ ?_
+    · show regions.permits image (s.getReg .x11 + signExtend12 off).toNat 8 true = true
+      rw [addr]; exact access.store r hr
+    · show (if accessValid (s.getReg .x11 + signExtend12 off) 8 then
+        some (execInstrBr s (.SD .x11 rs off)) else none) = _
+      rw [addr, dest_access dims hr]
+      rfl
+  · intro a
+    show (s.setMem (s.getReg .x11 + signExtend12 off) (s.getReg rs)).getMem a = _
+    rw [readMem_writeMem, addr]
+
+/-! ### Closing a block: `ADDI x5,x0,1 ; ADDI x10,x0,0 ; ECALL` -/
+
+private theorem tail_step {s : State} (regions : MemoryRegions) (idx : Nat)
+    (hidx : idx + 2 < 2 ^ 40)
+    (pcEq : s.pc = word (4096 + 4 * idx))
+    (dec0 : (image.code[idx]?).bind decodeInstruction = some (.base (.ADDI .x5 .x0 1)))
+    (dec1 : (image.code[idx+1]?).bind decodeInstruction = some (.base (.ADDI .x10 .x0 0)))
+    (dec2 : (image.code[idx+2]?).bind decodeInstruction = some (.base .ECALL)) :
+    ∃ f : State, GuardedRuns regions image s f 2 2 ∧ fetch image f = some (.base .ECALL)
+      ∧ f.getReg .x5 = 1 ∧ f.getReg .x10 = 0 ∧ ∀ a, f.getMem a = s.getMem a := by
+  have step0 : GuardedRuns regions image s (execInstrBr s (.ADDI .x5 .x0 1)) 1 1 :=
+    GuardedRuns.ordinary
+      (fetch_of_code image s idx (.base (.ADDI .x5 .x0 1)) (by omega) pcEq dec0) rfl rfl
+  have pc1 : (execInstrBr s (.ADDI .x5 .x0 1)).pc = word (4096 + 4 * (idx + 1)) := by
+    show s.pc + 4 = _
+    rw [pcEq]; exact pc_add4 (by omega)
+  have step1 : GuardedRuns regions image (execInstrBr s (.ADDI .x5 .x0 1))
+      (execInstrBr (execInstrBr s (.ADDI .x5 .x0 1)) (.ADDI .x10 .x0 0)) 1 1 :=
+    GuardedRuns.ordinary (fetch_of_code image _ (idx + 1) (.base (.ADDI .x10 .x0 0))
+      (by omega) pc1 dec1) rfl rfl
+  have pc2 : (execInstrBr (execInstrBr s (.ADDI .x5 .x0 1)) (.ADDI .x10 .x0 0)).pc
+      = word (4096 + 4 * (idx + 2)) := by
+    show (execInstrBr s (.ADDI .x5 .x0 1)).pc + 4 = _
+    rw [pc1]
+    exact pc_add4 (show 4096 + 4 * (idx + 1) + 4 = 4096 + 4 * (idx + 2) by omega)
+  exact ⟨_, step0.thenDo step1,
+    fetch_of_code image _ (idx + 2) (.base .ECALL) (by omega) pc2 dec2, rfl, rfl, fun _ => rfl⟩
+
+
+
+/-! ### Turning a finished block into the scored statement -/
+
+private theorem finish {p n W steps bound : Nat} (basis : Basis n) (pos : 0 < n)
+    (hn : n ≤ p) (hp : p ≤ 3) (S : Nat) (f : State)
+    (runs : GuardedRuns (dimensionRegions p n image S 227022 1) image
+      (riscvDimensionInitial p image basis S 227022 1) f steps steps)
+    (ecall : fetch image f = some (.base .ECALL))
+    (h5 : f.getReg .x5 = 1) (h10 : f.getReg .x10 = 0)
+    (outs : ∀ i : Fin n, f.getMem (word (destination n i.val))
+      = BitVec.ofInt 64 (basis i ⟨0, pos⟩))
+    (input : RiscvDimensionInput p basis)
+    (hb : steps + 1 ≤ bound) (hw : bound ≤ W) :
+    let result := execute image W (riscvDimensionInitial p image basis S 227022 1)
+      (some (dimensionRegions p n image S 227022 1))
+    result.exit = .success ∧ riscvDimensionOutput p n 227022 1 result.state =
+        (fun i : Fin n => basis i ⟨0, pos⟩) ∧ result.cycles ≤ bound := by
+  have iw : inputLimbs p = 1 := by interval_cases p <;> decide
+  have ow : outputLimbs p 227022 1 = 1 := by interval_cases p <;> decide
+  have base : riscvDimensionOutputBase p n = destination n 0 := by
+    simp [riscvDimensionOutputBase, inputBytes, iw, destination]
+  have halted := runs.halt_success ecall h5 h10 (W - (steps + 1))
+  dsimp only
+  rw [show W = steps + ((W - (steps + 1)) + 1) by omega, halted]
+  refine ⟨rfl, ?_, by dsimp only; omega⟩
+  funext i
+  simp only [riscvDimensionOutput, ow, decodeSigned, Nat.mul_one, Nat.add_zero, base]
+  refine (congrArg BitVec.toInt (outs i)).trans ?_
+  have entry := input.2 i ⟨0, pos⟩
+  have hbits : riscvDimensionEntryBits p ≤ 17 := by interval_cases p <;> decide
+  have hmono : (2 : Nat) ^ riscvDimensionEntryBits p ≤ 2 ^ 17 :=
+    Nat.pow_le_pow_right (by norm_num) hbits
+  have hb2 : (2 : Nat) ^ 17 = 131072 := by norm_num
+  have ebd : (basis i ⟨0, pos⟩).natAbs < 131072 := by omega
+  apply BitVec.toInt_ofInt_eq_self (by decide) <;> omega
+
+
+/-- One straight-line image and one budget cover every admitted dimension. -/
+theorem run {p n W : Nat} (basis : Basis n) (pos : 0 < n) (hn : n ≤ p)
+    (hp : p ≤ 3) (S : Nat) (enough : 11 ≤ W)
+    (input : RiscvDimensionInput p basis) :
+    let result := execute image W (riscvDimensionInitial p image basis S 227022 1)
+      (some (dimensionRegions p n image S 227022 1))
+    result.exit = .success ∧ riscvDimensionOutput p n 227022 1 result.state =
+        (fun i : Fin n => basis i ⟨0, pos⟩) ∧ result.cycles ≤ 11 := by
+  have hnN : n ≤ 3 := le_trans hn hp
+  interval_cases n
+  -- dimension k = 1: dispatch, then block K1 at image index 4
+  · have dims : 1 ≤ 3 := by omega
+    have access := copyAccess hn hp S
+    have iw : inputLimbs p = 1 := by interval_cases p <;> decide
+    have obase : riscvDimensionOutputBase p 1 = destination 1 0 := by
+      simp [riscvDimensionOutputBase, inputBytes, iw, destination]
+    have pc0 : (riscvDimensionInitial p image basis S 227022 1).pc = word (4096 + 4 * 0) := rfl
+    have sr0 : (riscvDimensionInitial p image basis S 227022 1).getReg .x10 = word DIMENSION_INPUT_BASE := rfl
+    have dr0 : (riscvDimensionInitial p image basis S 227022 1).getReg .x11 = word (destination 1 0) := congrArg word obase
+    have cnt0 : (riscvDimensionInitial p image basis S 227022 1).getReg .x12 = word 1 := rfl
+    have in0 : ∀ i, (h : i < 1) → (riscvDimensionInitial p image basis S 227022 1).getMem (word (source 1 i)) = BitVec.ofInt 64 (basis ⟨i, h⟩ ⟨0, pos⟩) := fun i h =>
+      Starter.initial_firstColumn image basis hn hp S 227022 1 ⟨i, h⟩
+    obtain ⟨e1, R1, PC1, A1, B1, C1, M1⟩ :=
+      dispatch_fall (dimensionRegions p 1 image S 227022 1) (-3) 60 0 (by omega) pc0 cnt0 (by decide) rfl rfl
+    have sr_e1 : e1.getReg .x10 = word DIMENSION_INPUT_BASE := A1.trans sr0
+    have dr_e1 : e1.getReg .x11 = word (destination 1 0) := B1.trans dr0
+    have cnt_e1 : e1.getReg .x12 = word 1 := C1.trans cnt0
+    have in_e1 : ∀ i, (h : i < 1) → e1.getMem (word (source 1 i)) = BitVec.ofInt 64 (basis ⟨i, h⟩ ⟨0, pos⟩) := fun i h => (M1 _).trans (in0 i h)
+    obtain ⟨e2, R2, PC2, A2, B2, C2, M2⟩ :=
+      dispatch_fall (dimensionRegions p 1 image S 227022 1) (-2) 24 2 (by omega) PC1 cnt_e1 (by decide) rfl rfl
+    have sr_e2 : e2.getReg .x10 = word DIMENSION_INPUT_BASE := A2.trans sr_e1
+    have dr_e2 : e2.getReg .x11 = word (destination 1 0) := B2.trans dr_e1
+    have cnt_e2 : e2.getReg .x12 = word 1 := C2.trans cnt_e1
+    have in_e2 : ∀ i, (h : i < 1) → e2.getMem (word (source 1 i)) = BitVec.ofInt 64 (basis ⟨i, h⟩ ⟨0, pos⟩) := fun i h => (M2 _).trans (in_e1 i h)
+    have L0 : GuardedRuns (dimensionRegions p 1 image S 227022 1) image e2 (execInstrBr e2 (.LD .x17 .x10 8)) 1 1 :=
+      load_step 1 0 .x17 8 4 (by omega) dims (by omega) access sr_e2 rfl PC2 rfl
+    have V0 : (execInstrBr e2 (.LD .x17 .x10 8)).getReg .x17 = BitVec.ofInt 64 (basis ⟨0, by omega⟩ ⟨0, pos⟩) := by
+      have hv : (execInstrBr e2 (.LD .x17 .x10 8)).getReg .x17 = e2.getMem (e2.getReg .x10 + signExtend12 8) := rfl
+      rw [hv, sr_e2, show word DIMENSION_INPUT_BASE + signExtend12 (8 : BitVec 12) = word (source 1 0) from rfl]
+      exact in_e2 0 (by omega)
+    have PCL0 : (execInstrBr e2 (.LD .x17 .x10 8)).pc = word (4096 + 4 * 5) := by
+      show e2.pc + 4 = _
+      rw [PC2]; exact pc_add4 (by omega)
+    have SRL0 : (execInstrBr e2 (.LD .x17 .x10 8)).getReg .x10 = word DIMENSION_INPUT_BASE := sr_e2
+    have DRL0 : (execInstrBr e2 (.LD .x17 .x10 8)).getReg .x11 = word (destination 1 0) := dr_e2
+    have INL0 : ∀ i, (h : i < 1) → (execInstrBr e2 (.LD .x17 .x10 8)).getMem (word (source 1 i)) = BitVec.ofInt 64 (basis ⟨i, h⟩ ⟨0, pos⟩) := in_e2
+    have SM0 : GuardedRuns (dimensionRegions p 1 image S 227022 1) image (execInstrBr e2 (.LD .x17 .x10 8)) (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.SD .x11 .x17 0)) 1 1 ∧ ∀ a : Word, (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.SD .x11 .x17 0)).getMem a = if a = word (destination 1 0) then (execInstrBr e2 (.LD .x17 .x10 8)).getReg .x17 else (execInstrBr e2 (.LD .x17 .x10 8)).getMem a :=
+      store_step 1 0 .x17 0 5 (by omega) dims (by omega) access DRL0 rfl PCL0 rfl
+    have S0 := SM0.1
+    have MM0 := SM0.2
+    have PCS0 : (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.SD .x11 .x17 0)).pc = word (4096 + 4 * 6) := by
+      show (execInstrBr e2 (.LD .x17 .x10 8)).pc + 4 = _
+      rw [PCL0]; exact pc_add4 (by omega)
+    have DRS0 : (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.SD .x11 .x17 0)).getReg .x11 = word (destination 1 0) := DRL0
+    obtain ⟨g, RT, ET, H5, H10, MT⟩ :=
+      tail_step (dimensionRegions p 1 image S 227022 1) 6 (by omega) PCS0 rfl rfl rfl
+    have OUT0 : g.getMem (word (destination 1 0)) = BitVec.ofInt 64 (basis ⟨0, by omega⟩ ⟨0, pos⟩) := by
+      rw [MT, MM0, if_pos rfl]
+      exact V0
+    have outs : ∀ i : Fin 1, g.getMem (word (destination 1 i.val)) = BitVec.ofInt 64 (basis i ⟨0, pos⟩) := by
+      intro i
+      fin_cases i
+      · exact OUT0
+    exact finish basis pos hn hp S g (((((R1).thenDo R2).thenDo L0).thenDo S0).thenDo RT) ET H5 H10 outs input (by omega) (by omega)
+  -- dimension k = 2: dispatch, then block K2 at image index 9
+  · have dims : 2 ≤ 3 := by omega
+    have access := copyAccess hn hp S
+    have iw : inputLimbs p = 1 := by interval_cases p <;> decide
+    have obase : riscvDimensionOutputBase p 2 = destination 2 0 := by
+      simp [riscvDimensionOutputBase, inputBytes, iw, destination]
+    have pc0 : (riscvDimensionInitial p image basis S 227022 1).pc = word (4096 + 4 * 0) := rfl
+    have sr0 : (riscvDimensionInitial p image basis S 227022 1).getReg .x10 = word DIMENSION_INPUT_BASE := rfl
+    have dr0 : (riscvDimensionInitial p image basis S 227022 1).getReg .x11 = word (destination 2 0) := congrArg word obase
+    have cnt0 : (riscvDimensionInitial p image basis S 227022 1).getReg .x12 = word 2 := rfl
+    have in0 : ∀ i, (h : i < 2) → (riscvDimensionInitial p image basis S 227022 1).getMem (word (source 2 i)) = BitVec.ofInt 64 (basis ⟨i, h⟩ ⟨0, pos⟩) := fun i h =>
+      Starter.initial_firstColumn image basis hn hp S 227022 1 ⟨i, h⟩
+    obtain ⟨e1, R1, PC1, A1, B1, C1, M1⟩ :=
+      dispatch_fall (dimensionRegions p 2 image S 227022 1) (-3) 60 0 (by omega) pc0 cnt0 (by decide) rfl rfl
+    have sr_e1 : e1.getReg .x10 = word DIMENSION_INPUT_BASE := A1.trans sr0
+    have dr_e1 : e1.getReg .x11 = word (destination 2 0) := B1.trans dr0
+    have cnt_e1 : e1.getReg .x12 = word 2 := C1.trans cnt0
+    have in_e1 : ∀ i, (h : i < 2) → e1.getMem (word (source 2 i)) = BitVec.ofInt 64 (basis ⟨i, h⟩ ⟨0, pos⟩) := fun i h => (M1 _).trans (in0 i h)
+    obtain ⟨e2, R2, PC2, A2, B2, C2, M2⟩ :=
+      dispatch_taken (dimensionRegions p 2 image S 227022 1) (-2) 24 2 9 (by omega) PC1 cnt_e1 rfl rfl rfl rfl
+    have sr_e2 : e2.getReg .x10 = word DIMENSION_INPUT_BASE := A2.trans sr_e1
+    have dr_e2 : e2.getReg .x11 = word (destination 2 0) := B2.trans dr_e1
+    have cnt_e2 : e2.getReg .x12 = word 2 := C2.trans cnt_e1
+    have in_e2 : ∀ i, (h : i < 2) → e2.getMem (word (source 2 i)) = BitVec.ofInt 64 (basis ⟨i, h⟩ ⟨0, pos⟩) := fun i h => (M2 _).trans (in_e1 i h)
+    have L0 : GuardedRuns (dimensionRegions p 2 image S 227022 1) image e2 (execInstrBr e2 (.LD .x17 .x10 8)) 1 1 :=
+      load_step 2 0 .x17 8 9 (by omega) dims (by omega) access sr_e2 rfl PC2 rfl
+    have V0 : (execInstrBr e2 (.LD .x17 .x10 8)).getReg .x17 = BitVec.ofInt 64 (basis ⟨0, by omega⟩ ⟨0, pos⟩) := by
+      have hv : (execInstrBr e2 (.LD .x17 .x10 8)).getReg .x17 = e2.getMem (e2.getReg .x10 + signExtend12 8) := rfl
+      rw [hv, sr_e2, show word DIMENSION_INPUT_BASE + signExtend12 (8 : BitVec 12) = word (source 2 0) from rfl]
+      exact in_e2 0 (by omega)
+    have PCL0 : (execInstrBr e2 (.LD .x17 .x10 8)).pc = word (4096 + 4 * 10) := by
+      show e2.pc + 4 = _
+      rw [PC2]; exact pc_add4 (by omega)
+    have SRL0 : (execInstrBr e2 (.LD .x17 .x10 8)).getReg .x10 = word DIMENSION_INPUT_BASE := sr_e2
+    have DRL0 : (execInstrBr e2 (.LD .x17 .x10 8)).getReg .x11 = word (destination 2 0) := dr_e2
+    have INL0 : ∀ i, (h : i < 2) → (execInstrBr e2 (.LD .x17 .x10 8)).getMem (word (source 2 i)) = BitVec.ofInt 64 (basis ⟨i, h⟩ ⟨0, pos⟩) := in_e2
+    have L1 : GuardedRuns (dimensionRegions p 2 image S 227022 1) image (execInstrBr e2 (.LD .x17 .x10 8)) (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)) 1 1 :=
+      load_step 2 1 .x18 24 10 (by omega) dims (by omega) access SRL0 rfl PCL0 rfl
+    have V1 : (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)).getReg .x18 = BitVec.ofInt 64 (basis ⟨1, by omega⟩ ⟨0, pos⟩) := by
+      have hv : (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)).getReg .x18 = (execInstrBr e2 (.LD .x17 .x10 8)).getMem ((execInstrBr e2 (.LD .x17 .x10 8)).getReg .x10 + signExtend12 24) := rfl
+      rw [hv, SRL0, show word DIMENSION_INPUT_BASE + signExtend12 (24 : BitVec 12) = word (source 2 1) from rfl]
+      exact INL0 1 (by omega)
+    have PCL1 : (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)).pc = word (4096 + 4 * 11) := by
+      show (execInstrBr e2 (.LD .x17 .x10 8)).pc + 4 = _
+      rw [PCL0]; exact pc_add4 (by omega)
+    have SRL1 : (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)).getReg .x10 = word DIMENSION_INPUT_BASE := SRL0
+    have DRL1 : (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)).getReg .x11 = word (destination 2 0) := DRL0
+    have INL1 : ∀ i, (h : i < 2) → (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)).getMem (word (source 2 i)) = BitVec.ofInt 64 (basis ⟨i, h⟩ ⟨0, pos⟩) := INL0
+    have SM0 : GuardedRuns (dimensionRegions p 2 image S 227022 1) image (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)) (execInstrBr (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)) (.SD .x11 .x17 0)) 1 1 ∧ ∀ a : Word, (execInstrBr (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)) (.SD .x11 .x17 0)).getMem a = if a = word (destination 2 0) then (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)).getReg .x17 else (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)).getMem a :=
+      store_step 2 0 .x17 0 11 (by omega) dims (by omega) access DRL1 rfl PCL1 rfl
+    have S0 := SM0.1
+    have MM0 := SM0.2
+    have PCS0 : (execInstrBr (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)) (.SD .x11 .x17 0)).pc = word (4096 + 4 * 12) := by
+      show (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)).pc + 4 = _
+      rw [PCL1]; exact pc_add4 (by omega)
+    have DRS0 : (execInstrBr (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)) (.SD .x11 .x17 0)).getReg .x11 = word (destination 2 0) := DRL1
+    have SM1 : GuardedRuns (dimensionRegions p 2 image S 227022 1) image (execInstrBr (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)) (.SD .x11 .x17 0)) (execInstrBr (execInstrBr (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)) 1 1 ∧ ∀ a : Word, (execInstrBr (execInstrBr (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)).getMem a = if a = word (destination 2 1) then (execInstrBr (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)) (.SD .x11 .x17 0)).getReg .x18 else (execInstrBr (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)) (.SD .x11 .x17 0)).getMem a :=
+      store_step 2 1 .x18 8 12 (by omega) dims (by omega) access DRS0 rfl PCS0 rfl
+    have S1 := SM1.1
+    have MM1 := SM1.2
+    have PCS1 : (execInstrBr (execInstrBr (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)).pc = word (4096 + 4 * 13) := by
+      show (execInstrBr (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)) (.SD .x11 .x17 0)).pc + 4 = _
+      rw [PCS0]; exact pc_add4 (by omega)
+    have DRS1 : (execInstrBr (execInstrBr (execInstrBr (execInstrBr e2 (.LD .x17 .x10 8)) (.LD .x18 .x10 24)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)).getReg .x11 = word (destination 2 0) := DRS0
+    obtain ⟨g, RT, ET, H5, H10, MT⟩ :=
+      tail_step (dimensionRegions p 2 image S 227022 1) 13 (by omega) PCS1 rfl rfl rfl
+    have OUT0 : g.getMem (word (destination 2 0)) = BitVec.ofInt 64 (basis ⟨0, by omega⟩ ⟨0, pos⟩) := by
+      rw [MT, MM1, if_neg (dest_ne dims (by omega) (by omega) (by omega)), MM0, if_pos rfl]
+      exact V0
+    have OUT1 : g.getMem (word (destination 2 1)) = BitVec.ofInt 64 (basis ⟨1, by omega⟩ ⟨0, pos⟩) := by
+      rw [MT, MM1, if_pos rfl]
+      exact V1
+    have outs : ∀ i : Fin 2, g.getMem (word (destination 2 i.val)) = BitVec.ofInt 64 (basis i ⟨0, pos⟩) := by
+      intro i
+      fin_cases i
+      · exact OUT0
+      · exact OUT1
+    exact finish basis pos hn hp S g (((((((R1).thenDo R2).thenDo L0).thenDo L1).thenDo S0).thenDo S1).thenDo RT) ET H5 H10 outs input (by omega) (by omega)
+  -- dimension k = 3: dispatch, then block K3 at image index 16
+  · have dims : 3 ≤ 3 := by omega
+    have access := copyAccess hn hp S
+    have iw : inputLimbs p = 1 := by interval_cases p <;> decide
+    have obase : riscvDimensionOutputBase p 3 = destination 3 0 := by
+      simp [riscvDimensionOutputBase, inputBytes, iw, destination]
+    have pc0 : (riscvDimensionInitial p image basis S 227022 1).pc = word (4096 + 4 * 0) := rfl
+    have sr0 : (riscvDimensionInitial p image basis S 227022 1).getReg .x10 = word DIMENSION_INPUT_BASE := rfl
+    have dr0 : (riscvDimensionInitial p image basis S 227022 1).getReg .x11 = word (destination 3 0) := congrArg word obase
+    have cnt0 : (riscvDimensionInitial p image basis S 227022 1).getReg .x12 = word 3 := rfl
+    have in0 : ∀ i, (h : i < 3) → (riscvDimensionInitial p image basis S 227022 1).getMem (word (source 3 i)) = BitVec.ofInt 64 (basis ⟨i, h⟩ ⟨0, pos⟩) := fun i h =>
+      Starter.initial_firstColumn image basis hn hp S 227022 1 ⟨i, h⟩
+    obtain ⟨e1, R1, PC1, A1, B1, C1, M1⟩ :=
+      dispatch_taken (dimensionRegions p 3 image S 227022 1) (-3) 60 0 16 (by omega) pc0 cnt0 rfl rfl rfl rfl
+    have sr_e1 : e1.getReg .x10 = word DIMENSION_INPUT_BASE := A1.trans sr0
+    have dr_e1 : e1.getReg .x11 = word (destination 3 0) := B1.trans dr0
+    have cnt_e1 : e1.getReg .x12 = word 3 := C1.trans cnt0
+    have in_e1 : ∀ i, (h : i < 3) → e1.getMem (word (source 3 i)) = BitVec.ofInt 64 (basis ⟨i, h⟩ ⟨0, pos⟩) := fun i h => (M1 _).trans (in0 i h)
+    have L0 : GuardedRuns (dimensionRegions p 3 image S 227022 1) image e1 (execInstrBr e1 (.LD .x17 .x10 8)) 1 1 :=
+      load_step 3 0 .x17 8 16 (by omega) dims (by omega) access sr_e1 rfl PC1 rfl
+    have V0 : (execInstrBr e1 (.LD .x17 .x10 8)).getReg .x17 = BitVec.ofInt 64 (basis ⟨0, by omega⟩ ⟨0, pos⟩) := by
+      have hv : (execInstrBr e1 (.LD .x17 .x10 8)).getReg .x17 = e1.getMem (e1.getReg .x10 + signExtend12 8) := rfl
+      rw [hv, sr_e1, show word DIMENSION_INPUT_BASE + signExtend12 (8 : BitVec 12) = word (source 3 0) from rfl]
+      exact in_e1 0 (by omega)
+    have PCL0 : (execInstrBr e1 (.LD .x17 .x10 8)).pc = word (4096 + 4 * 17) := by
+      show e1.pc + 4 = _
+      rw [PC1]; exact pc_add4 (by omega)
+    have SRL0 : (execInstrBr e1 (.LD .x17 .x10 8)).getReg .x10 = word DIMENSION_INPUT_BASE := sr_e1
+    have DRL0 : (execInstrBr e1 (.LD .x17 .x10 8)).getReg .x11 = word (destination 3 0) := dr_e1
+    have INL0 : ∀ i, (h : i < 3) → (execInstrBr e1 (.LD .x17 .x10 8)).getMem (word (source 3 i)) = BitVec.ofInt 64 (basis ⟨i, h⟩ ⟨0, pos⟩) := in_e1
+    have L1 : GuardedRuns (dimensionRegions p 3 image S 227022 1) image (execInstrBr e1 (.LD .x17 .x10 8)) (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) 1 1 :=
+      load_step 3 1 .x18 32 17 (by omega) dims (by omega) access SRL0 rfl PCL0 rfl
+    have V1 : (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)).getReg .x18 = BitVec.ofInt 64 (basis ⟨1, by omega⟩ ⟨0, pos⟩) := by
+      have hv : (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)).getReg .x18 = (execInstrBr e1 (.LD .x17 .x10 8)).getMem ((execInstrBr e1 (.LD .x17 .x10 8)).getReg .x10 + signExtend12 32) := rfl
+      rw [hv, SRL0, show word DIMENSION_INPUT_BASE + signExtend12 (32 : BitVec 12) = word (source 3 1) from rfl]
+      exact INL0 1 (by omega)
+    have PCL1 : (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)).pc = word (4096 + 4 * 18) := by
+      show (execInstrBr e1 (.LD .x17 .x10 8)).pc + 4 = _
+      rw [PCL0]; exact pc_add4 (by omega)
+    have SRL1 : (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)).getReg .x10 = word DIMENSION_INPUT_BASE := SRL0
+    have DRL1 : (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)).getReg .x11 = word (destination 3 0) := DRL0
+    have INL1 : ∀ i, (h : i < 3) → (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)).getMem (word (source 3 i)) = BitVec.ofInt 64 (basis ⟨i, h⟩ ⟨0, pos⟩) := INL0
+    have L2 : GuardedRuns (dimensionRegions p 3 image S 227022 1) image (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) 1 1 :=
+      load_step 3 2 .x19 56 18 (by omega) dims (by omega) access SRL1 rfl PCL1 rfl
+    have V2 : (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)).getReg .x19 = BitVec.ofInt 64 (basis ⟨2, by omega⟩ ⟨0, pos⟩) := by
+      have hv : (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)).getReg .x19 = (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)).getMem ((execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)).getReg .x10 + signExtend12 56) := rfl
+      rw [hv, SRL1, show word DIMENSION_INPUT_BASE + signExtend12 (56 : BitVec 12) = word (source 3 2) from rfl]
+      exact INL1 2 (by omega)
+    have PCL2 : (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)).pc = word (4096 + 4 * 19) := by
+      show (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)).pc + 4 = _
+      rw [PCL1]; exact pc_add4 (by omega)
+    have SRL2 : (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)).getReg .x10 = word DIMENSION_INPUT_BASE := SRL1
+    have DRL2 : (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)).getReg .x11 = word (destination 3 0) := DRL1
+    have INL2 : ∀ i, (h : i < 3) → (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)).getMem (word (source 3 i)) = BitVec.ofInt 64 (basis ⟨i, h⟩ ⟨0, pos⟩) := INL1
+    have SM0 : GuardedRuns (dimensionRegions p 3 image S 227022 1) image (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)) 1 1 ∧ ∀ a : Word, (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)).getMem a = if a = word (destination 3 0) then (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)).getReg .x17 else (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)).getMem a :=
+      store_step 3 0 .x17 0 19 (by omega) dims (by omega) access DRL2 rfl PCL2 rfl
+    have S0 := SM0.1
+    have MM0 := SM0.2
+    have PCS0 : (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)).pc = word (4096 + 4 * 20) := by
+      show (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)).pc + 4 = _
+      rw [PCL2]; exact pc_add4 (by omega)
+    have DRS0 : (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)).getReg .x11 = word (destination 3 0) := DRL2
+    have SM1 : GuardedRuns (dimensionRegions p 3 image S 227022 1) image (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)) (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)) 1 1 ∧ ∀ a : Word, (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)).getMem a = if a = word (destination 3 1) then (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)).getReg .x18 else (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)).getMem a :=
+      store_step 3 1 .x18 8 20 (by omega) dims (by omega) access DRS0 rfl PCS0 rfl
+    have S1 := SM1.1
+    have MM1 := SM1.2
+    have PCS1 : (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)).pc = word (4096 + 4 * 21) := by
+      show (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)).pc + 4 = _
+      rw [PCS0]; exact pc_add4 (by omega)
+    have DRS1 : (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)).getReg .x11 = word (destination 3 0) := DRS0
+    have SM2 : GuardedRuns (dimensionRegions p 3 image S 227022 1) image (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)) (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)) (.SD .x11 .x19 16)) 1 1 ∧ ∀ a : Word, (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)) (.SD .x11 .x19 16)).getMem a = if a = word (destination 3 2) then (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)).getReg .x19 else (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)).getMem a :=
+      store_step 3 2 .x19 16 21 (by omega) dims (by omega) access DRS1 rfl PCS1 rfl
+    have S2 := SM2.1
+    have MM2 := SM2.2
+    have PCS2 : (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)) (.SD .x11 .x19 16)).pc = word (4096 + 4 * 22) := by
+      show (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)).pc + 4 = _
+      rw [PCS1]; exact pc_add4 (by omega)
+    have DRS2 : (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr (execInstrBr e1 (.LD .x17 .x10 8)) (.LD .x18 .x10 32)) (.LD .x19 .x10 56)) (.SD .x11 .x17 0)) (.SD .x11 .x18 8)) (.SD .x11 .x19 16)).getReg .x11 = word (destination 3 0) := DRS1
+    obtain ⟨g, RT, ET, H5, H10, MT⟩ :=
+      tail_step (dimensionRegions p 3 image S 227022 1) 22 (by omega) PCS2 rfl rfl rfl
+    have OUT0 : g.getMem (word (destination 3 0)) = BitVec.ofInt 64 (basis ⟨0, by omega⟩ ⟨0, pos⟩) := by
+      rw [MT, MM2, if_neg (dest_ne dims (by omega) (by omega) (by omega)), MM1, if_neg (dest_ne dims (by omega) (by omega) (by omega)), MM0, if_pos rfl]
+      exact V0
+    have OUT1 : g.getMem (word (destination 3 1)) = BitVec.ofInt 64 (basis ⟨1, by omega⟩ ⟨0, pos⟩) := by
+      rw [MT, MM2, if_neg (dest_ne dims (by omega) (by omega) (by omega)), MM1, if_pos rfl]
+      exact V1
+    have OUT2 : g.getMem (word (destination 3 2)) = BitVec.ofInt 64 (basis ⟨2, by omega⟩ ⟨0, pos⟩) := by
+      rw [MT, MM2, if_pos rfl]
+      exact V2
+    have outs : ∀ i : Fin 3, g.getMem (word (destination 3 i.val)) = BitVec.ofInt 64 (basis i ⟨0, pos⟩) := by
+      intro i
+      fin_cases i
+      · exact OUT0
+      · exact OUT1
+      · exact OUT2
+    exact finish basis pos hn hp S g ((((((((R1).thenDo L0).thenDo L1).thenDo L2).thenDo S0).thenDo S1).thenDo S2).thenDo RT) ET H5 H10 outs input (by omega) (by omega)
+
+end HermiteSVP.FirstColumnCopy
