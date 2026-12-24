@@ -9,15 +9,15 @@ def image : Riscv.Image := RiscvArtifact.image
 
 def n : Nat := 4
 
-def cycleBound : Nat := 28
+def cycleBound : Nat := 13
 
-def spaceBound : Nat := 3776
+def spaceBound : Nat := 4672
 
-def gammaNumerator : Nat := 262144
+def gammaNumerator : Nat := 2621415000014306
 
-def gammaDenominator : Nat := 1
+def gammaDenominator : Nat := 10000000000
 
-/-- One image and one budget cover every admitted dimension and encoding. -/
+/-- One straight-line image and one budget cover every admitted dimension and encoding. -/
 theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
     gammaNumerator gammaDenominator := by
   refine ⟨by unfold SupportedDimension; decide, by decide, by decide, by decide, ?_⟩
@@ -28,12 +28,12 @@ theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
     interval_cases p <;> interval_cases k <;> decide
   · apply riscvDimensionSolvesWithin_of_deterministic
     intro basis input
-    have fuel : 6 * k + 4 ≤ cycleBound := by unfold cycleBound; omega
-    obtain ⟨halted, output, cycles⟩ := FirstColumnCopy.run basis hk hkp (by omega) spaceBound fuel input
+    obtain ⟨halted, output, cycles⟩ :=
+      FirstColumnCopy.run (W := cycleBound) basis hk hkp hpn spaceBound (by unfold cycleBound; omega) input
     rw [show image = FirstColumnCopy.image by rfl]
-    refine ⟨halted, ?_, cycles.le.trans fuel⟩
-    rw [show gammaNumerator = 262144 by rfl, show gammaDenominator = 1 by rfl, output]
-    exact firstColumn_short hk hkp (by omega) basis input
+    refine ⟨halted, ?_, cycles.trans (by unfold cycleBound; omega)⟩
+    rw [show gammaNumerator = 2621415000014306 by rfl, show gammaDenominator = 10000000000 by rfl, output]
+    exact firstColumn_short hk hkp hpn basis input
 
 theorem image_matches_artifact : image = RiscvArtifact.image := by
   rfl
