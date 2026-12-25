@@ -1,0 +1,1286 @@
+--- Submission/FPCholeskyMath.lean	2026-12-24 17:21:52.514633186 -0800
++++ /Users/benbuschmann/projects/yukon-min/hermite-svp-omp/research-library/candidates/poswalk-wcut/dim-1024/Submission/FPCholeskyMath.lean	2026-12-23 19:51:16.422717076 -0800
+@@ -9,7 +9,7 @@
+ 1. `gsR_eq_cholesky`: exact Cholesky identity
+    `gsR B i j = (gramMat B i j : ℚ) - ∑ l < j, gsMuQ B j l * gsR B i l`.
+ 2. `FPCholeskyInv`: static invariant on rows `0 .. i - 1`:
+-   - `|gsMuQ B a b| ≤ 50001 / 100000`
++   - `|gsMuQ B a b| ≤ 4001 / 8000`
+    - `gsSqQ B a ≤ alpha * gsSqQ B (a + 1)` (for `alpha ≤ 7 / 5`)
+    - `|(D a : ℚ) / 2^P - gsSqQ B a| ≤ 8^a / 2^P * gsSqQ B a`
+    - `|(MU a b : ℚ) / 2^P - gsMuQ B a b| ≤ 4 * 8^b / 2^P`
+@@ -21,7 +21,7 @@
+    (with `rowSqQ B i ≤ M1`) satisfies `|R_row[j]/2^P - gsR B i j| ≤ 16^j * S1 / 2^P * gsSqQ B j`
+    and `|MU_row[j]/2^P - gsMuQ B i j| ≤ 2^(4*j + 3) * S1 / 2^P`.
+ 5. `fp_size_reduce_correct`: proves 1-pass backward size-reduction (`j = i - 1 .. 0`)
+-   with `q = round(MU_row[j] / 2^P)` achieves exact `|gsMuQ B' i j| ≤ 50001 / 100000` for all
++   with `q = round(MU_row[j] / 2^P)` achieves exact `|gsMuQ B' i j| ≤ 4001 / 8000` for all
+    `j < i`, while bounding `|q| ≤ 2^(j + 2) * S1` and `|B'[i][c]|`.
+ 6. `fp_lovasz_sound`: proves the integer fixed-point Lovasz test guarantees either
+    exact Lovasz reduction `gsSqQ B (i - 1) ≤ alpha * gsSqQ B i` (preserving `FPCholeskyInv`
+@@ -151,14 +151,14 @@
+   hi : i ≤ k
+   hdet : (Matrix.of B).det ≠ 0
+   halpha_ge : 1 ≤ alpha
+-  halpha_le : alpha ≤ 7501 / 5000
+-  hP_big : (17 / 5 : ℚ) ^ k * 1000000000 ≤ (2 : ℚ) ^ P
+-  hmu : ∀ a b (ha : a < i) (hb : b < a), |gsMuQ B a b (by omega) (by omega)| ≤ 50001 / 100000
++  halpha_le : alpha ≤ 1465 / 1092
++  hP_big : (61 / 20 : ℚ) ^ k * 1000000000 ≤ (2 : ℚ) ^ P
++  hmu : ∀ a b (ha : a < i) (hb : b < a), |gsMuQ B a b (by omega) (by omega)| ≤ 4001 / 8000
+   hlov : ∀ a (ha : a + 1 < i), gsSqQ B a (by omega) ≤ alpha * gsSqQ B (a + 1) (by omega)
+   hD_err : ∀ a (ha : a < i),
+-    |(D a : ℚ) / (2 : ℚ) ^ P - gsSqQ B a (by omega)| ≤ 141 * ((17 / 5 : ℚ) ^ a / (2 : ℚ) ^ P) * gsSqQ B a (by omega)
++    |(D a : ℚ) / (2 : ℚ) ^ P - gsSqQ B a (by omega)| ≤ 141 * ((61 / 20 : ℚ) ^ a / (2 : ℚ) ^ P) * gsSqQ B a (by omega)
+   hMU_err : ∀ a b (ha : a < i) (hb : b < a),
+-    |(MU a b : ℚ) / (2 : ℚ) ^ P - gsMuQ B a b (by omega) (by omega)| ≤ 213 * ((17 / 5 : ℚ) ^ b / (2 : ℚ) ^ P)
++    |(MU a b : ℚ) / (2 : ℚ) ^ P - gsMuQ B a b (by omega) (by omega)| ≤ 213 * ((61 / 20 : ℚ) ^ b / (2 : ℚ) ^ P)
+ 
+ /-- Lower bound `1 ≤ alpha^j * gsSqQ B j` for any `j < i` under `FPCholeskyInv`. -/
+ theorem fp_gsSqQ_lower {k : Nat} {B : Fin k → Fin k → Int} {MU : Nat → Nat → Int}
+@@ -211,9 +211,9 @@
+     (999 / 1000 : ℚ) * gsSqQ B a (lt_of_lt_of_le ha inv.hi) ≤ (D a : ℚ) / (2 : ℚ) ^ P ∧ 0 < D a := by
+   have hik : i ≤ k := inv.hi
+   have hgs_pos : 0 < gsSqQ B a (by omega) := (bStar_props B inv.hdet a (by omega)).2.1
+-  have hB : (17 / 5 : ℚ) ^ a ≤ (17 / 5 : ℚ) ^ k := pow_le_pow_right₀ (by norm_num) (by omega)
++  have hB : (61 / 20 : ℚ) ^ a ≤ (61 / 20 : ℚ) ^ k := pow_le_pow_right₀ (by norm_num) (by omega)
+   have hP_pos : (0 : ℚ) < (2 : ℚ) ^ P := by positivity
+-  have hsmall : 141 * ((17 / 5 : ℚ) ^ a / (2 : ℚ) ^ P) ≤ 1 / 1000 := by
++  have hsmall : 141 * ((61 / 20 : ℚ) ^ a / (2 : ℚ) ^ P) ≤ 1 / 1000 := by
+     rw [mul_div_assoc', div_le_iff₀ hP_pos]; linarith [inv.hP_big]
+   have herr := (abs_le.mp (inv.hD_err a ha)).1
+   have hlow : (999 / 1000 : ℚ) * gsSqQ B a (by omega) ≤ (D a : ℚ) / (2 : ℚ) ^ P := by
+@@ -287,36 +287,36 @@
+     _ ≤ 1 / (2 : ℚ) ^ P + (1000 / 999 : ℚ) * (eR + M * eD) := add_le_add hfl_div hcont
+     _ = (1000 / 999 : ℚ) * (eR + M * eD) + 1 / (2 : ℚ) ^ P := add_comm _ _
+ 
+-/-- Key geometric contraction for base `B = 61/20`, `C_D = 141`, `C_MU = 213`, `alpha ≤ 7501 / 5000`:
++/-- Key geometric contraction for base `B = 61/20`, `C_D = 141`, `C_MU = 213`, `alpha ≤ 1465 / 1092`:
+ `∑_{l < j} (35499/200) * (61/20)^l * alpha^(j - l) + j * alpha^j ≤ 141 * (61/20)^j` for all `j ≥ 1`. -/
+-theorem fp_geom_sum_le {alpha : ℚ} (ha_nn : 0 ≤ alpha) (ha_le : alpha ≤ 7501 / 5000) :
++theorem fp_geom_sum_le {alpha : ℚ} (ha_nn : 0 ≤ alpha) (ha_le : alpha ≤ 1465 / 1092) :
+     ∀ j : Nat, 1 ≤ j →
+-      (∑ l ∈ Finset.range j, (8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l * alpha ^ (j - l)) +
+-        (j : ℚ) * alpha ^ j ≤ 141 * (17 / 5 : ℚ) ^ j := by
++      (∑ l ∈ Finset.range j, (283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l * alpha ^ (j - l)) +
++        (j : ℚ) * alpha ^ j ≤ 141 * (61 / 20 : ℚ) ^ j := by
+   intro j hj
+   have hterm : ∀ l ∈ Finset.range j,
+-      (8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l * alpha ^ (j - l) ≤
+-        (8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l * (7501 / 5000 : ℚ) ^ (j - l) := fun l _ =>
++      (283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l * alpha ^ (j - l) ≤
++        (283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l * (1465 / 1092 : ℚ) ^ (j - l) := fun l _ =>
+     mul_le_mul_of_nonneg_left (pow_le_pow_left₀ ha_nn ha_le _) (by positivity)
+   have h1 := Finset.sum_le_sum hterm
+-  have h2 : (j : ℚ) * alpha ^ j ≤ (j : ℚ) * (7501 / 5000 : ℚ) ^ j :=
++  have h2 : (j : ℚ) * alpha ^ j ≤ (j : ℚ) * (1465 / 1092 : ℚ) ^ j :=
+     mul_le_mul_of_nonneg_left (pow_le_pow_left₀ ha_nn ha_le _) (Nat.cast_nonneg _)
+-  have hgeom : ∑ l ∈ Finset.range j, (17 / 5 : ℚ) ^ l * (7501 / 5000 : ℚ) ^ (j - l) =
+-      (7501 / 9499 : ℚ) * ((17 / 5 : ℚ) ^ j - (7501 / 5000 : ℚ) ^ j) := by
++  have hgeom : ∑ l ∈ Finset.range j, (61 / 20 : ℚ) ^ l * (1465 / 1092 : ℚ) ^ (j - l) =
++      (7325 / 9328 : ℚ) * ((61 / 20 : ℚ) ^ j - (1465 / 1092 : ℚ) ^ j) := by
+     clear hj h1 h2 hterm
+     induction j with
+     | zero => simp
+     | succ m ih =>
+       rw [Finset.sum_range_succ]
+-      have hshift : ∑ l ∈ Finset.range m, (17 / 5 : ℚ) ^ l * (7501 / 5000 : ℚ) ^ (m + 1 - l) =
+-          (7501 / 5000 : ℚ) * ∑ l ∈ Finset.range m, (17 / 5 : ℚ) ^ l * (7501 / 5000 : ℚ) ^ (m - l) := by
++      have hshift : ∑ l ∈ Finset.range m, (61 / 20 : ℚ) ^ l * (1465 / 1092 : ℚ) ^ (m + 1 - l) =
++          (1465 / 1092 : ℚ) * ∑ l ∈ Finset.range m, (61 / 20 : ℚ) ^ l * (1465 / 1092 : ℚ) ^ (m - l) := by
+         rw [Finset.mul_sum]
+         refine Finset.sum_congr rfl fun l hl => ?_
+         have hlm : l < m := Finset.mem_range.mp hl
+         rw [show m + 1 - l = (m - l) + 1 by omega, pow_succ]; ring
+       rw [hshift, ih, show m + 1 - m = 1 by omega, pow_one, pow_succ, pow_succ]
+       ring
+-  have hlin : (j : ℚ) * (7501 / 5000 : ℚ) ^ j ≤ (1 / 2 : ℚ) * (17 / 5 : ℚ) ^ j := by
++  have hlin : (j : ℚ) * (1465 / 1092 : ℚ) ^ j ≤ (1 / 2 : ℚ) * (61 / 20 : ℚ) ^ j := by
+     clear h1 h2 hterm hgeom
+     induction j with
+     | zero => omega
+@@ -325,18 +325,18 @@
+       · subst hm0; norm_num
+       · have ihm := ih (by omega)
+         have hm1 : (1 : ℚ) ≤ (m : ℚ) := by exact_mod_cast (show 1 ≤ m by omega)
+-        have hBm : (0 : ℚ) ≤ (17 / 5 : ℚ) ^ m := by positivity
++        have hBm : (0 : ℚ) ≤ (61 / 20 : ℚ) ^ m := by positivity
+         rw [pow_succ, pow_succ]
+-        have hstep : ((m + 1 : Nat) : ℚ) * ((7501 / 5000 : ℚ) ^ m * (7501 / 5000)) ≤
+-            2 * ((m : ℚ) * (7501 / 5000 : ℚ) ^ m) * (7501 / 5000) := by
+-          push_cast; nlinarith [pow_nonneg (by norm_num : (0 : ℚ) ≤ 7501 / 5000) m]
++        have hstep : ((m + 1 : Nat) : ℚ) * ((1465 / 1092 : ℚ) ^ m * (1465 / 1092)) ≤
++            2 * ((m : ℚ) * (1465 / 1092 : ℚ) ^ m) * (1465 / 1092) := by
++          push_cast; nlinarith [pow_nonneg (by norm_num : (0 : ℚ) ≤ 1465 / 1092) m]
+         nlinarith
+-  have hsum_eq : ∑ l ∈ Finset.range j, (8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l * (7501 / 5000 : ℚ) ^ (j - l) =
+-      (8851869 / 50000 : ℚ) * ((7501 / 9499 : ℚ) * ((17 / 5 : ℚ) ^ j - (7501 / 5000 : ℚ) ^ j)) := by
++  have hsum_eq : ∑ l ∈ Finset.range j, (283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l * (1465 / 1092 : ℚ) ^ (j - l) =
++      (283299 / 1600 : ℚ) * ((7325 / 9328 : ℚ) * ((61 / 20 : ℚ) ^ j - (1465 / 1092 : ℚ) ^ j)) := by
+     rw [← hgeom, Finset.mul_sum]
+     exact Finset.sum_congr rfl fun l _ => by ring
+-  have hpow_nn : (0 : ℚ) ≤ (7501 / 5000 : ℚ) ^ j := by positivity
+-  have hB_nn : (0 : ℚ) ≤ (17 / 5 : ℚ) ^ j := by positivity
++  have hpow_nn : (0 : ℚ) ≤ (1465 / 1092 : ℚ) ^ j := by positivity
++  have hB_nn : (0 : ℚ) ≤ (61 / 20 : ℚ) ^ j := by positivity
+   linarith [h1, h2, hsum_eq, hlin]
+ 
+ /-- Pure Hermite factor theorem for `(alpha)`-LLL reduced bases (arbitrary `k ≥ 1`, any rational `alpha ≥ 1`). -/
+@@ -450,30 +450,30 @@
+ theorem fp_cholesky_reduced_err {k : Nat} {B : Fin k → Fin k → Int} {MU : Nat → Nat → Int}
+     {D : Nat → Int} {i P : Nat} {alpha : ℚ} (inv : FPCholeskyInv B MU D i P alpha)
+     (hi : i < k)
+-    (hmu_i : ∀ l (hl : l < i), |gsMuQ B i l hi (by omega)| ≤ 50001 / 100000)
++    (hmu_i : ∀ l (hl : l < i), |gsMuQ B i l hi (by omega)| ≤ 4001 / 8000)
+     (R_row MU_row : Nat → Int)
+     (hR_def : ∀ j (hj : j ≤ i), R_row j = gramMat B ⟨i, hi⟩ ⟨j, by omega⟩ * (2 : Int) ^ P -
+       ∑ l ∈ Finset.range j, ((if j < i then MU j l else MU_row l) * R_row l) / ((2 : Int) ^ P))
+     (hMU_def : ∀ j < i, MU_row j = (R_row j * (2 : Int) ^ P) / D j) :
+     (∀ j (hj : j < i),
+       |(R_row j : ℚ) / (2 : ℚ) ^ P - gsR B i j hi (by omega)| ≤
+-        141 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P) * gsSqQ B j (by omega) ∧
+-      |(MU_row j : ℚ) / (2 : ℚ) ^ P - gsMuQ B i j hi (by omega)| ≤ 213 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P)) ∧
++        141 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P) * gsSqQ B j (by omega) ∧
++      |(MU_row j : ℚ) / (2 : ℚ) ^ P - gsMuQ B i j hi (by omega)| ≤ 213 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P)) ∧
+     (1 ≤ i → |(R_row i : ℚ) / (2 : ℚ) ^ P - gsSqQ B i hi| ≤
+-      (1 / alpha) * (141 * ((17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P)) * gsSqQ B (i - 1) (by omega)) := by
++      (1 / alpha) * (141 * ((61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P)) * gsSqQ B (i - 1) (by omega)) := by
+   have hP_pos : (0 : ℚ) < (2 : ℚ) ^ P := by positivity
+   have halpha_pos : (0 : ℚ) < alpha := by linarith [inv.halpha_ge]
+   have hpref : ∀ j (hj : j < i),
+       |(R_row j : ℚ) / (2 : ℚ) ^ P - gsR B i j hi (by omega)| ≤
+-        141 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P) * gsSqQ B j (by omega) ∧
+-      |(MU_row j : ℚ) / (2 : ℚ) ^ P - gsMuQ B i j hi (by omega)| ≤ 213 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P) := by
++        141 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P) * gsSqQ B j (by omega) ∧
++      |(MU_row j : ℚ) / (2 : ℚ) ^ P - gsMuQ B i j hi (by omega)| ≤ 213 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P) := by
+     intro j
+     induction j using Nat.strong_induction_on with
+     | ind j ih =>
+       intro hj
+       have hgs_j : 0 < gsSqQ B j (by omega) := (bStar_props B inv.hdet j (by omega)).2.1
+       have hR_err : |(R_row j : ℚ) / (2 : ℚ) ^ P - gsR B i j hi (by omega)| ≤
+-          141 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P) * gsSqQ B j (by omega) := by
++          141 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P) * gsSqQ B j (by omega) := by
+         by_cases hj0 : j = 0
+         · subst hj0
+           have h0 : R_row 0 = gramMat B ⟨i, hi⟩ ⟨0, by omega⟩ * (2 : Int) ^ P := by
+@@ -500,7 +500,7 @@
+           rw [hsub]
+           have hsum_le : |∑ l : Fin j, (gsMuQ B j l.val (by omega) (by omega) * gsR B i l.val hi (by omega) -
+                 (((MU j l.val * R_row l.val) / ((2 : Int) ^ P) : Int) : ℚ) / (2 : ℚ) ^ P)| ≤
+-              ∑ l : Fin j, ((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l.val * alpha ^ (j - l.val) + alpha ^ j) /
++              ∑ l : Fin j, ((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l.val * alpha ^ (j - l.val) + alpha ^ j) /
+                 (2 : ℚ) ^ P * gsSqQ B j (by omega) := by
+             calc _ ≤ ∑ l : Fin j, |gsMuQ B j l.val (by omega) (by omega) * gsR B i l.val hi (by omega) -
+                   (((MU j l.val * R_row l.val) / ((2 : Int) ^ P) : Int) : ℚ) / (2 : ℚ) ^ P| :=
+@@ -513,8 +513,8 @@
+                 have hM_err := inv.hMU_err j l.val hj hlj
+                 have hM_abs : |(MU j l.val : ℚ) / (2 : ℚ) ^ P| ≤ 2001 / 4000 := by
+                   have hmu_jl := inv.hmu j l.val hj hlj
+-                  have hB : (17 / 5 : ℚ) ^ l.val ≤ (17 / 5 : ℚ) ^ k := pow_le_pow_right₀ (by norm_num) (by omega)
+-                  have hsm : 213 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P) ≤ 1 / 8000 := by
++                  have hB : (61 / 20 : ℚ) ^ l.val ≤ (61 / 20 : ℚ) ^ k := pow_le_pow_right₀ (by norm_num) (by omega)
++                  have hsm : 213 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P) ≤ 1 / 8000 := by
+                     rw [mul_div_assoc', div_le_iff₀ hP_pos]; linarith [inv.hP_big]
+                   have htri : |(MU j l.val : ℚ) / (2 : ℚ) ^ P| ≤
+                       |(MU j l.val : ℚ) / (2 : ℚ) ^ P - gsMuQ B j l.val (by omega) (by omega)| +
+@@ -523,7 +523,7 @@
+                       (gsMuQ B j l.val (by omega) (by omega))
+                     rwa [sub_add_cancel] at h
+                   linarith
+-                have hr_abs : |gsR B i l.val hi (by omega)| ≤ (50001 / 100000 : ℚ) * gsSqQ B l.val (by omega) := by
++                have hr_abs : |gsR B i l.val hi (by omega)| ≤ (4001 / 8000 : ℚ) * gsSqQ B l.val (by omega) := by
+                   rw [gsR_eq_mu_mul_gsSqQ B inv.hdet hi (by omega) (by omega), abs_mul,
+                     abs_of_pos (bStar_props B inv.hdet l.val (by omega)).2.1]
+                   exact mul_le_mul_of_nonneg_right (hmu_i l.val (by omega)) (bStar_props B inv.hdet l.val (by omega)).2.1.le
+@@ -532,20 +532,20 @@
+                 have hlow := fp_gsSqQ_lower inv hj
+                 have ht1 : |(MU j l.val : ℚ) / (2 : ℚ) ^ P - gsMuQ B j l.val (by omega) (by omega)| *
+                     |gsR B i l.val hi (by omega)| ≤
+-                    (213 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * ((50001 / 100000 : ℚ) * gsSqQ B l.val (by omega)) :=
++                    (213 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * ((4001 / 8000 : ℚ) * gsSqQ B l.val (by omega)) :=
+                   mul_le_mul hM_err hr_abs (abs_nonneg _) (by positivity)
+                 have ht2 : |(MU j l.val : ℚ) / (2 : ℚ) ^ P| *
+                     |(R_row l.val : ℚ) / (2 : ℚ) ^ P - gsR B i l.val hi (by omega)| ≤
+-                    (2001 / 4000 : ℚ) * (141 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) :=
++                    (2001 / 4000 : ℚ) * (141 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) :=
+                   mul_le_mul hM_abs hRl (abs_nonneg _) (by positivity)
+-                have ht12 : (213 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * ((50001 / 100000 : ℚ) * gsSqQ B l.val (by omega)) +
+-                    (2001 / 4000 : ℚ) * (141 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) ≤
+-                    ((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l.val * alpha ^ (j - l.val)) / (2 : ℚ) ^ P * gsSqQ B j (by omega) := by
+-                  have : (213 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * ((50001 / 100000 : ℚ) * gsSqQ B l.val (by omega)) +
+-                      (2001 / 4000 : ℚ) * (141 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) =
+-                      ((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega) := by ring
++                have ht12 : (213 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * ((4001 / 8000 : ℚ) * gsSqQ B l.val (by omega)) +
++                    (2001 / 4000 : ℚ) * (141 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) ≤
++                    ((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l.val * alpha ^ (j - l.val)) / (2 : ℚ) ^ P * gsSqQ B j (by omega) := by
++                  have : (213 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * ((4001 / 8000 : ℚ) * gsSqQ B l.val (by omega)) +
++                      (2001 / 4000 : ℚ) * (141 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) =
++                      ((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega) := by ring
+                   rw [this]
+-                  calc _ ≤ ((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P) * (alpha ^ (j - l.val) * gsSqQ B j (by omega)) :=
++                  calc _ ≤ ((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P) * (alpha ^ (j - l.val) * gsSqQ B j (by omega)) :=
+                         mul_le_mul_of_nonneg_left hrat (by positivity)
+                     _ = _ := by ring
+                 have ht3 : 1 / (2 : ℚ) ^ P ≤ (alpha ^ j / (2 : ℚ) ^ P) * gsSqQ B j (by omega) := by
+@@ -553,44 +553,44 @@
+                     _ ≤ (1 / (2 : ℚ) ^ P) * (alpha ^ j * gsSqQ B j (by omega)) :=
+                         mul_le_mul_of_nonneg_left hlow (by positivity)
+                     _ = _ := by ring
+-                have hcomb : ((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l.val * alpha ^ (j - l.val)) / (2 : ℚ) ^ P * gsSqQ B j (by omega) +
++                have hcomb : ((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l.val * alpha ^ (j - l.val)) / (2 : ℚ) ^ P * gsSqQ B j (by omega) +
+                     (alpha ^ j / (2 : ℚ) ^ P) * gsSqQ B j (by omega) =
+-                    ((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l.val * alpha ^ (j - l.val) + alpha ^ j) /
++                    ((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l.val * alpha ^ (j - l.val) + alpha ^ j) /
+                       (2 : ℚ) ^ P * gsSqQ B j (by omega) := by ring
+                 calc _ ≤ _ := hpt
+                   _ ≤ _ := by linarith [ht1, ht2, ht12, ht3, hcomb]
+           have hgeom := fp_geom_sum_le (by linarith [inv.halpha_ge]) inv.halpha_le j hj1
+-          have hfact : ∑ l : Fin j, ((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l.val * alpha ^ (j - l.val) + alpha ^ j) /
++          have hfact : ∑ l : Fin j, ((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l.val * alpha ^ (j - l.val) + alpha ^ j) /
+                 (2 : ℚ) ^ P * gsSqQ B j (by omega) =
+-              ((∑ l ∈ Finset.range j, (8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l * alpha ^ (j - l)) +
++              ((∑ l ∈ Finset.range j, (283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l * alpha ^ (j - l)) +
+                 (j : ℚ) * alpha ^ j) / (2 : ℚ) ^ P * gsSqQ B j (by omega) := by
+-            rw [Fin.sum_univ_eq_sum_range (fun l => ((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l * alpha ^ (j - l) + alpha ^ j) /
++            rw [Fin.sum_univ_eq_sum_range (fun l => ((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l * alpha ^ (j - l) + alpha ^ j) /
+               (2 : ℚ) ^ P * gsSqQ B j (by omega)) j]
+             rw [← Finset.sum_mul, ← Finset.sum_div, Finset.sum_add_distrib, Finset.sum_const,
+               Finset.card_range, nsmul_eq_mul]
+           rw [hfact] at hsum_le
+-          have hfinal : ((∑ l ∈ Finset.range j, (8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l * alpha ^ (j - l)) +
++          have hfinal : ((∑ l ∈ Finset.range j, (283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l * alpha ^ (j - l)) +
+                 (j : ℚ) * alpha ^ j) / (2 : ℚ) ^ P * gsSqQ B j (by omega) ≤
+-              (141 * (17 / 5 : ℚ) ^ j) / (2 : ℚ) ^ P * gsSqQ B j (by omega) :=
++              (141 * (61 / 20 : ℚ) ^ j) / (2 : ℚ) ^ P * gsSqQ B j (by omega) :=
+             mul_le_mul_of_nonneg_right ((div_le_div_iff_of_pos_right hP_pos).mpr hgeom) hgs_j.le
+-          have hring : (141 * (17 / 5 : ℚ) ^ j) / (2 : ℚ) ^ P * gsSqQ B j (by omega) =
+-              141 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P) * gsSqQ B j (by omega) := by ring
++          have hring : (141 * (61 / 20 : ℚ) ^ j) / (2 : ℚ) ^ P * gsSqQ B j (by omega) =
++              141 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P) * gsSqQ B j (by omega) := by ring
+           exact hsum_le.trans (hfinal.trans_eq hring)
+       refine ⟨hR_err, ?_⟩
+       -- Deduce MU_row j error via fp_quot_err
+       have hD_pos := (fp_D_pos inv hj).1
+-      have hM_le : |gsR B i j hi (by omega) / gsSqQ B j (by omega)| ≤ 50001 / 100000 := by
++      have hM_le : |gsR B i j hi (by omega) / gsSqQ B j (by omega)| ≤ 4001 / 8000 := by
+         rw [gsR_eq_mu_mul_gsSqQ B inv.hdet hi (by omega) hj, mul_div_cancel_right₀ _ hgs_j.ne']
+         exact hmu_i j hj
+       have hq := fp_quot_err hgs_j hD_pos hR_err (inv.hD_err j hj) hM_le
+       rw [gsR_eq_mu_mul_gsSqQ B inv.hdet hi (by omega) hj, mul_div_cancel_right₀ _ hgs_j.ne'] at hq
+       rw [hMU_def j hj]
+-      have hBge1 : (1 : ℚ) ≤ (17 / 5 : ℚ) ^ j := one_le_pow₀ (by norm_num)
+-      have hstep : (1000 / 999 : ℚ) * (141 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P) +
+-          50001 / 100000 * (141 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P))) +
+-          1 / (2 : ℚ) ^ P ≤ 213 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P) := by
+-        have h1P : 1 / (2 : ℚ) ^ P ≤ (17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P := (div_le_div_iff_of_pos_right hP_pos).mpr hBge1
+-        have hBP : 0 ≤ (17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P := by positivity
++      have hBge1 : (1 : ℚ) ≤ (61 / 20 : ℚ) ^ j := one_le_pow₀ (by norm_num)
++      have hstep : (1000 / 999 : ℚ) * (141 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P) +
++          4001 / 8000 * (141 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P))) +
++          1 / (2 : ℚ) ^ P ≤ 213 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P) := by
++        have h1P : 1 / (2 : ℚ) ^ P ≤ (61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P := (div_le_div_iff_of_pos_right hP_pos).mpr hBge1
++        have hBP : 0 ≤ (61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P := by positivity
+         linarith
+       exact hq.trans hstep
+   refine ⟨hpref, ?_⟩
+@@ -615,7 +615,7 @@
+   rw [hsub]
+   have hsum_le : |∑ l : Fin i, (gsMuQ B i l.val hi (by omega) * gsR B i l.val hi (by omega) -
+         (((MU_row l.val * R_row l.val) / ((2 : Int) ^ P) : Int) : ℚ) / (2 : ℚ) ^ P)| ≤
+-      ∑ l : Fin i, (1 / alpha) * (((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l.val * alpha ^ (i - l.val) + alpha ^ i) /
++      ∑ l : Fin i, (1 / alpha) * (((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l.val * alpha ^ (i - l.val) + alpha ^ i) /
+         (2 : ℚ) ^ P * gsSqQ B (i - 1) (by omega)) := by
+     calc _ ≤ ∑ l : Fin i, |gsMuQ B i l.val hi (by omega) * gsR B i l.val hi (by omega) -
+           (((MU_row l.val * R_row l.val) / ((2 : Int) ^ P) : Int) : ℚ) / (2 : ℚ) ^ P| :=
+@@ -628,8 +628,8 @@
+         have hM_err := (hpref l.val hli).2
+         have hM_abs : |(MU_row l.val : ℚ) / (2 : ℚ) ^ P| ≤ 2001 / 4000 := by
+           have hmu_il := hmu_i l.val hli
+-          have hB : (17 / 5 : ℚ) ^ l.val ≤ (17 / 5 : ℚ) ^ k := pow_le_pow_right₀ (by norm_num) (by omega)
+-          have hsm : 213 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P) ≤ 1 / 8000 := by
++          have hB : (61 / 20 : ℚ) ^ l.val ≤ (61 / 20 : ℚ) ^ k := pow_le_pow_right₀ (by norm_num) (by omega)
++          have hsm : 213 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P) ≤ 1 / 8000 := by
+             rw [mul_div_assoc', div_le_iff₀ hP_pos]; linarith [inv.hP_big]
+           have htri : |(MU_row l.val : ℚ) / (2 : ℚ) ^ P| ≤
+               |(MU_row l.val : ℚ) / (2 : ℚ) ^ P - gsMuQ B i l.val hi (by omega)| +
+@@ -638,7 +638,7 @@
+               (gsMuQ B i l.val hi (by omega))
+             rwa [sub_add_cancel] at h
+           linarith
+-        have hr_abs : |gsR B i l.val hi (by omega)| ≤ (50001 / 100000 : ℚ) * gsSqQ B l.val (by omega) := by
++        have hr_abs : |gsR B i l.val hi (by omega)| ≤ (4001 / 8000 : ℚ) * gsSqQ B l.val (by omega) := by
+           rw [gsR_eq_mu_mul_gsSqQ B inv.hdet hi (by omega) hli, abs_mul,
+             abs_of_pos (bStar_props B inv.hdet l.val (by omega)).2.1]
+           exact mul_le_mul_of_nonneg_right (hmu_i l.val hli) (bStar_props B inv.hdet l.val (by omega)).2.1.le
+@@ -656,19 +656,19 @@
+             field_simp [halpha_pos.ne']
+           rwa [ha_eq] at hlow0
+         have ht1 : |(MU_row l.val : ℚ) / (2 : ℚ) ^ P - gsMuQ B i l.val hi (by omega)| * |gsR B i l.val hi (by omega)| ≤
+-            (213 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * ((50001 / 100000 : ℚ) * gsSqQ B l.val (by omega)) :=
++            (213 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * ((4001 / 8000 : ℚ) * gsSqQ B l.val (by omega)) :=
+           mul_le_mul hM_err hr_abs (abs_nonneg _) (by positivity)
+         have ht2 : |(MU_row l.val : ℚ) / (2 : ℚ) ^ P| * |(R_row l.val : ℚ) / (2 : ℚ) ^ P - gsR B i l.val hi (by omega)| ≤
+-            (2001 / 4000 : ℚ) * (141 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) :=
++            (2001 / 4000 : ℚ) * (141 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) :=
+           mul_le_mul hM_abs hRl (abs_nonneg _) (by positivity)
+-        have ht12 : (213 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * ((50001 / 100000 : ℚ) * gsSqQ B l.val (by omega)) +
+-            (2001 / 4000 : ℚ) * (141 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) ≤
+-            (1 / alpha) * (((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l.val * alpha ^ (i - l.val)) / (2 : ℚ) ^ P * gsSqQ B (i - 1) (by omega)) := by
+-          have : (213 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * ((50001 / 100000 : ℚ) * gsSqQ B l.val (by omega)) +
+-              (2001 / 4000 : ℚ) * (141 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) =
+-              ((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega) := by ring
++        have ht12 : (213 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * ((4001 / 8000 : ℚ) * gsSqQ B l.val (by omega)) +
++            (2001 / 4000 : ℚ) * (141 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) ≤
++            (1 / alpha) * (((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l.val * alpha ^ (i - l.val)) / (2 : ℚ) ^ P * gsSqQ B (i - 1) (by omega)) := by
++          have : (213 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * ((4001 / 8000 : ℚ) * gsSqQ B l.val (by omega)) +
++              (2001 / 4000 : ℚ) * (141 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) =
++              ((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega) := by ring
+           rw [this]
+-          calc _ ≤ ((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P) *
++          calc _ ≤ ((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P) *
+                 ((1 / alpha) * alpha ^ (i - l.val) * gsSqQ B (i - 1) (by omega)) :=
+                 mul_le_mul_of_nonneg_left hrat (by positivity)
+             _ = _ := by ring
+@@ -677,31 +677,31 @@
+             _ ≤ (1 / (2 : ℚ) ^ P) * ((1 / alpha) * alpha ^ i * gsSqQ B (i - 1) (by omega)) :=
+                 mul_le_mul_of_nonneg_left hlow (by positivity)
+             _ = _ := by ring
+-        have hcomb : (1 / alpha) * (((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l.val * alpha ^ (i - l.val)) / (2 : ℚ) ^ P * gsSqQ B (i - 1) (by omega)) +
++        have hcomb : (1 / alpha) * (((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l.val * alpha ^ (i - l.val)) / (2 : ℚ) ^ P * gsSqQ B (i - 1) (by omega)) +
+             (1 / alpha) * ((alpha ^ i / (2 : ℚ) ^ P) * gsSqQ B (i - 1) (by omega)) =
+-            (1 / alpha) * (((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l.val * alpha ^ (i - l.val) + alpha ^ i) /
++            (1 / alpha) * (((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l.val * alpha ^ (i - l.val) + alpha ^ i) /
+               (2 : ℚ) ^ P * gsSqQ B (i - 1) (by omega)) := by ring
+         calc _ ≤ _ := hpt
+           _ ≤ _ := by linarith [ht1, ht2, ht12, ht3, hcomb]
+   have hgeom := fp_geom_sum_le (by linarith [inv.halpha_ge]) inv.halpha_le i hi1
+-  have hfact : ∑ l : Fin i, (1 / alpha) * (((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l.val * alpha ^ (i - l.val) + alpha ^ i) /
++  have hfact : ∑ l : Fin i, (1 / alpha) * (((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l.val * alpha ^ (i - l.val) + alpha ^ i) /
+         (2 : ℚ) ^ P * gsSqQ B (i - 1) (by omega)) =
+-      (1 / alpha) * (((∑ l ∈ Finset.range i, (8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l * alpha ^ (i - l)) +
++      (1 / alpha) * (((∑ l ∈ Finset.range i, (283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l * alpha ^ (i - l)) +
+         (i : ℚ) * alpha ^ i) / (2 : ℚ) ^ P * gsSqQ B (i - 1) (by omega)) := by
+     rw [← Finset.mul_sum]
+     congr 1
+-    rw [Fin.sum_univ_eq_sum_range (fun l => ((8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l * alpha ^ (i - l) + alpha ^ i) /
++    rw [Fin.sum_univ_eq_sum_range (fun l => ((283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l * alpha ^ (i - l) + alpha ^ i) /
+       (2 : ℚ) ^ P * gsSqQ B (i - 1) (by omega)) i]
+     rw [← Finset.sum_mul, ← Finset.sum_div, Finset.sum_add_distrib, Finset.sum_const,
+       Finset.card_range, nsmul_eq_mul]
+   rw [hfact] at hsum_le
+-  calc _ ≤ (1 / alpha) * (((∑ l ∈ Finset.range i, (8851869 / 50000 : ℚ) * (17 / 5 : ℚ) ^ l * alpha ^ (i - l)) +
++  calc _ ≤ (1 / alpha) * (((∑ l ∈ Finset.range i, (283299 / 1600 : ℚ) * (61 / 20 : ℚ) ^ l * alpha ^ (i - l)) +
+         (i : ℚ) * alpha ^ i) / (2 : ℚ) ^ P * gsSqQ B (i - 1) (by omega)) := hsum_le
+-    _ ≤ (1 / alpha) * ((141 * (17 / 5 : ℚ) ^ i) / (2 : ℚ) ^ P * gsSqQ B (i - 1) (by omega)) :=
++    _ ≤ (1 / alpha) * ((141 * (61 / 20 : ℚ) ^ i) / (2 : ℚ) ^ P * gsSqQ B (i - 1) (by omega)) :=
+         mul_le_mul_of_nonneg_left
+           (mul_le_mul_of_nonneg_right ((div_le_div_iff_of_pos_right hP_pos).mpr hgeom) hgs_im1.le)
+           (by positivity)
+-    _ = (1 / alpha) * (141 * ((17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P)) * gsSqQ B (i - 1) (by omega) := by ring
++    _ = (1 / alpha) * (141 * ((61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P)) * gsSqQ B (i - 1) (by omega) := by ring
+ 
+ /-- Soundness of the fixed-point Lovasz test (`delta_den * (R_row i + mu2_d) < delta_num * D (i-1)`):
+ guarantees either exact potential drop (`< delta_swap`) or exact Lovasz condition (`≥ delta_pass`)
+@@ -710,13 +710,13 @@
+     {D : Nat → Int} {i P : Nat} {alpha : ℚ} (inv : FPCholeskyInv B MU D i P alpha)
+     (hi1 : 1 ≤ i) (hi : i < k)
+     {R_i MU_im1 : Int}
+-    (hmu_im1 : |gsMuQ B i (i - 1) hi (by omega)| ≤ 50001 / 100000)
++    (hmu_im1 : |gsMuQ B i (i - 1) hi (by omega)| ≤ 4001 / 8000)
+     (hRi_err : |(R_i : ℚ) / (2 : ℚ) ^ P - gsSqQ B i hi| ≤
+-      (1 / alpha) * (141 * ((17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P)) * gsSqQ B (i - 1) (by omega))
++      (1 / alpha) * (141 * ((61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P)) * gsSqQ B (i - 1) (by omega))
+     (hMU_err : |(MU_im1 : ℚ) / (2 : ℚ) ^ P - gsMuQ B i (i - 1) hi (by omega)| ≤
+-      213 * ((17 / 5 : ℚ) ^ (i - 1) / (2 : ℚ) ^ P))
++      213 * ((61 / 20 : ℚ) ^ (i - 1) / (2 : ℚ) ^ P))
+     {delta_num delta_den : Int} (hden : 0 < delta_den) (hnum_le : delta_num ≤ delta_den)
+-    (halpha_def : (delta_num : ℚ) / (delta_den : ℚ) - 1 / 100000 - (50001 / 100000 : ℚ) ^ 2 ≥ 1 / alpha) :
++    (halpha_def : (delta_num : ℚ) / (delta_den : ℚ) - 1 / 100000 - (4001 / 8000 : ℚ) ^ 2 ≥ 1 / alpha) :
+     let t1 : Int := (MU_im1 * MU_im1) / ((2 : Int) ^ P)
+     let mu2_d : Int := (t1 * D (i - 1)) / ((2 : Int) ^ P)
+     (delta_den * (R_i + mu2_d) < delta_num * D (i - 1) →
+@@ -724,7 +724,7 @@
+         ((delta_num : ℚ) / (delta_den : ℚ) + 1 / 100000) * gsSqQ B (i - 1) (by omega)) ∧
+     (delta_num * D (i - 1) ≤ delta_den * (R_i + mu2_d) →
+       gsSqQ B (i - 1) (by omega) ≤ alpha * gsSqQ B i hi ∧
+-      |(R_i : ℚ) / (2 : ℚ) ^ P - gsSqQ B i hi| ≤ 141 * ((17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P) * gsSqQ B i hi) := by
++      |(R_i : ℚ) / (2 : ℚ) ^ P - gsSqQ B i hi| ≤ 141 * ((61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P) * gsSqQ B i hi) := by
+   intro t1 mu2_d
+   have ht1_def : t1 = (MU_im1 * MU_im1) / ((2 : Int) ^ P) := rfl
+   have hmu2d_def : mu2_d = (t1 * D (i - 1)) / ((2 : Int) ^ P) := rfl
+@@ -734,37 +734,37 @@
+   have hdenQ : (0 : ℚ) < (delta_den : ℚ) := by exact_mod_cast hden
+   have hgs_im1 : 0 < gsSqQ B (i - 1) (by omega) := (bStar_props B inv.hdet (i - 1) (by omega)).2.1
+   have hD_err := inv.hD_err (i - 1) (by omega)
+-  have hBi : (17 / 5 : ℚ) ^ i ≤ (17 / 5 : ℚ) ^ k := pow_le_pow_right₀ (by norm_num) (by omega)
+-  have hBim1 : (17 / 5 : ℚ) ^ (i - 1) ≤ (17 / 5 : ℚ) ^ i := pow_le_pow_right₀ (by norm_num) (by omega)
+-  have heps : 141 * ((17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P) ≤ 1 / 1000000 := by
++  have hBi : (61 / 20 : ℚ) ^ i ≤ (61 / 20 : ℚ) ^ k := pow_le_pow_right₀ (by norm_num) (by omega)
++  have hBim1 : (61 / 20 : ℚ) ^ (i - 1) ≤ (61 / 20 : ℚ) ^ i := pow_le_pow_right₀ (by norm_num) (by omega)
++  have heps : 141 * ((61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P) ≤ 1 / 1000000 := by
+     rw [mul_div_assoc', div_le_iff₀ hP_pos]; linarith [inv.hP_big]
+   have h1P : 1 / (2 : ℚ) ^ P ≤ 1 / 1000000 := by
+-    have : (1 : ℚ) ≤ 141 * (17 / 5 : ℚ) ^ i := by
+-      have : (1 : ℚ) ≤ (17 / 5 : ℚ) ^ i := one_le_pow₀ (by norm_num)
++    have : (1 : ℚ) ≤ 141 * (61 / 20 : ℚ) ^ i := by
++      have : (1 : ℚ) ≤ (61 / 20 : ℚ) ^ i := one_le_pow₀ (by norm_num)
+       linarith
+-    have hdiv : 1 / (2 : ℚ) ^ P ≤ (141 * (17 / 5 : ℚ) ^ i) / (2 : ℚ) ^ P :=
++    have hdiv : 1 / (2 : ℚ) ^ P ≤ (141 * (61 / 20 : ℚ) ^ i) / (2 : ℚ) ^ P :=
+       (div_le_div_iff_of_pos_right hP_pos).mpr this
+-    linarith [show (141 * (17 / 5 : ℚ) ^ i) / (2 : ℚ) ^ P = 141 * ((17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P) by ring]
++    linarith [show (141 * (61 / 20 : ℚ) ^ i) / (2 : ℚ) ^ P = 141 * ((61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P) by ring]
+   have hlow_im1 := fp_gsSqQ_lower inv (by omega : i - 1 < i)
+-  have ha_pow : alpha ^ (i - 1) ≤ (17 / 5 : ℚ) ^ i :=
+-    (pow_le_pow_left₀ (by linarith [inv.halpha_ge]) (by linarith [inv.halpha_le] : alpha ≤ 17 / 5) _).trans
++  have ha_pow : alpha ^ (i - 1) ≤ (61 / 20 : ℚ) ^ i :=
++    (pow_le_pow_left₀ (by linarith [inv.halpha_ge]) (by linarith [inv.halpha_le] : alpha ≤ 61 / 20) _).trans
+       (pow_le_pow_right₀ (by norm_num) (by omega))
+   have h1_le_d : 1 / (2 : ℚ) ^ P ≤ (1 / 1000000 : ℚ) * gsSqQ B (i - 1) (by omega) := by
+     calc 1 / (2 : ℚ) ^ P = (1 / (2 : ℚ) ^ P) * 1 := by ring
+       _ ≤ (1 / (2 : ℚ) ^ P) * (alpha ^ (i - 1) * gsSqQ B (i - 1) (by omega)) :=
+           mul_le_mul_of_nonneg_left hlow_im1 (by positivity)
+       _ = (alpha ^ (i - 1) / (2 : ℚ) ^ P) * gsSqQ B (i - 1) (by omega) := by ring
+-      _ ≤ ((17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P) * gsSqQ B (i - 1) (by omega) :=
++      _ ≤ ((61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P) * gsSqQ B (i - 1) (by omega) :=
+           mul_le_mul_of_nonneg_right ((div_le_div_iff_of_pos_right hP_pos).mpr ha_pow) hgs_im1.le
+       _ ≤ (1 / 1000000 : ℚ) * gsSqQ B (i - 1) (by omega) := by
+-          have : (17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P ≤ 1 / 1000000 := by
+-            have : (0 : ℚ) ≤ (17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P := by positivity
++          have : (61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P ≤ 1 / 1000000 := by
++            have : (0 : ℚ) ≤ (61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P := by positivity
+             linarith [heps]
+           exact mul_le_mul_of_nonneg_right this hgs_im1.le
+   -- Bound |mu2_d / 2^P - mu^2 * d_{i-1}| <= (8/1000000) * d_{i-1}
+   have hMU_sm : |(MU_im1 : ℚ) / (2 : ℚ) ^ P - gsMuQ B i (i - 1) hi (by omega)| ≤ 4 / 1000000 := by
+-    have : 213 * ((17 / 5 : ℚ) ^ (i - 1) / (2 : ℚ) ^ P) ≤ 4 / 1000000 := by
+-      have h1 : (17 / 5 : ℚ) ^ (i - 1) / (2 : ℚ) ^ P ≤ (17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P :=
++    have : 213 * ((61 / 20 : ℚ) ^ (i - 1) / (2 : ℚ) ^ P) ≤ 4 / 1000000 := by
++      have h1 : (61 / 20 : ℚ) ^ (i - 1) / (2 : ℚ) ^ P ≤ (61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P :=
+         (div_le_div_iff_of_pos_right hP_pos).mpr hBim1
+       linarith [heps]
+     linarith [hMU_err]
+@@ -781,14 +781,14 @@
+     dsimp only at hp
+     rw [← ht1_def, ← sq] at hp
+     have h1 : |(MU_im1 : ℚ) / (2 : ℚ) ^ P - gsMuQ B i (i - 1) hi (by omega)| *
+-        |gsMuQ B i (i - 1) hi (by omega)| ≤ (4 / 1000000 : ℚ) * (50001 / 100000) :=
++        |gsMuQ B i (i - 1) hi (by omega)| ≤ (4 / 1000000 : ℚ) * (4001 / 8000) :=
+       mul_le_mul hMU_sm hmu_im1 (abs_nonneg _) (by positivity)
+     have h2 : |(MU_im1 : ℚ) / (2 : ℚ) ^ P| *
+         |(MU_im1 : ℚ) / (2 : ℚ) ^ P - gsMuQ B i (i - 1) hi (by omega)| ≤ (2001 / 4000 : ℚ) * (4 / 1000000) :=
+       mul_le_mul hmu_abs hMU_sm (abs_nonneg _) (by positivity)
+     linarith [hp, h1, h2, h1P]
+   have ht1_abs : |(t1 : ℚ) / (2 : ℚ) ^ P| ≤ 3 / 10 := by
+-    have hsq : |(gsMuQ B i (i - 1) hi (by omega)) ^ 2| ≤ (50001 / 100000 : ℚ) ^ 2 := by
++    have hsq : |(gsMuQ B i (i - 1) hi (by omega)) ^ 2| ≤ (4001 / 8000 : ℚ) ^ 2 := by
+       rw [abs_pow]; exact pow_le_pow_left₀ (abs_nonneg _) hmu_im1 2
+     have htri : |(t1 : ℚ) / (2 : ℚ) ^ P| ≤
+         |(t1 : ℚ) / (2 : ℚ) ^ P - (gsMuQ B i (i - 1) hi (by omega)) ^ 2| +
+@@ -799,8 +799,8 @@
+     linarith
+   have hD_sm : |(D (i - 1) : ℚ) / (2 : ℚ) ^ P - gsSqQ B (i - 1) (by omega)| ≤
+       (1 / 1000000 : ℚ) * gsSqQ B (i - 1) (by omega) := by
+-    have : 141 * ((17 / 5 : ℚ) ^ (i - 1) / (2 : ℚ) ^ P) ≤ 1 / 1000000 := by
+-      have h1 : (17 / 5 : ℚ) ^ (i - 1) / (2 : ℚ) ^ P ≤ (17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P :=
++    have : 141 * ((61 / 20 : ℚ) ^ (i - 1) / (2 : ℚ) ^ P) ≤ 1 / 1000000 := by
++      have h1 : (61 / 20 : ℚ) ^ (i - 1) / (2 : ℚ) ^ P ≤ (61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P :=
+         (div_le_div_iff_of_pos_right hP_pos).mpr hBim1
+       linarith [heps]
+     exact hD_err.trans (mul_le_mul_of_nonneg_right this hgs_im1.le)
+@@ -814,8 +814,8 @@
+     linarith [hp, h1, h2, h1_le_d]
+   have hRi_sm : |(R_i : ℚ) / (2 : ℚ) ^ P - gsSqQ B i hi| ≤ (1 / 1000000 : ℚ) * gsSqQ B (i - 1) (by omega) := by
+     have h1a : 1 / alpha ≤ 1 := (div_le_one halpha_pos).mpr inv.halpha_ge
+-    have hprod : (1 / alpha) * (141 * ((17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P)) ≤ 1 / 1000000 := by
+-      calc (1 / alpha) * (141 * ((17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P))
++    have hprod : (1 / alpha) * (141 * ((61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P)) ≤ 1 / 1000000 := by
++      calc (1 / alpha) * (141 * ((61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P))
+           ≤ 1 * (1 / 1000000 : ℚ) := mul_le_mul h1a heps (by positivity) (by norm_num)
+         _ = 1 / 1000000 := one_mul _
+     exact hRi_err.trans (mul_le_mul_of_nonneg_right hprod hgs_im1.le)
+@@ -870,7 +870,7 @@
+     have hlov_exact : ((delta_num : ℚ) / (delta_den : ℚ) - 1 / 100000) * gsSqQ B (i - 1) (by omega) ≤
+         gsSqQ B i hi + (gsMuQ B i (i - 1) hi (by omega)) ^ 2 * gsSqQ B (i - 1) (by omega) := by
+       linarith
+-    have hmu_sq : (gsMuQ B i (i - 1) hi (by omega)) ^ 2 ≤ (50001 / 100000 : ℚ) ^ 2 := by
++    have hmu_sq : (gsMuQ B i (i - 1) hi (by omega)) ^ 2 ≤ (4001 / 8000 : ℚ) ^ 2 := by
+       rw [← sq_abs]; exact pow_le_pow_left₀ (abs_nonneg _) hmu_im1 2
+     have hmu_sq_d := mul_le_mul_of_nonneg_right hmu_sq hgs_im1.le
+     have halp_d := mul_le_mul_of_nonneg_right halpha_def hgs_im1.le
+@@ -881,10 +881,10 @@
+       exact h
+     refine ⟨hlov_out, ?_⟩
+     calc |(R_i : ℚ) / (2 : ℚ) ^ P - gsSqQ B i hi|
+-        ≤ (1 / alpha) * (141 * ((17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P)) * gsSqQ B (i - 1) (by omega) := hRi_err
+-      _ ≤ (1 / alpha) * (141 * ((17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P)) * (alpha * gsSqQ B i hi) :=
++        ≤ (1 / alpha) * (141 * ((61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P)) * gsSqQ B (i - 1) (by omega) := hRi_err
++      _ ≤ (1 / alpha) * (141 * ((61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P)) * (alpha * gsSqQ B i hi) :=
+           mul_le_mul_of_nonneg_left hlov_out (by positivity)
+-      _ = 141 * ((17 / 5 : ℚ) ^ i / (2 : ℚ) ^ P) * gsSqQ B i hi := by
++      _ = 141 * ((61 / 20 : ℚ) ^ i / (2 : ℚ) ^ P) * gsSqQ B i hi := by
+           field_simp [halpha_pos.ne']
+ 
+ -- =====================================================================
+@@ -896,29 +896,29 @@
+     {D : Nat → Int} {i P : Nat} {alpha : ℚ} (inv : FPCholeskyInv B MU D i P alpha)
+     (hi : i < k) {S1 : ℚ} (hS1 : 1 ≤ S1) (hrow : rowSqQ B i hi ≤ S1 ^ 2)
+     {l : Nat} (hl : l < i) :
+-    |gsR B i l hi (by omega)| ≤ S1 * (49 / 40 : ℚ) ^ l * gsSqQ B l (by omega) ∧
+-    |gsMuQ B i l hi (by omega)| ≤ S1 * (49 / 40 : ℚ) ^ l := by
++    |gsR B i l hi (by omega)| ≤ S1 * (1159 / 1000 : ℚ) ^ l * gsSqQ B l (by omega) ∧
++    |gsMuQ B i l hi (by omega)| ≤ S1 * (1159 / 1000 : ℚ) ^ l := by
+   have hik : i ≤ k := inv.hi
+   have hgs_l : 0 < gsSqQ B l (by omega) := (bStar_props B inv.hdet l (by omega)).2.1
+   have hcs := gsR_sq_le_rowSqQ_mul_gsSqQ B hi (by omega : l < k)
+   have hlow := fp_gsSqQ_lower inv hl
+-  have halp_sq : alpha ≤ (49 / 40 : ℚ) ^ 2 := by linarith [inv.halpha_le]
+-  have hpow : alpha ^ l ≤ ((49 / 40 : ℚ) ^ l) ^ 2 := by
+-    calc alpha ^ l ≤ ((49 / 40 : ℚ) ^ 2) ^ l := pow_le_pow_left₀ (by linarith [inv.halpha_ge]) halp_sq l
+-      _ = ((49 / 40 : ℚ) ^ l) ^ 2 := by rw [← pow_mul, ← pow_mul, mul_comm]
+-  have h1_le : (1 : ℚ) ≤ ((49 / 40 : ℚ) ^ l) ^ 2 * gsSqQ B l (by omega) :=
++  have halp_sq : alpha ≤ (1159 / 1000 : ℚ) ^ 2 := by linarith [inv.halpha_le]
++  have hpow : alpha ^ l ≤ ((1159 / 1000 : ℚ) ^ l) ^ 2 := by
++    calc alpha ^ l ≤ ((1159 / 1000 : ℚ) ^ 2) ^ l := pow_le_pow_left₀ (by linarith [inv.halpha_ge]) halp_sq l
++      _ = ((1159 / 1000 : ℚ) ^ l) ^ 2 := by rw [← pow_mul, ← pow_mul, mul_comm]
++  have h1_le : (1 : ℚ) ≤ ((1159 / 1000 : ℚ) ^ l) ^ 2 * gsSqQ B l (by omega) :=
+     hlow.trans (mul_le_mul_of_nonneg_right hpow hgs_l.le)
+-  have hsq : (gsR B i l hi (by omega)) ^ 2 ≤ (S1 * (49 / 40 : ℚ) ^ l * gsSqQ B l (by omega)) ^ 2 := by
++  have hsq : (gsR B i l hi (by omega)) ^ 2 ≤ (S1 * (1159 / 1000 : ℚ) ^ l * gsSqQ B l (by omega)) ^ 2 := by
+     calc (gsR B i l hi (by omega)) ^ 2
+         ≤ rowSqQ B i hi * gsSqQ B l (by omega) := hcs
+       _ ≤ S1 ^ 2 * gsSqQ B l (by omega) := mul_le_mul_of_nonneg_right hrow hgs_l.le
+       _ = S1 ^ 2 * (1 * gsSqQ B l (by omega)) := by ring
+-      _ ≤ S1 ^ 2 * ((((49 / 40 : ℚ) ^ l) ^ 2 * gsSqQ B l (by omega)) * gsSqQ B l (by omega)) :=
++      _ ≤ S1 ^ 2 * ((((1159 / 1000 : ℚ) ^ l) ^ 2 * gsSqQ B l (by omega)) * gsSqQ B l (by omega)) :=
+           mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right h1_le hgs_l.le) (by positivity)
+-      _ = (S1 * (49 / 40 : ℚ) ^ l * gsSqQ B l (by omega)) ^ 2 := by ring
+-  have hrhs_nn : 0 ≤ S1 * (49 / 40 : ℚ) ^ l * gsSqQ B l (by omega) :=
++      _ = (S1 * (1159 / 1000 : ℚ) ^ l * gsSqQ B l (by omega)) ^ 2 := by ring
++  have hrhs_nn : 0 ≤ S1 * (1159 / 1000 : ℚ) ^ l * gsSqQ B l (by omega) :=
+     mul_nonneg (mul_nonneg (by linarith) (by positivity)) hgs_l.le
+-  have hR_abs : |gsR B i l hi (by omega)| ≤ S1 * (49 / 40 : ℚ) ^ l * gsSqQ B l (by omega) := by
++  have hR_abs : |gsR B i l hi (by omega)| ≤ S1 * (1159 / 1000 : ℚ) ^ l * gsSqQ B l (by omega) := by
+     have h := sq_le_sq.mp hsq
+     rwa [abs_of_nonneg hrhs_nn] at h
+   refine ⟨hR_abs, ?_⟩
+@@ -929,46 +929,46 @@
+ 
+ /-- Geometric sum contraction for unreduced Cholesky error with base `4`:
+ `∑_{l<j} (213 * (70821/20000)^l + (502/1000) * 500 * 4^l) * alpha^(j - l) + j * alpha^j ≤ 500 * 4^j`. -/
+-theorem fp_unred_geom_sum_le {alpha : ℚ} (ha_nn : 0 ≤ alpha) (ha_le : alpha ≤ 7501 / 5000) :
++theorem fp_unred_geom_sum_le {alpha : ℚ} (ha_nn : 0 ≤ alpha) (ha_le : alpha ≤ 1465 / 1092) :
+     ∀ j : Nat, 1 ≤ j →
+-      (∑ l ∈ Finset.range j, (213 * (833 / 200 : ℚ) ^ l + 251 * (833 / 200 : ℚ) ^ l) * alpha ^ (j - l)) +
+-        (j : ℚ) * alpha ^ j ≤ 500 * (833 / 200 : ℚ) ^ j := by
++      (∑ l ∈ Finset.range j, (213 * (70699 / 20000 : ℚ) ^ l + 251 * (70699 / 20000 : ℚ) ^ l) * alpha ^ (j - l)) +
++        (j : ℚ) * alpha ^ j ≤ 500 * (70699 / 20000 : ℚ) ^ j := by
+   intro j hj
+-  have h1 : ∑ l ∈ Finset.range j, (213 * (833 / 200 : ℚ) ^ l + 251 * (833 / 200 : ℚ) ^ l) * alpha ^ (j - l) ≤
+-      ∑ l ∈ Finset.range j, (213 * (833 / 200 : ℚ) ^ l + 251 * (833 / 200 : ℚ) ^ l) * (7501 / 5000 : ℚ) ^ (j - l) :=
++  have h1 : ∑ l ∈ Finset.range j, (213 * (70699 / 20000 : ℚ) ^ l + 251 * (70699 / 20000 : ℚ) ^ l) * alpha ^ (j - l) ≤
++      ∑ l ∈ Finset.range j, (213 * (70699 / 20000 : ℚ) ^ l + 251 * (70699 / 20000 : ℚ) ^ l) * (1465 / 1092 : ℚ) ^ (j - l) :=
+     Finset.sum_le_sum fun l _ =>
+       mul_le_mul_of_nonneg_left (pow_le_pow_left₀ ha_nn ha_le _) (by positivity)
+-  have h2 : (j : ℚ) * alpha ^ j ≤ (j : ℚ) * (7501 / 5000 : ℚ) ^ j :=
++  have h2 : (j : ℚ) * alpha ^ j ≤ (j : ℚ) * (1465 / 1092 : ℚ) ^ j :=
+     mul_le_mul_of_nonneg_left (pow_le_pow_left₀ ha_nn ha_le _) (Nat.cast_nonneg _)
+-  have hg91 : ∑ l ∈ Finset.range j, (833 / 200 : ℚ) ^ l * (7501 / 5000 : ℚ) ^ (j - l) =
+-      (7501 / 13324 : ℚ) * ((833 / 200 : ℚ) ^ j - (7501 / 5000 : ℚ) ^ j) := by
++  have hg91 : ∑ l ∈ Finset.range j, (70699 / 20000 : ℚ) ^ l * (1465 / 1092 : ℚ) ^ (j - l) =
++      (7325000 / 11975827 : ℚ) * ((70699 / 20000 : ℚ) ^ j - (1465 / 1092 : ℚ) ^ j) := by
+     clear hj h1 h2
+     induction j with
+     | zero => simp
+     | succ m ih =>
+       rw [Finset.sum_range_succ]
+-      have hshift : ∑ l ∈ Finset.range m, (833 / 200 : ℚ) ^ l * (7501 / 5000 : ℚ) ^ (m + 1 - l) =
+-          (7501 / 5000 : ℚ) * ∑ l ∈ Finset.range m, (833 / 200 : ℚ) ^ l * (7501 / 5000 : ℚ) ^ (m - l) := by
++      have hshift : ∑ l ∈ Finset.range m, (70699 / 20000 : ℚ) ^ l * (1465 / 1092 : ℚ) ^ (m + 1 - l) =
++          (1465 / 1092 : ℚ) * ∑ l ∈ Finset.range m, (70699 / 20000 : ℚ) ^ l * (1465 / 1092 : ℚ) ^ (m - l) := by
+         rw [Finset.mul_sum]
+         refine Finset.sum_congr rfl fun l hl => ?_
+         have hlm : l < m := Finset.mem_range.mp hl
+         rw [show m + 1 - l = (m - l) + 1 by omega, pow_succ]; ring
+       rw [hshift, ih, show m + 1 - m = 1 by omega, pow_one, pow_succ, pow_succ]; ring
+-  have hg4 : ∑ l ∈ Finset.range j, (833 / 200 : ℚ) ^ l * (7501 / 5000 : ℚ) ^ (j - l) =
+-      (7501 / 13324 : ℚ) * ((833 / 200 : ℚ) ^ j - (7501 / 5000 : ℚ) ^ j) := by
++  have hg4 : ∑ l ∈ Finset.range j, (70699 / 20000 : ℚ) ^ l * (1465 / 1092 : ℚ) ^ (j - l) =
++      (7325000 / 11975827 : ℚ) * ((70699 / 20000 : ℚ) ^ j - (1465 / 1092 : ℚ) ^ j) := by
+     clear hj h1 h2 hg91
+     induction j with
+     | zero => simp
+     | succ m ih =>
+       rw [Finset.sum_range_succ]
+-      have hshift : ∑ l ∈ Finset.range m, (833 / 200 : ℚ) ^ l * (7501 / 5000 : ℚ) ^ (m + 1 - l) =
+-          (7501 / 5000 : ℚ) * ∑ l ∈ Finset.range m, (833 / 200 : ℚ) ^ l * (7501 / 5000 : ℚ) ^ (m - l) := by
++      have hshift : ∑ l ∈ Finset.range m, (70699 / 20000 : ℚ) ^ l * (1465 / 1092 : ℚ) ^ (m + 1 - l) =
++          (1465 / 1092 : ℚ) * ∑ l ∈ Finset.range m, (70699 / 20000 : ℚ) ^ l * (1465 / 1092 : ℚ) ^ (m - l) := by
+         rw [Finset.mul_sum]
+         refine Finset.sum_congr rfl fun l hl => ?_
+         have hlm : l < m := Finset.mem_range.mp hl
+         rw [show m + 1 - l = (m - l) + 1 by omega, pow_succ]; ring
+       rw [hshift, ih, show m + 1 - m = 1 by omega, pow_one, pow_succ, pow_succ]; ring
+-  have hlin : (j : ℚ) * (7501 / 5000 : ℚ) ^ j ≤ (1 / 2 : ℚ) * (833 / 200 : ℚ) ^ j := by
++  have hlin : (j : ℚ) * (1465 / 1092 : ℚ) ^ j ≤ (1 / 2 : ℚ) * (70699 / 20000 : ℚ) ^ j := by
+     clear h1 h2 hg91 hg4
+     induction j with
+     | zero => omega
+@@ -977,20 +977,20 @@
+       · subst hm0; norm_num
+       · have ihm := ih (by omega)
+         have hm1 : (1 : ℚ) ≤ (m : ℚ) := by exact_mod_cast (show 1 ≤ m by omega)
+-        have h4m : (0 : ℚ) ≤ (833 / 200 : ℚ) ^ m := by positivity
++        have h4m : (0 : ℚ) ≤ (70699 / 20000 : ℚ) ^ m := by positivity
+         rw [pow_succ, pow_succ]
+-        have hstep : ((m + 1 : Nat) : ℚ) * ((7501 / 5000 : ℚ) ^ m * (7501 / 5000)) ≤
+-            2 * ((m : ℚ) * (7501 / 5000 : ℚ) ^ m) * (7501 / 5000) := by
+-          push_cast; nlinarith [pow_nonneg (by norm_num : (0 : ℚ) ≤ 7501 / 5000) m]
++        have hstep : ((m + 1 : Nat) : ℚ) * ((1465 / 1092 : ℚ) ^ m * (1465 / 1092)) ≤
++            2 * ((m : ℚ) * (1465 / 1092 : ℚ) ^ m) * (1465 / 1092) := by
++          push_cast; nlinarith [pow_nonneg (by norm_num : (0 : ℚ) ≤ 1465 / 1092) m]
+         nlinarith
+-  have hsplit : ∑ l ∈ Finset.range j, (213 * (833 / 200 : ℚ) ^ l + 251 * (833 / 200 : ℚ) ^ l) * (7501 / 5000 : ℚ) ^ (j - l) =
+-      213 * ((7501 / 13324 : ℚ) * ((833 / 200 : ℚ) ^ j - (7501 / 5000 : ℚ) ^ j)) +
+-        251 * ((7501 / 13324 : ℚ) * ((833 / 200 : ℚ) ^ j - (7501 / 5000 : ℚ) ^ j)) := by
++  have hsplit : ∑ l ∈ Finset.range j, (213 * (70699 / 20000 : ℚ) ^ l + 251 * (70699 / 20000 : ℚ) ^ l) * (1465 / 1092 : ℚ) ^ (j - l) =
++      213 * ((7325000 / 11975827 : ℚ) * ((70699 / 20000 : ℚ) ^ j - (1465 / 1092 : ℚ) ^ j)) +
++        251 * ((7325000 / 11975827 : ℚ) * ((70699 / 20000 : ℚ) ^ j - (1465 / 1092 : ℚ) ^ j)) := by
+     rw [← hg91, Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib]
+     exact Finset.sum_congr rfl fun l _ => by ring
+-  have h91_le : (833 / 200 : ℚ) ^ j ≤ (833 / 200 : ℚ) ^ j := pow_le_pow_left₀ (by norm_num) (by norm_num) j
+-  have h34_nn : (0 : ℚ) ≤ (7501 / 5000 : ℚ) ^ j := by positivity
+-  have h4_nn : (0 : ℚ) ≤ (833 / 200 : ℚ) ^ j := by positivity
++  have h91_le : (70699 / 20000 : ℚ) ^ j ≤ (70699 / 20000 : ℚ) ^ j := pow_le_pow_left₀ (by norm_num) (by norm_num) j
++  have h34_nn : (0 : ℚ) ≤ (1465 / 1092 : ℚ) ^ j := by positivity
++  have h4_nn : (0 : ℚ) ≤ (70699 / 20000 : ℚ) ^ j := by positivity
+   linarith [h1, h2, hsplit, hlin, h91_le]
+ 
+ /-- Fixed-point Cholesky pass on an UNREDUCED row `i` (`rowSqQ B i ≤ S1^2`, `1 ≤ S1`):
+@@ -1005,9 +1005,9 @@
+     (hMU_def : ∀ j < i, MU_row j = (R_row j * (2 : Int) ^ P) / D j) :
+     ∀ j (hj : j < i),
+       |(R_row j : ℚ) / (2 : ℚ) ^ P - gsR B i j hi (by omega)| ≤
+-        500 * ((833 / 200 : ℚ) ^ j * S1 / (2 : ℚ) ^ P) * gsSqQ B j (by omega) ∧
++        500 * ((70699 / 20000 : ℚ) ^ j * S1 / (2 : ℚ) ^ P) * gsSqQ B j (by omega) ∧
+       |(MU_row j : ℚ) / (2 : ℚ) ^ P - gsMuQ B i j hi (by omega)| ≤
+-        643 * ((833 / 200 : ℚ) ^ j * S1 / (2 : ℚ) ^ P) := by
++        643 * ((70699 / 20000 : ℚ) ^ j * S1 / (2 : ℚ) ^ P) := by
+   have hik : i ≤ k := inv.hi
+   have hP_pos : (0 : ℚ) < (2 : ℚ) ^ P := by positivity
+   have hS1_pos : (0 : ℚ) < S1 := by linarith
+@@ -1017,7 +1017,7 @@
+     intro hj
+     have hgs_j : 0 < gsSqQ B j (by omega) := (bStar_props B inv.hdet j (by omega)).2.1
+     have hR_err : |(R_row j : ℚ) / (2 : ℚ) ^ P - gsR B i j hi (by omega)| ≤
+-        500 * ((833 / 200 : ℚ) ^ j * S1 / (2 : ℚ) ^ P) * gsSqQ B j (by omega) := by
++        500 * ((70699 / 20000 : ℚ) ^ j * S1 / (2 : ℚ) ^ P) * gsSqQ B j (by omega) := by
+       by_cases hj0 : j = 0
+       · subst hj0
+         have h0 : R_row 0 = gramMat B ⟨i, hi⟩ ⟨0, by omega⟩ * (2 : Int) ^ P := by
+@@ -1043,7 +1043,7 @@
+         rw [hsub]
+         have hsum_le : |∑ l : Fin j, (gsMuQ B j l.val (by omega) (by omega) * gsR B i l.val hi (by omega) -
+               (((MU j l.val * R_row l.val) / ((2 : Int) ^ P) : Int) : ℚ) / (2 : ℚ) ^ P)| ≤
+-            ∑ l : Fin j, ((213 * (833 / 200 : ℚ) ^ l.val + 251 * (833 / 200 : ℚ) ^ l.val) * alpha ^ (j - l.val) +
++            ∑ l : Fin j, ((213 * (70699 / 20000 : ℚ) ^ l.val + 251 * (70699 / 20000 : ℚ) ^ l.val) * alpha ^ (j - l.val) +
+               alpha ^ j) * S1 / (2 : ℚ) ^ P * gsSqQ B j (by omega) := by
+           calc _ ≤ ∑ l : Fin j, |gsMuQ B j l.val (by omega) (by omega) * gsR B i l.val hi (by omega) -
+                 (((MU j l.val * R_row l.val) / ((2 : Int) ^ P) : Int) : ℚ) / (2 : ℚ) ^ P| :=
+@@ -1056,8 +1056,8 @@
+               have hM_err := inv.hMU_err j l.val hj hlj
+               have hM_abs : |(MU j l.val : ℚ) / (2 : ℚ) ^ P| ≤ 2001 / 4000 := by
+                 have hmu_jl := inv.hmu j l.val hj hlj
+-                have hB : (17 / 5 : ℚ) ^ l.val ≤ (17 / 5 : ℚ) ^ k := pow_le_pow_right₀ (by norm_num) (by omega)
+-                have hsm : 213 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P) ≤ 1 / 8000 := by
++                have hB : (61 / 20 : ℚ) ^ l.val ≤ (61 / 20 : ℚ) ^ k := pow_le_pow_right₀ (by norm_num) (by omega)
++                have hsm : 213 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P) ≤ 1 / 8000 := by
+                   rw [mul_div_assoc', div_le_iff₀ hP_pos]; linarith [inv.hP_big]
+                 have htri : |(MU j l.val : ℚ) / (2 : ℚ) ^ P| ≤
+                     |(MU j l.val : ℚ) / (2 : ℚ) ^ P - gsMuQ B j l.val (by omega) (by omega)| +
+@@ -1072,41 +1072,41 @@
+               have hlow := fp_gsSqQ_lower inv hj
+               have ht1 : |(MU j l.val : ℚ) / (2 : ℚ) ^ P - gsMuQ B j l.val (by omega) (by omega)| *
+                   |gsR B i l.val hi (by omega)| ≤
+-                  (213 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * (S1 * (49 / 40 : ℚ) ^ l.val * gsSqQ B l.val (by omega)) :=
++                  (213 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * (S1 * (1159 / 1000 : ℚ) ^ l.val * gsSqQ B l.val (by omega)) :=
+                 mul_le_mul hM_err hr_abs (abs_nonneg _) (by positivity)
+               have ht2 : |(MU j l.val : ℚ) / (2 : ℚ) ^ P| *
+                   |(R_row l.val : ℚ) / (2 : ℚ) ^ P - gsR B i l.val hi (by omega)| ≤
+-                  (2001 / 4000 : ℚ) * (500 * ((833 / 200 : ℚ) ^ l.val * S1 / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) :=
++                  (2001 / 4000 : ℚ) * (500 * ((70699 / 20000 : ℚ) ^ l.val * S1 / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) :=
+                 mul_le_mul hM_abs hRl (abs_nonneg _) (by positivity)
+-              have hB76 : (17 / 5 : ℚ) ^ l.val * (49 / 40 : ℚ) ^ l.val = (833 / 200 : ℚ) ^ l.val := by
++              have hB76 : (61 / 20 : ℚ) ^ l.val * (1159 / 1000 : ℚ) ^ l.val = (70699 / 20000 : ℚ) ^ l.val := by
+                 rw [← mul_pow]; norm_num
+-              have ht12 : (213 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * (S1 * (49 / 40 : ℚ) ^ l.val * gsSqQ B l.val (by omega)) +
+-                  (2001 / 4000 : ℚ) * (500 * ((833 / 200 : ℚ) ^ l.val * S1 / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) ≤
+-                  ((213 * (833 / 200 : ℚ) ^ l.val + 251 * (833 / 200 : ℚ) ^ l.val) * alpha ^ (j - l.val)) *
++              have ht12 : (213 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * (S1 * (1159 / 1000 : ℚ) ^ l.val * gsSqQ B l.val (by omega)) +
++                  (2001 / 4000 : ℚ) * (500 * ((70699 / 20000 : ℚ) ^ l.val * S1 / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) ≤
++                  ((213 * (70699 / 20000 : ℚ) ^ l.val + 251 * (70699 / 20000 : ℚ) ^ l.val) * alpha ^ (j - l.val)) *
+                     S1 / (2 : ℚ) ^ P * gsSqQ B j (by omega) := by
+-                have hle : (213 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * (S1 * (49 / 40 : ℚ) ^ l.val * gsSqQ B l.val (by omega)) +
+-                    (2001 / 4000 : ℚ) * (500 * ((833 / 200 : ℚ) ^ l.val * S1 / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) ≤
+-                    ((213 * (833 / 200 : ℚ) ^ l.val + 251 * (833 / 200 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P) *
++                have hle : (213 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * (S1 * (1159 / 1000 : ℚ) ^ l.val * gsSqQ B l.val (by omega)) +
++                    (2001 / 4000 : ℚ) * (500 * ((70699 / 20000 : ℚ) ^ l.val * S1 / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) ≤
++                    ((213 * (70699 / 20000 : ℚ) ^ l.val + 251 * (70699 / 20000 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P) *
+                       gsSqQ B l.val (by omega) := by
+-                  have hfac : (0 : ℚ) ≤ ((17 / 5 : ℚ) ^ l.val * (49 / 40 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P * gsSqQ B l.val (by omega) := by
++                  have hfac : (0 : ℚ) ≤ ((61 / 20 : ℚ) ^ l.val * (1159 / 1000 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P * gsSqQ B l.val (by omega) := by
+                     have hgs_l : (0 : ℚ) ≤ gsSqQ B l.val (by omega) := (bStar_props B inv.hdet l.val (by omega)).2.1.le
+                     have hS1_nn : (0 : ℚ) ≤ S1 := hS1_pos.le
+                     positivity
+                   have hcoef : (213 : ℚ) + (2001 / 4000 : ℚ) * 500 ≤ 213 + 251 := by norm_num
+                   have hmul := mul_le_mul_of_nonneg_right hcoef hfac
+-                  have hL : (213 * ((17 / 5 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * (S1 * (49 / 40 : ℚ) ^ l.val * gsSqQ B l.val (by omega)) +
+-                      (2001 / 4000 : ℚ) * (500 * ((833 / 200 : ℚ) ^ l.val * S1 / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) =
+-                      ((213 : ℚ) + (2001 / 4000 : ℚ) * 500) * (((17 / 5 : ℚ) ^ l.val * (49 / 40 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P * gsSqQ B l.val (by omega)) := by
++                  have hL : (213 * ((61 / 20 : ℚ) ^ l.val / (2 : ℚ) ^ P)) * (S1 * (1159 / 1000 : ℚ) ^ l.val * gsSqQ B l.val (by omega)) +
++                      (2001 / 4000 : ℚ) * (500 * ((70699 / 20000 : ℚ) ^ l.val * S1 / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega)) =
++                      ((213 : ℚ) + (2001 / 4000 : ℚ) * 500) * (((61 / 20 : ℚ) ^ l.val * (1159 / 1000 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P * gsSqQ B l.val (by omega)) := by
+                     rw [← hB76]; ring
+-                  have hR : ((213 : ℚ) + 251) * (((17 / 5 : ℚ) ^ l.val * (49 / 40 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P * gsSqQ B l.val (by omega)) =
+-                      ((213 * (833 / 200 : ℚ) ^ l.val + 251 * (833 / 200 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega) := by
++                  have hR : ((213 : ℚ) + 251) * (((61 / 20 : ℚ) ^ l.val * (1159 / 1000 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P * gsSqQ B l.val (by omega)) =
++                      ((213 * (70699 / 20000 : ℚ) ^ l.val + 251 * (70699 / 20000 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P) * gsSqQ B l.val (by omega) := by
+                     rw [← hB76]; ring
+-                  calc _ = ((213 : ℚ) + (2001 / 4000 : ℚ) * 500) * (((17 / 5 : ℚ) ^ l.val * (49 / 40 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P * gsSqQ B l.val (by omega)) := hL
+-                    _ ≤ ((213 : ℚ) + 251) * (((17 / 5 : ℚ) ^ l.val * (49 / 40 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P * gsSqQ B l.val (by omega)) := hmul
++                  calc _ = ((213 : ℚ) + (2001 / 4000 : ℚ) * 500) * (((61 / 20 : ℚ) ^ l.val * (1159 / 1000 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P * gsSqQ B l.val (by omega)) := hL
++                    _ ≤ ((213 : ℚ) + 251) * (((61 / 20 : ℚ) ^ l.val * (1159 / 1000 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P * gsSqQ B l.val (by omega)) := hmul
+                     _ = _ := hR
+-                calc _ ≤ ((213 * (833 / 200 : ℚ) ^ l.val + 251 * (833 / 200 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P) *
++                calc _ ≤ ((213 * (70699 / 20000 : ℚ) ^ l.val + 251 * (70699 / 20000 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P) *
+                       gsSqQ B l.val (by omega) := hle
+-                  _ ≤ ((213 * (833 / 200 : ℚ) ^ l.val + 251 * (833 / 200 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P) *
++                  _ ≤ ((213 * (70699 / 20000 : ℚ) ^ l.val + 251 * (70699 / 20000 : ℚ) ^ l.val) * S1 / (2 : ℚ) ^ P) *
+                       (alpha ^ (j - l.val) * gsSqQ B j (by omega)) :=
+                       mul_le_mul_of_nonneg_left hrat (by positivity)
+                   _ = _ := by ring
+@@ -1118,54 +1118,54 @@
+                   _ ≤ (1 / (2 : ℚ) ^ P) * (alpha ^ j * gsSqQ B j (by omega) * S1) :=
+                       mul_le_mul_of_nonneg_left h1s (by positivity)
+                   _ = _ := by ring
+-              have hcomb : ((213 * (833 / 200 : ℚ) ^ l.val + 251 * (833 / 200 : ℚ) ^ l.val) * alpha ^ (j - l.val)) *
++              have hcomb : ((213 * (70699 / 20000 : ℚ) ^ l.val + 251 * (70699 / 20000 : ℚ) ^ l.val) * alpha ^ (j - l.val)) *
+                     S1 / (2 : ℚ) ^ P * gsSqQ B j (by omega) +
+                     (alpha ^ j * S1 / (2 : ℚ) ^ P) * gsSqQ B j (by omega) =
+-                  ((213 * (833 / 200 : ℚ) ^ l.val + 251 * (833 / 200 : ℚ) ^ l.val) * alpha ^ (j - l.val) +
++                  ((213 * (70699 / 20000 : ℚ) ^ l.val + 251 * (70699 / 20000 : ℚ) ^ l.val) * alpha ^ (j - l.val) +
+                     alpha ^ j) * S1 / (2 : ℚ) ^ P * gsSqQ B j (by omega) := by ring
+               calc _ ≤ _ := hpt
+                 _ ≤ _ := by linarith [ht1, ht2, ht12, ht3, hcomb]
+         have hgeom := fp_unred_geom_sum_le (by linarith [inv.halpha_ge]) inv.halpha_le j hj1
+-        have hfact : ∑ l : Fin j, ((213 * (833 / 200 : ℚ) ^ l.val + 251 * (833 / 200 : ℚ) ^ l.val) * alpha ^ (j - l.val) +
++        have hfact : ∑ l : Fin j, ((213 * (70699 / 20000 : ℚ) ^ l.val + 251 * (70699 / 20000 : ℚ) ^ l.val) * alpha ^ (j - l.val) +
+               alpha ^ j) * S1 / (2 : ℚ) ^ P * gsSqQ B j (by omega) =
+-            ((∑ l ∈ Finset.range j, (213 * (833 / 200 : ℚ) ^ l + 251 * (833 / 200 : ℚ) ^ l) * alpha ^ (j - l)) +
++            ((∑ l ∈ Finset.range j, (213 * (70699 / 20000 : ℚ) ^ l + 251 * (70699 / 20000 : ℚ) ^ l) * alpha ^ (j - l)) +
+               (j : ℚ) * alpha ^ j) * S1 / (2 : ℚ) ^ P * gsSqQ B j (by omega) := by
+-          rw [Fin.sum_univ_eq_sum_range (fun l => ((213 * (833 / 200 : ℚ) ^ l + 251 * (833 / 200 : ℚ) ^ l) *
++          rw [Fin.sum_univ_eq_sum_range (fun l => ((213 * (70699 / 20000 : ℚ) ^ l + 251 * (70699 / 20000 : ℚ) ^ l) *
+             alpha ^ (j - l) + alpha ^ j) * S1 / (2 : ℚ) ^ P * gsSqQ B j (by omega)) j]
+           rw [← Finset.sum_mul, ← Finset.sum_div, ← Finset.sum_mul, Finset.sum_add_distrib,
+             Finset.sum_const, Finset.card_range, nsmul_eq_mul]
+         rw [hfact] at hsum_le
+-        calc _ ≤ ((∑ l ∈ Finset.range j, (213 * (833 / 200 : ℚ) ^ l + 251 * (833 / 200 : ℚ) ^ l) * alpha ^ (j - l)) +
++        calc _ ≤ ((∑ l ∈ Finset.range j, (213 * (70699 / 20000 : ℚ) ^ l + 251 * (70699 / 20000 : ℚ) ^ l) * alpha ^ (j - l)) +
+               (j : ℚ) * alpha ^ j) * S1 / (2 : ℚ) ^ P * gsSqQ B j (by omega) := hsum_le
+-          _ ≤ (500 * ((833 / 200 : ℚ) ^ j * S1 / (2 : ℚ) ^ P)) * gsSqQ B j (by omega) := by
++          _ ≤ (500 * ((70699 / 20000 : ℚ) ^ j * S1 / (2 : ℚ) ^ P)) * gsSqQ B j (by omega) := by
+               have hmul := mul_le_mul_of_nonneg_right hgeom hS1_pos.le
+               have hdiv := (div_le_div_iff_of_pos_right hP_pos).mpr hmul
+-              have hring : 500 * (833 / 200 : ℚ) ^ j * S1 / (2 : ℚ) ^ P = 500 * ((833 / 200 : ℚ) ^ j * S1 / (2 : ℚ) ^ P) := by ring
++              have hring : 500 * (70699 / 20000 : ℚ) ^ j * S1 / (2 : ℚ) ^ P = 500 * ((70699 / 20000 : ℚ) ^ j * S1 / (2 : ℚ) ^ P) := by ring
+               rw [hring] at hdiv
+               exact mul_le_mul_of_nonneg_right hdiv hgs_j.le
+     refine ⟨hR_err, ?_⟩
+     have hD_pos := (fp_D_pos inv hj).1
+     have hmu_le := (fp_gsR_abs_le inv hi hS1 hrow hj).2
+-    have hM_le : |gsR B i j hi (by omega) / gsSqQ B j (by omega)| ≤ S1 * (49 / 40 : ℚ) ^ j := by
++    have hM_le : |gsR B i j hi (by omega) / gsSqQ B j (by omega)| ≤ S1 * (1159 / 1000 : ℚ) ^ j := by
+       rw [gsR_eq_mu_mul_gsSqQ B inv.hdet hi (by omega) hj, mul_div_cancel_right₀ _ hgs_j.ne']
+       exact hmu_le
+     have hq := fp_quot_err hgs_j hD_pos hR_err (inv.hD_err j hj) hM_le
+     rw [gsR_eq_mu_mul_gsSqQ B inv.hdet hi (by omega) hj, mul_div_cancel_right₀ _ hgs_j.ne'] at hq
+     rw [hMU_def j hj]
+-    have hB76 : (49 / 40 : ℚ) ^ j * (17 / 5 : ℚ) ^ j ≤ (833 / 200 : ℚ) ^ j := by
++    have hB76 : (1159 / 1000 : ℚ) ^ j * (61 / 20 : ℚ) ^ j ≤ (70699 / 20000 : ℚ) ^ j := by
+       rw [← mul_pow]; exact pow_le_pow_left₀ (by norm_num) (by norm_num) j
+-    have hprod_le : S1 * (49 / 40 : ℚ) ^ j * (141 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P)) ≤
+-        141 * ((833 / 200 : ℚ) ^ j * S1 / (2 : ℚ) ^ P) := by
+-      have heq : S1 * (49 / 40 : ℚ) ^ j * (141 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P)) =
+-          141 * (((49 / 40 : ℚ) ^ j * (17 / 5 : ℚ) ^ j) * S1 / (2 : ℚ) ^ P) := by ring
++    have hprod_le : S1 * (1159 / 1000 : ℚ) ^ j * (141 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P)) ≤
++        141 * ((70699 / 20000 : ℚ) ^ j * S1 / (2 : ℚ) ^ P) := by
++      have heq : S1 * (1159 / 1000 : ℚ) ^ j * (141 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P)) =
++          141 * (((1159 / 1000 : ℚ) ^ j * (61 / 20 : ℚ) ^ j) * S1 / (2 : ℚ) ^ P) := by ring
+       rw [heq]
+       exact mul_le_mul_of_nonneg_left ((div_le_div_iff_of_pos_right hP_pos).mpr (mul_le_mul_of_nonneg_right hB76 hS1_pos.le)) (by norm_num)
+-    have h1P : 1 / (2 : ℚ) ^ P ≤ (833 / 200 : ℚ) ^ j * S1 / (2 : ℚ) ^ P := by
+-      have h4ge1 : (1 : ℚ) ≤ (833 / 200 : ℚ) ^ j * S1 := by
++    have h1P : 1 / (2 : ℚ) ^ P ≤ (70699 / 20000 : ℚ) ^ j * S1 / (2 : ℚ) ^ P := by
++      have h4ge1 : (1 : ℚ) ≤ (70699 / 20000 : ℚ) ^ j * S1 := by
+         calc (1 : ℚ) = 1 * 1 := by ring
+-          _ ≤ (833 / 200 : ℚ) ^ j * S1 := mul_le_mul (one_le_pow₀ (by norm_num)) hS1 (by norm_num) (by positivity)
++          _ ≤ (70699 / 20000 : ℚ) ^ j * S1 := mul_le_mul (one_le_pow₀ (by norm_num)) hS1 (by norm_num) (by positivity)
+       exact (div_le_div_iff_of_pos_right hP_pos).mpr h4ge1
+-    have hbase_nn : (0 : ℚ) ≤ (833 / 200 : ℚ) ^ j * S1 / (2 : ℚ) ^ P := by positivity
++    have hbase_nn : (0 : ℚ) ≤ (70699 / 20000 : ℚ) ^ j * S1 / (2 : ℚ) ^ P := by positivity
+     linarith [hq, hprod_le, h1P]
+ 
+ -- =====================================================================
+@@ -1272,14 +1272,14 @@
+ theorem rowSqQ_reduced_le {k : Nat} (B : Fin k → Fin k → Int) (hdet : (Matrix.of B).det ≠ 0)
+     {a : Nat} (ha : a < k) {M_sq : ℚ} (_hM_nn : 0 ≤ M_sq)
+     (hgs_le : ∀ l (hl : l < k), gsSqQ B l hl ≤ M_sq)
+-    (hmu_a : ∀ l (hl : l < a), |gsMuQ B a l ha (by omega)| ≤ 50001 / 100000) :
++    (hmu_a : ∀ l (hl : l < a), |gsMuQ B a l ha (by omega)| ≤ 4001 / 8000) :
+     rowSqQ B a ha ≤ (1 + (a : ℚ)) * M_sq := by
+   rw [rowSqQ_eq_gsSqQ_add_sum B hdet ha]
+   have hterm : ∑ l : Fin a, (gsMuQ B a l.val ha (by omega)) ^ 2 * gsSqQ B l.val (by omega) ≤
+       ∑ _l : Fin a, M_sq := by
+     refine Finset.sum_le_sum fun l _ => ?_
+     have hmu_sq : (gsMuQ B a l.val ha (by omega)) ^ 2 ≤ 1 := by
+-      have h1 : (gsMuQ B a l.val ha (by omega)) ^ 2 ≤ (50001 / 100000 : ℚ) ^ 2 := by
++      have h1 : (gsMuQ B a l.val ha (by omega)) ^ 2 ≤ (4001 / 8000 : ℚ) ^ 2 := by
+         rw [← sq_abs]; exact pow_le_pow_left₀ (abs_nonneg _) (hmu_a l.val l.isLt) 2
+       linarith
+     have hgl_nn : 0 ≤ gsSqQ B l.val (by omega) := (bStar_props B hdet l.val (by omega)).2.1.le
+@@ -1315,50 +1315,50 @@
+     else (B_cur, MU_cur)
+ 
+ /-- Complete soundness and intermediate-width guarantee for 1-pass backward size-reduction:
+-under `101200000 * 4^k * S1 ≤ 2^P`, proves:
++under `8432000 * 4^k * S1 ≤ 2^P`, proves:
+ 1. Same row lattice, preserved determinant, all rows `< i` unchanged, all `gsSqQ` unchanged.
+ 2. Every quotient `|q_j| ≤ 3 * (44/25)^i * S1` and every intermediate entry `|B_cur[i][c]| ≤ 7 * (44/25)^i * S1^2`.
+-3. Final reduced row satisfies `∀ l < i, |gsMuQ B_fin i l| ≤ 50001 / 100000`. -/
++3. Final reduced row satisfies `∀ l < i, |gsMuQ B_fin i l| ≤ 4001 / 8000`. -/
+ theorem fp_size_reduce_correct {k : Nat} {B : Fin k → Fin k → Int} {MU : Nat → Nat → Int}
+     {D : Nat → Int} {i P : Nat} {alpha : ℚ} (inv : FPCholeskyInv B MU D i P alpha)
+     (hi : i < k) (hP1 : 1 ≤ P) {S1 : ℚ} (hS1 : 1 ≤ S1)
+-    (hP_unred : 101200000 * (833 / 200 : ℚ) ^ k * S1 ≤ (2 : ℚ) ^ P)
++    (hP_unred : 8432000 * (70699 / 20000 : ℚ) ^ k * S1 ≤ (2 : ℚ) ^ P)
+     (hrows_S1 : ∀ a (ha : a ≤ i), rowSqQ B a (by omega) ≤ S1 ^ 2)
+     (MU_row : Nat → Int)
+     (hMU_init : ∀ l (hl : l < i),
+       |(MU_row l : ℚ) / (2 : ℚ) ^ P - gsMuQ B i l hi (by omega)| ≤
+-        643 * ((833 / 200 : ℚ) ^ l * S1 / (2 : ℚ) ^ P)) :
++        643 * ((70699 / 20000 : ℚ) ^ l * S1 / (2 : ℚ) ^ P)) :
+     let res := fpSizeReduceLoop MU i P hi i (B, MU_row)
+     SameRowLat res.1 B ∧
+     (Matrix.of res.1).det = (Matrix.of B).det ∧
+     (∀ a (ha : a < i), res.1 ⟨a, by omega⟩ = B ⟨a, by omega⟩) ∧
+-    (∀ l (hl : l < i), |gsMuQ res.1 i l hi (by omega)| ≤ 50001 / 100000) := by
++    (∀ l (hl : l < i), |gsMuQ res.1 i l hi (by omega)| ≤ 4001 / 8000) := by
+   have hik : i ≤ k := inv.hi
+   have hP_pos : (0 : ℚ) < (2 : ℚ) ^ P := by positivity
+-  let U0 : ℚ := S1 * (49 / 40 : ℚ) ^ i + 2
++  let U0 : ℚ := S1 * (1159 / 1000 : ℚ) ^ i + 2
+   have hU0_pos : 0 < U0 := by dsimp only [U0]; positivity
+-  have hU0_le : U0 ≤ 3 * S1 * (49 / 40 : ℚ) ^ i := by
+-    have h76 : (1 : ℚ) ≤ (49 / 40 : ℚ) ^ i := one_le_pow₀ (by norm_num)
+-    have hmul : (1 : ℚ) ≤ S1 * (49 / 40 : ℚ) ^ i := by
++  have hU0_le : U0 ≤ 3 * S1 * (1159 / 1000 : ℚ) ^ i := by
++    have h76 : (1 : ℚ) ≤ (1159 / 1000 : ℚ) ^ i := one_le_pow₀ (by norm_num)
++    have hmul : (1 : ℚ) ≤ S1 * (1159 / 1000 : ℚ) ^ i := by
+       calc (1 : ℚ) = 1 * 1 := by ring
+-        _ ≤ S1 * (49 / 40 : ℚ) ^ i := mul_le_mul hS1 h76 (by norm_num) (by linarith)
++        _ ≤ S1 * (1159 / 1000 : ℚ) ^ i := mul_le_mul hS1 h76 (by norm_num) (by linarith)
+     dsimp only [U0]; linarith
+   -- Inductive loop invariant parameterized by remaining index `rem` (`0 ≤ rem ≤ i`), with `m = i - rem` steps done.
+   have hloop : ∀ rem (hrem : rem ≤ i) (B_cur : Fin k → Fin k → Int) (MU_cur : Nat → Int),
+       SameRowLat B_cur B →
+       (Matrix.of B_cur).det = (Matrix.of B).det →
+       (∀ a (ha : a < i), B_cur ⟨a, by omega⟩ = B ⟨a, by omega⟩) →
+-      (∀ t (ht1 : rem ≤ t) (ht2 : t < i), |gsMuQ B_cur i t hi (by omega)| ≤ 50001 / 100000) →
++      (∀ t (ht1 : rem ≤ t) (ht2 : t < i), |gsMuQ B_cur i t hi (by omega)| ≤ 4001 / 8000) →
+       (∀ l (hl : l < rem), |gsMuQ B_cur i l hi (by omega)| + 2 ≤ (151 / 100 : ℚ) ^ (i - rem) * U0) →
+       (∀ l (hl : l < rem),
+         |(MU_cur l : ℚ) / (2 : ℚ) ^ P - gsMuQ B_cur i l hi (by omega)| ≤
+-          643 * ((833 / 200 : ℚ) ^ l * S1 / (2 : ℚ) ^ P) +
+-            (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ (i - rem) - 1) * U0 * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P)) →
++          643 * ((70699 / 20000 : ℚ) ^ l * S1 / (2 : ℚ) ^ P) +
++            (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ (i - rem) - 1) * U0 * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P)) →
+       let res := fpSizeReduceLoop MU i P hi rem (B_cur, MU_cur)
+       SameRowLat res.1 B ∧
+       (Matrix.of res.1).det = (Matrix.of B).det ∧
+       (∀ a (ha : a < i), res.1 ⟨a, by omega⟩ = B ⟨a, by omega⟩) ∧
+-      (∀ l (hl : l < i), |gsMuQ res.1 i l hi (by omega)| ≤ 50001 / 100000) := by
++      (∀ l (hl : l < i), |gsMuQ res.1 i l hi (by omega)| ≤ 4001 / 8000) := by
+     intro rem
+     induction rem with
+     | zero =>
+@@ -1395,61 +1395,61 @@
+       let m : Nat := i - (j + 1)
+       have hm_eq : i - j = m + 1 := by omega
+       -- Step 1: Show error in MU_cur j is <= 1 / 1000
+-      have herr_j_small : |(MU_cur j : ℚ) / (2 : ℚ) ^ P - gsMuQ B_cur i j hi (by omega)| ≤ 1 / 100000 := by
++      have herr_j_small : |(MU_cur j : ℚ) / (2 : ℚ) ^ P - gsMuQ B_cur i j hi (by omega)| ≤ 1 / 8000 := by
+         have hej := herr j (by omega)
+         have hG_le : (151 / 100 : ℚ) ^ m - 1 ≤ (151 / 100 : ℚ) ^ m := by linarith
+-        have hm_j : (151 / 100 : ℚ) ^ m * (17 / 5 : ℚ) ^ j ≤ (17 / 5 : ℚ) ^ (i - 1) := by
+-          calc (151 / 100 : ℚ) ^ m * (17 / 5 : ℚ) ^ j
+-              ≤ (17 / 5 : ℚ) ^ m * (17 / 5 : ℚ) ^ j :=
++        have hm_j : (151 / 100 : ℚ) ^ m * (61 / 20 : ℚ) ^ j ≤ (61 / 20 : ℚ) ^ (i - 1) := by
++          calc (151 / 100 : ℚ) ^ m * (61 / 20 : ℚ) ^ j
++              ≤ (61 / 20 : ℚ) ^ m * (61 / 20 : ℚ) ^ j :=
+                 mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by norm_num) (by norm_num) m) (by positivity)
+-            _ = (17 / 5 : ℚ) ^ (m + j) := (pow_add (17 / 5) m j).symm
+-            _ = (17 / 5 : ℚ) ^ (i - 1) := by rw [show m + j = i - 1 by omega]
+-        have hBi : (17 / 5 : ℚ) ^ (i - 1) * (49 / 40 : ℚ) ^ i ≤ (5 / 17 : ℚ) * (833 / 200 : ℚ) ^ i := by
+-          have hBsplit : (17 / 5 : ℚ) ^ i = (17 / 5 : ℚ) * (17 / 5 : ℚ) ^ (i - 1) := by
++            _ = (61 / 20 : ℚ) ^ (m + j) := (pow_add (61 / 20) m j).symm
++            _ = (61 / 20 : ℚ) ^ (i - 1) := by rw [show m + j = i - 1 by omega]
++        have hBi : (61 / 20 : ℚ) ^ (i - 1) * (1159 / 1000 : ℚ) ^ i ≤ (20 / 61 : ℚ) * (70699 / 20000 : ℚ) ^ i := by
++          have hBsplit : (61 / 20 : ℚ) ^ i = (61 / 20 : ℚ) * (61 / 20 : ℚ) ^ (i - 1) := by
+             conv_lhs => rw [show i = (i - 1) + 1 by omega]
+             rw [pow_succ]; ring
+-          have h91 : (17 / 5 : ℚ) ^ i * (49 / 40 : ℚ) ^ i ≤ (833 / 200 : ℚ) ^ i := by
++          have h91 : (61 / 20 : ℚ) ^ i * (1159 / 1000 : ℚ) ^ i ≤ (70699 / 20000 : ℚ) ^ i := by
+             rw [← mul_pow]; exact pow_le_pow_left₀ (by norm_num) (by norm_num) i
+           rw [hBsplit] at h91; linarith
+-        have hterm2 : (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * U0 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P) ≤
+-            369 * ((833 / 200 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by
+-          have hnn : (0 : ℚ) ≤ U0 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P) := by positivity
+-          calc (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * U0 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P)
+-              = (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * (U0 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P)) := by ring
+-            _ ≤ (7100 / 17 : ℚ) * (151 / 100 : ℚ) ^ m * (U0 * ((17 / 5 : ℚ) ^ j / (2 : ℚ) ^ P)) :=
++        have hterm2 : (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * U0 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P) ≤
++            411 * ((70699 / 20000 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by
++          have hnn : (0 : ℚ) ≤ U0 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P) := by positivity
++          calc (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * U0 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P)
++              = (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * (U0 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P)) := by ring
++            _ ≤ (7100 / 17 : ℚ) * (151 / 100 : ℚ) ^ m * (U0 * ((61 / 20 : ℚ) ^ j / (2 : ℚ) ^ P)) :=
+                 mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hG_le (by norm_num)) hnn
+-            _ = (7100 / 17 : ℚ) * U0 * ((151 / 100 : ℚ) ^ m * (17 / 5 : ℚ) ^ j) / (2 : ℚ) ^ P := by ring
+-            _ ≤ (7100 / 17 : ℚ) * (3 * S1 * (49 / 40 : ℚ) ^ i) * (17 / 5 : ℚ) ^ (i - 1) / (2 : ℚ) ^ P := by
++            _ = (7100 / 17 : ℚ) * U0 * ((151 / 100 : ℚ) ^ m * (61 / 20 : ℚ) ^ j) / (2 : ℚ) ^ P := by ring
++            _ ≤ (7100 / 17 : ℚ) * (3 * S1 * (1159 / 1000 : ℚ) ^ i) * (61 / 20 : ℚ) ^ (i - 1) / (2 : ℚ) ^ P := by
+                 refine (div_le_div_iff_of_pos_right hP_pos).mpr ?_
+                 have h1 := mul_le_mul_of_nonneg_left hU0_le (by norm_num : (0 : ℚ) ≤ 7100 / 17)
+                 exact mul_le_mul h1 hm_j (by positivity) (by positivity)
+-            _ = (21300 / 17 : ℚ) * S1 * ((17 / 5 : ℚ) ^ (i - 1) * (49 / 40 : ℚ) ^ i) / (2 : ℚ) ^ P := by ring
+-            _ ≤ (21300 / 17 : ℚ) * S1 * ((5 / 17 : ℚ) * (833 / 200 : ℚ) ^ i) / (2 : ℚ) ^ P := by
++            _ = (21300 / 17 : ℚ) * S1 * ((61 / 20 : ℚ) ^ (i - 1) * (1159 / 1000 : ℚ) ^ i) / (2 : ℚ) ^ P := by ring
++            _ ≤ (21300 / 17 : ℚ) * S1 * ((20 / 61 : ℚ) * (70699 / 20000 : ℚ) ^ i) / (2 : ℚ) ^ P := by
+                 refine (div_le_div_iff_of_pos_right hP_pos).mpr ?_
+                 exact mul_le_mul_of_nonneg_left hBi (by positivity)
+-            _ ≤ 369 * ((833 / 200 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by
+-                have h4s : (0 : ℚ) ≤ (833 / 200 : ℚ) ^ i * S1 / (2 : ℚ) ^ P := by positivity
+-                have heq : (21300 / 17 : ℚ) * S1 * ((5 / 17 : ℚ) * (833 / 200 : ℚ) ^ i) / (2 : ℚ) ^ P =
+-                    (106500 / 289 : ℚ) * ((833 / 200 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by ring
++            _ ≤ 411 * ((70699 / 20000 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by
++                have h4s : (0 : ℚ) ≤ (70699 / 20000 : ℚ) ^ i * S1 / (2 : ℚ) ^ P := by positivity
++                have heq : (21300 / 17 : ℚ) * S1 * ((20 / 61 : ℚ) * (70699 / 20000 : ℚ) ^ i) / (2 : ℚ) ^ P =
++                    (426000 / 1037 : ℚ) * ((70699 / 20000 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by ring
+                 rw [heq]; linarith
+-        have h4_j : (833 / 200 : ℚ) ^ j ≤ (833 / 200 : ℚ) ^ i := pow_le_pow_right₀ (by norm_num) (by omega)
+-        have h4_i : (833 / 200 : ℚ) ^ i ≤ (833 / 200 : ℚ) ^ k := pow_le_pow_right₀ (by norm_num) (by omega)
+-        have hterm1 : 643 * ((833 / 200 : ℚ) ^ j * S1 / (2 : ℚ) ^ P) ≤ 643 * ((833 / 200 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by
++        have h4_j : (70699 / 20000 : ℚ) ^ j ≤ (70699 / 20000 : ℚ) ^ i := pow_le_pow_right₀ (by norm_num) (by omega)
++        have h4_i : (70699 / 20000 : ℚ) ^ i ≤ (70699 / 20000 : ℚ) ^ k := pow_le_pow_right₀ (by norm_num) (by omega)
++        have hterm1 : 643 * ((70699 / 20000 : ℚ) ^ j * S1 / (2 : ℚ) ^ P) ≤ 643 * ((70699 / 20000 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by
+           refine mul_le_mul_of_nonneg_left ((div_le_div_iff_of_pos_right hP_pos).mpr ?_) (by norm_num)
+           exact mul_le_mul_of_nonneg_right h4_j (by linarith)
+-        have hbig : 1012 * ((833 / 200 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) ≤ 1 / 100000 := by
++        have hbig : 1054 * ((70699 / 20000 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) ≤ 1 / 8000 := by
+           rw [mul_div_assoc', div_le_iff₀ hP_pos]
+-          have h4s : (833 / 200 : ℚ) ^ i * S1 ≤ (833 / 200 : ℚ) ^ k * S1 := mul_le_mul_of_nonneg_right h4_i (by linarith)
++          have h4s : (70699 / 20000 : ℚ) ^ i * S1 ≤ (70699 / 20000 : ℚ) ^ k * S1 := mul_le_mul_of_nonneg_right h4_i (by linarith)
+           linarith [hP_unred]
+-        have h4nn : 0 ≤ (833 / 200 : ℚ) ^ i * S1 / (2 : ℚ) ^ P := by positivity
++        have h4nn : 0 ≤ (70699 / 20000 : ℚ) ^ i * S1 / (2 : ℚ) ^ P := by positivity
+         linarith [hej, hterm1, hterm2, hbig]
+       let q : Int := (MU_cur j + (2 : Int) ^ (P - 1)) / ((2 : Int) ^ P)
+       let B_next := rowUpdate B_cur ⟨i, hi⟩ ⟨j, by omega⟩ q
+       let MU_next := fun l => if l < j then MU_cur l - q * MU j l else MU_cur l
+-      -- Rounding bound |q - gsMuQ B_cur i j| <= 50001 / 100000
++      -- Rounding bound |q - gsMuQ B_cur i j| <= 4001 / 8000
+       have hround : |(MU_cur j : ℚ) / (2 : ℚ) ^ P - (q : ℚ)| ≤ 1 / 2 :=
+         round_div_pow2_err (MU_cur j) hP1
+-      have hq_diff : |gsMuQ B_cur i j hi (by omega) - (q : ℚ)| ≤ 50001 / 100000 := by
++      have hq_diff : |gsMuQ B_cur i j hi (by omega) - (q : ℚ)| ≤ 4001 / 8000 := by
+         have htri := abs_add_le (gsMuQ B_cur i j hi (by omega) - (MU_cur j : ℚ) / (2 : ℚ) ^ P)
+           ((MU_cur j : ℚ) / (2 : ℚ) ^ P - (q : ℚ))
+         have heq : gsMuQ B_cur i j hi (by omega) - (MU_cur j : ℚ) / (2 : ℚ) ^ P +
+@@ -1497,7 +1497,7 @@
+             |gsMuQ B_cur i l hi (by omega)| + |(q : ℚ)| * |gsMuQ B j l (by omega) (by omega)| := by
+           calc _ ≤ |gsMuQ B_cur i l hi (by omega)| + |(q : ℚ) * gsMuQ B j l (by omega) (by omega)| := abs_sub _ _
+             _ = _ := by rw [abs_mul]
+-        have hqmul : |(q : ℚ)| * |gsMuQ B j l (by omega) (by omega)| ≤ ((151 / 100 : ℚ) ^ m * U0) * (50001 / 100000) :=
++        have hqmul : |(q : ℚ)| * |gsMuQ B j l (by omega) (by omega)| ≤ ((151 / 100 : ℚ) ^ m * U0) * (4001 / 8000) :=
+           mul_le_mul hq_abs hmu_jl (abs_nonneg _) (by positivity)
+         have hstep_pow : (151 / 100 : ℚ) ^ (i - j) * U0 = (151 / 100 : ℚ) * ((151 / 100 : ℚ) ^ m * U0) := by
+           rw [hm_eq, pow_succ]; ring
+@@ -1526,11 +1526,11 @@
+         have herr_l := herr l (by omega)
+         have hmu_err := inv.hMU_err j l hji hl
+         have hqmul : |(q : ℚ)| * |(MU j l : ℚ) / (2 : ℚ) ^ P - gsMuQ B j l (by omega) (by omega)| ≤
+-            ((151 / 100 : ℚ) ^ m * U0) * (213 * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P)) :=
++            ((151 / 100 : ℚ) ^ m * U0) * (213 * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P)) :=
+           mul_le_mul hq_abs hmu_err (abs_nonneg _) (by positivity)
+-        have htele : (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * U0 * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P) +
+-            ((151 / 100 : ℚ) ^ m * U0) * (213 * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P)) =
+-            (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ (i - j) - 1) * U0 * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P) := by
++        have htele : (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * U0 * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P) +
++            ((151 / 100 : ℚ) ^ m * U0) * (213 * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P)) =
++            (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ (i - j) - 1) * U0 * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P) := by
+           rw [hm_eq, pow_succ]; ring
+         linarith [htri, herr_l, hqmul, htele]
+   -- Instantiate loop at rem = i
+@@ -1539,8 +1539,8 @@
+   · intro l hl
+     rw [Nat.sub_self, pow_zero, one_mul]
+     have hmu_le := (fp_gsR_abs_le inv hi hS1 (hrows_S1 i le_rfl) hl).2
+-    have h76 : (49 / 40 : ℚ) ^ l ≤ (49 / 40 : ℚ) ^ i := pow_le_pow_right₀ (by norm_num) (by omega)
+-    have hmul : S1 * (49 / 40 : ℚ) ^ l ≤ S1 * (49 / 40 : ℚ) ^ i := mul_le_mul_of_nonneg_left h76 (by linarith)
++    have h76 : (1159 / 1000 : ℚ) ^ l ≤ (1159 / 1000 : ℚ) ^ i := pow_le_pow_right₀ (by norm_num) (by omega)
++    have hmul : S1 * (1159 / 1000 : ℚ) ^ l ≤ S1 * (1159 / 1000 : ℚ) ^ i := mul_le_mul_of_nonneg_left h76 (by linarith)
+     dsimp only [U0]; linarith
+   · intro l hl
+     rw [Nat.sub_self, pow_zero, sub_self, mul_zero, zero_mul, zero_mul, add_zero]
+@@ -1614,42 +1614,42 @@
+   hlat : SameRowLat B_cur B0
+   hdet : (Matrix.of B_cur).det = (Matrix.of B0).det
+   hpref : ∀ a (ha : a < i), B_cur ⟨a, by omega⟩ = B0 ⟨a, by omega⟩
+-  hred : ∀ t, rem ≤ t → ∀ (ht2 : t < i), |gsMuQ B_cur i t hi (by omega)| ≤ 50001 / 100000
++  hred : ∀ t, rem ≤ t → ∀ (ht2 : t < i), |gsMuQ B_cur i t hi (by omega)| ≤ 4001 / 8000
+   hmag : ∀ l (hl : l < rem), |gsMuQ B_cur i l hi (by omega)| + 2 ≤
+-    (151 / 100 : ℚ) ^ (i - rem) * (S1 * (49 / 40 : ℚ) ^ i + 2)
++    (151 / 100 : ℚ) ^ (i - rem) * (S1 * (1159 / 1000 : ℚ) ^ i + 2)
+   herr : ∀ l (hl : l < rem),
+     |(MU_cur l : ℚ) / (2 : ℚ) ^ P - gsMuQ B_cur i l hi (by omega)| ≤
+-      643 * ((833 / 200 : ℚ) ^ l * S1 / (2 : ℚ) ^ P) +
+-        (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ (i - rem) - 1) * (S1 * (49 / 40 : ℚ) ^ i + 2) * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P)
++      643 * ((70699 / 20000 : ℚ) ^ l * S1 / (2 : ℚ) ^ P) +
++        (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ (i - rem) - 1) * (S1 * (1159 / 1000 : ℚ) ^ i + 2) * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P)
+   hbnd : ∀ c : Fin k, |(B_cur ⟨i, hi⟩ c : ℚ)| ≤
+-    S1 + (100 / 51 : ℚ) * ((151 / 100 : ℚ) ^ (i - rem) - 1) * (S1 * (49 / 40 : ℚ) ^ i + 2) * S1
++    S1 + (100 / 51 : ℚ) * ((151 / 100 : ℚ) ^ (i - rem) - 1) * (S1 * (1159 / 1000 : ℚ) ^ i + 2) * S1
+ 
+ /-- Single backward size-reduction step (`rem = j + 1 → j`), proving exact bit-width bounds on `q`,
+ `MU_cur`, and `B_cur[i][c]` alongside preservation of `FPSizeRedInv`. -/
+ theorem fp_size_reduce_step {k : Nat} {B0 B_cur : Fin k → Fin k → Int} {MU : Nat → Nat → Int}
+     {D : Nat → Int} {MU_cur : Nat → Int} {i j P : Nat} {alpha S1 : ℚ}
+     (inv : FPCholeskyInv B0 MU D i P alpha) (hi : i < k) (hP1 : 1 ≤ P) (hS1 : 1 ≤ S1)
+-    (hP_unred : 101200000 * (833 / 200 : ℚ) ^ k * S1 ≤ (2 : ℚ) ^ P)
++    (hP_unred : 8432000 * (70699 / 20000 : ℚ) ^ k * S1 ≤ (2 : ℚ) ^ P)
+     (hrows_S1 : ∀ a (ha : a < i), rowSqQ B0 a (by omega) ≤ S1 ^ 2)
+     (sri : FPSizeRedInv B0 B_cur MU MU_cur i (j + 1) P hi S1) :
+     let q : Int := (MU_cur j + (2 : Int) ^ (P - 1)) / ((2 : Int) ^ P)
+     let B_next := rowUpdate B_cur ⟨i, hi⟩ ⟨j, lt_trans (Nat.lt_of_succ_le sri.hrem) hi⟩ q
+     let MU_next := fun l => if l < j then MU_cur l - q * MU j l else MU_cur l
+-    |(q : ℚ)| ≤ 3 * (7399 / 4000 : ℚ) ^ i * S1 ∧
+-    (∀ l, l < j + 1 → |(MU_cur l : ℚ) / (2 : ℚ) ^ P| ≤ 3 * (7399 / 4000 : ℚ) ^ i * S1) ∧
+-    (∀ c : Fin k, |(B_next ⟨i, hi⟩ c : ℚ)| ≤ 7 * (7399 / 4000 : ℚ) ^ i * S1 ^ 2) ∧
++    |(q : ℚ)| ≤ 3 * (175009 / 100000 : ℚ) ^ i * S1 ∧
++    (∀ l, l < j + 1 → |(MU_cur l : ℚ) / (2 : ℚ) ^ P| ≤ 3 * (175009 / 100000 : ℚ) ^ i * S1) ∧
++    (∀ c : Fin k, |(B_next ⟨i, hi⟩ c : ℚ)| ≤ 7 * (175009 / 100000 : ℚ) ^ i * S1 ^ 2) ∧
+     FPSizeRedInv B0 B_next MU MU_next i j P hi S1 := by
+   have hik : i ≤ k := inv.hi
+   have hj1 : j + 1 ≤ i := sri.hrem
+   have hji : j < i := by omega
+   have hP_pos : (0 : ℚ) < (2 : ℚ) ^ P := by positivity
+-  let U0 : ℚ := S1 * (49 / 40 : ℚ) ^ i + 2
++  let U0 : ℚ := S1 * (1159 / 1000 : ℚ) ^ i + 2
+   have hU0_pos : 0 < U0 := by dsimp only [U0]; positivity
+-  have hU0_le : U0 ≤ 3 * S1 * (49 / 40 : ℚ) ^ i := by
+-    have h76 : (1 : ℚ) ≤ (49 / 40 : ℚ) ^ i := one_le_pow₀ (by norm_num)
+-    have hmul : (1 : ℚ) ≤ S1 * (49 / 40 : ℚ) ^ i := by
++  have hU0_le : U0 ≤ 3 * S1 * (1159 / 1000 : ℚ) ^ i := by
++    have h76 : (1 : ℚ) ≤ (1159 / 1000 : ℚ) ^ i := one_le_pow₀ (by norm_num)
++    have hmul : (1 : ℚ) ≤ S1 * (1159 / 1000 : ℚ) ^ i := by
+       calc (1 : ℚ) = 1 * 1 := by ring
+-        _ ≤ S1 * (49 / 40 : ℚ) ^ i := mul_le_mul hS1 h76 (by norm_num) (by linarith)
++        _ ≤ S1 * (1159 / 1000 : ℚ) ^ i := mul_le_mul hS1 h76 (by norm_num) (by linarith)
+     dsimp only [U0]; linarith
+   have hdet_nz : (Matrix.of B_cur).det ≠ 0 := by rw [sri.hdet]; exact inv.hdet
+   have hsub_mu_j : ∀ l (hl : l < j), gsMuQ B_cur j l (by omega) (by omega) = gsMuQ B0 j l (by omega) (by omega) := by
+@@ -1677,59 +1677,59 @@
+     rw [hrj]
+   let m : Nat := i - (j + 1)
+   have hm_eq : i - j = m + 1 := by omega
+-  have herr_small : ∀ l (hl : l < j + 1), |(MU_cur l : ℚ) / (2 : ℚ) ^ P - gsMuQ B_cur i l hi (by omega)| ≤ 1 / 100000 := by
++  have herr_small : ∀ l (hl : l < j + 1), |(MU_cur l : ℚ) / (2 : ℚ) ^ P - gsMuQ B_cur i l hi (by omega)| ≤ 1 / 8000 := by
+     intro l hl
+     have hel := sri.herr l hl
+     have hG_le : (151 / 100 : ℚ) ^ m - 1 ≤ (151 / 100 : ℚ) ^ m := by linarith
+-    have hm_l : (151 / 100 : ℚ) ^ m * (17 / 5 : ℚ) ^ l ≤ (17 / 5 : ℚ) ^ (i - 1) := by
+-      calc (151 / 100 : ℚ) ^ m * (17 / 5 : ℚ) ^ l
+-          ≤ (17 / 5 : ℚ) ^ m * (17 / 5 : ℚ) ^ l :=
++    have hm_l : (151 / 100 : ℚ) ^ m * (61 / 20 : ℚ) ^ l ≤ (61 / 20 : ℚ) ^ (i - 1) := by
++      calc (151 / 100 : ℚ) ^ m * (61 / 20 : ℚ) ^ l
++          ≤ (61 / 20 : ℚ) ^ m * (61 / 20 : ℚ) ^ l :=
+             mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by norm_num) (by norm_num) m) (by positivity)
+-        _ = (17 / 5 : ℚ) ^ (m + l) := (pow_add (17 / 5) m l).symm
+-        _ ≤ (17 / 5 : ℚ) ^ (i - 1) := pow_le_pow_right₀ (by norm_num) (by omega)
+-    have hBi : (17 / 5 : ℚ) ^ (i - 1) * (49 / 40 : ℚ) ^ i ≤ (5 / 17 : ℚ) * (833 / 200 : ℚ) ^ i := by
+-      have hBsplit : (17 / 5 : ℚ) ^ i = (17 / 5 : ℚ) * (17 / 5 : ℚ) ^ (i - 1) := by
++        _ = (61 / 20 : ℚ) ^ (m + l) := (pow_add (61 / 20) m l).symm
++        _ ≤ (61 / 20 : ℚ) ^ (i - 1) := pow_le_pow_right₀ (by norm_num) (by omega)
++    have hBi : (61 / 20 : ℚ) ^ (i - 1) * (1159 / 1000 : ℚ) ^ i ≤ (20 / 61 : ℚ) * (70699 / 20000 : ℚ) ^ i := by
++      have hBsplit : (61 / 20 : ℚ) ^ i = (61 / 20 : ℚ) * (61 / 20 : ℚ) ^ (i - 1) := by
+         conv_lhs => rw [show i = (i - 1) + 1 by omega]
+         rw [pow_succ]; ring
+-      have h91 : (17 / 5 : ℚ) ^ i * (49 / 40 : ℚ) ^ i ≤ (833 / 200 : ℚ) ^ i := by
++      have h91 : (61 / 20 : ℚ) ^ i * (1159 / 1000 : ℚ) ^ i ≤ (70699 / 20000 : ℚ) ^ i := by
+         rw [← mul_pow]; exact pow_le_pow_left₀ (by norm_num) (by norm_num) i
+       rw [hBsplit] at h91; linarith
+-    have hterm2 : (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * U0 * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P) ≤
+-            369 * ((833 / 200 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by
+-      have hnn : (0 : ℚ) ≤ U0 * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P) := by positivity
+-      calc (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * U0 * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P)
+-          = (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * (U0 * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P)) := by ring
+-        _ ≤ (7100 / 17 : ℚ) * (151 / 100 : ℚ) ^ m * (U0 * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P)) :=
++    have hterm2 : (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * U0 * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P) ≤
++        411 * ((70699 / 20000 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by
++      have hnn : (0 : ℚ) ≤ U0 * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P) := by positivity
++      calc (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * U0 * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P)
++          = (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * (U0 * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P)) := by ring
++        _ ≤ (7100 / 17 : ℚ) * (151 / 100 : ℚ) ^ m * (U0 * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P)) :=
+             mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hG_le (by norm_num)) hnn
+-        _ = (7100 / 17 : ℚ) * U0 * ((151 / 100 : ℚ) ^ m * (17 / 5 : ℚ) ^ l) / (2 : ℚ) ^ P := by ring
+-        _ ≤ (7100 / 17 : ℚ) * (3 * S1 * (49 / 40 : ℚ) ^ i) * (17 / 5 : ℚ) ^ (i - 1) / (2 : ℚ) ^ P := by
++        _ = (7100 / 17 : ℚ) * U0 * ((151 / 100 : ℚ) ^ m * (61 / 20 : ℚ) ^ l) / (2 : ℚ) ^ P := by ring
++        _ ≤ (7100 / 17 : ℚ) * (3 * S1 * (1159 / 1000 : ℚ) ^ i) * (61 / 20 : ℚ) ^ (i - 1) / (2 : ℚ) ^ P := by
+             refine (div_le_div_iff_of_pos_right hP_pos).mpr ?_
+             have h1 := mul_le_mul_of_nonneg_left hU0_le (by norm_num : (0 : ℚ) ≤ 7100 / 17)
+             exact mul_le_mul h1 hm_l (by positivity) (by positivity)
+-        _ = (21300 / 17 : ℚ) * S1 * ((17 / 5 : ℚ) ^ (i - 1) * (49 / 40 : ℚ) ^ i) / (2 : ℚ) ^ P := by ring
+-        _ ≤ (21300 / 17 : ℚ) * S1 * ((5 / 17 : ℚ) * (833 / 200 : ℚ) ^ i) / (2 : ℚ) ^ P := by
++        _ = (21300 / 17 : ℚ) * S1 * ((61 / 20 : ℚ) ^ (i - 1) * (1159 / 1000 : ℚ) ^ i) / (2 : ℚ) ^ P := by ring
++        _ ≤ (21300 / 17 : ℚ) * S1 * ((20 / 61 : ℚ) * (70699 / 20000 : ℚ) ^ i) / (2 : ℚ) ^ P := by
+             refine (div_le_div_iff_of_pos_right hP_pos).mpr ?_
+             exact mul_le_mul_of_nonneg_left hBi (by positivity)
+-        _ ≤ 369 * ((833 / 200 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by
+-            have h4s : (0 : ℚ) ≤ (833 / 200 : ℚ) ^ i * S1 / (2 : ℚ) ^ P := by positivity
+-            have heq : (21300 / 17 : ℚ) * S1 * ((5 / 17 : ℚ) * (833 / 200 : ℚ) ^ i) / (2 : ℚ) ^ P =
+-                (106500 / 289 : ℚ) * ((833 / 200 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by ring
++        _ ≤ 411 * ((70699 / 20000 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by
++            have h4s : (0 : ℚ) ≤ (70699 / 20000 : ℚ) ^ i * S1 / (2 : ℚ) ^ P := by positivity
++            have heq : (21300 / 17 : ℚ) * S1 * ((20 / 61 : ℚ) * (70699 / 20000 : ℚ) ^ i) / (2 : ℚ) ^ P =
++                (426000 / 1037 : ℚ) * ((70699 / 20000 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by ring
+             rw [heq]; linarith
+-    have h4_l : (833 / 200 : ℚ) ^ l ≤ (833 / 200 : ℚ) ^ i := pow_le_pow_right₀ (by norm_num) (by omega)
+-    have h4_i : (833 / 200 : ℚ) ^ i ≤ (833 / 200 : ℚ) ^ k := pow_le_pow_right₀ (by norm_num) (by omega)
+-    have hterm1 : 643 * ((833 / 200 : ℚ) ^ l * S1 / (2 : ℚ) ^ P) ≤ 643 * ((833 / 200 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by
++    have h4_l : (70699 / 20000 : ℚ) ^ l ≤ (70699 / 20000 : ℚ) ^ i := pow_le_pow_right₀ (by norm_num) (by omega)
++    have h4_i : (70699 / 20000 : ℚ) ^ i ≤ (70699 / 20000 : ℚ) ^ k := pow_le_pow_right₀ (by norm_num) (by omega)
++    have hterm1 : 643 * ((70699 / 20000 : ℚ) ^ l * S1 / (2 : ℚ) ^ P) ≤ 643 * ((70699 / 20000 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) := by
+       refine mul_le_mul_of_nonneg_left ((div_le_div_iff_of_pos_right hP_pos).mpr ?_) (by norm_num)
+       exact mul_le_mul_of_nonneg_right h4_l (by linarith)
+-    have hbig : 1012 * ((833 / 200 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) ≤ 1 / 100000 := by
++    have hbig : 1054 * ((70699 / 20000 : ℚ) ^ i * S1 / (2 : ℚ) ^ P) ≤ 1 / 8000 := by
+       rw [mul_div_assoc', div_le_iff₀ hP_pos]
+-      have h4s : (833 / 200 : ℚ) ^ i * S1 ≤ (833 / 200 : ℚ) ^ k * S1 := mul_le_mul_of_nonneg_right h4_i (by linarith)
++      have h4s : (70699 / 20000 : ℚ) ^ i * S1 ≤ (70699 / 20000 : ℚ) ^ k * S1 := mul_le_mul_of_nonneg_right h4_i (by linarith)
+       linarith [hP_unred]
+-    have h4nn : 0 ≤ (833 / 200 : ℚ) ^ i * S1 / (2 : ℚ) ^ P := by positivity
++    have h4nn : 0 ≤ (70699 / 20000 : ℚ) ^ i * S1 / (2 : ℚ) ^ P := by positivity
+     linarith [hel, hterm1, hterm2, hbig]
+   intro q B_next MU_next
+   have hround : |(MU_cur j : ℚ) / (2 : ℚ) ^ P - (q : ℚ)| ≤ 1 / 2 :=
+     round_div_pow2_err (MU_cur j) hP1
+-  have hq_diff : |gsMuQ B_cur i j hi (by omega) - (q : ℚ)| ≤ 50001 / 100000 := by
++  have hq_diff : |gsMuQ B_cur i j hi (by omega) - (q : ℚ)| ≤ 4001 / 8000 := by
+     have htri := abs_add_le (gsMuQ B_cur i j hi (by omega) - (MU_cur j : ℚ) / (2 : ℚ) ^ P)
+       ((MU_cur j : ℚ) / (2 : ℚ) ^ P - (q : ℚ))
+     have heq : gsMuQ B_cur i j hi (by omega) - (MU_cur j : ℚ) / (2 : ℚ) ^ P +
+@@ -1743,22 +1743,22 @@
+       have h := abs_add_le ((q : ℚ) - gsMuQ B_cur i j hi (by omega)) (gsMuQ B_cur i j hi (by omega))
+       rwa [sub_add_cancel, abs_sub_comm] at h
+     linarith
+-  have hpowGS : (151 / 100 : ℚ) ^ m * U0 ≤ 3 * (7399 / 4000 : ℚ) ^ i * S1 := by
++  have hpowGS : (151 / 100 : ℚ) ^ m * U0 ≤ 3 * (175009 / 100000 : ℚ) ^ i * S1 := by
+     have hm_le_i : (151 / 100 : ℚ) ^ m ≤ (151 / 100 : ℚ) ^ i := pow_le_pow_right₀ (by norm_num) (by omega)
+-    have hprod : (151 / 100 : ℚ) ^ i * (49 / 40 : ℚ) ^ i = (7399 / 4000 : ℚ) ^ i := by rw [← mul_pow]; norm_num
++    have hprod : (151 / 100 : ℚ) ^ i * (1159 / 1000 : ℚ) ^ i = (175009 / 100000 : ℚ) ^ i := by rw [← mul_pow]; norm_num
+     calc (151 / 100 : ℚ) ^ m * U0
+-        ≤ (151 / 100 : ℚ) ^ i * (3 * S1 * (49 / 40 : ℚ) ^ i) :=
++        ≤ (151 / 100 : ℚ) ^ i * (3 * S1 * (1159 / 1000 : ℚ) ^ i) :=
+           mul_le_mul hm_le_i hU0_le hU0_pos.le (by positivity)
+-      _ = 3 * ((151 / 100 : ℚ) ^ i * (49 / 40 : ℚ) ^ i) * S1 := by ring
+-      _ = 3 * (7399 / 4000 : ℚ) ^ i * S1 := by rw [hprod]
+-  have hpowGS_succ : (151 / 100 : ℚ) ^ (m + 1) * U0 ≤ 3 * (7399 / 4000 : ℚ) ^ i * S1 := by
++      _ = 3 * ((151 / 100 : ℚ) ^ i * (1159 / 1000 : ℚ) ^ i) * S1 := by ring
++      _ = 3 * (175009 / 100000 : ℚ) ^ i * S1 := by rw [hprod]
++  have hpowGS_succ : (151 / 100 : ℚ) ^ (m + 1) * U0 ≤ 3 * (175009 / 100000 : ℚ) ^ i * S1 := by
+     have hm1_le_i : (151 / 100 : ℚ) ^ (m + 1) ≤ (151 / 100 : ℚ) ^ i := pow_le_pow_right₀ (by norm_num) (by omega)
+-    have hprod : (151 / 100 : ℚ) ^ i * (49 / 40 : ℚ) ^ i = (7399 / 4000 : ℚ) ^ i := by rw [← mul_pow]; norm_num
++    have hprod : (151 / 100 : ℚ) ^ i * (1159 / 1000 : ℚ) ^ i = (175009 / 100000 : ℚ) ^ i := by rw [← mul_pow]; norm_num
+     calc (151 / 100 : ℚ) ^ (m + 1) * U0
+-        ≤ (151 / 100 : ℚ) ^ i * (3 * S1 * (49 / 40 : ℚ) ^ i) :=
++        ≤ (151 / 100 : ℚ) ^ i * (3 * S1 * (1159 / 1000 : ℚ) ^ i) :=
+           mul_le_mul hm1_le_i hU0_le hU0_pos.le (by positivity)
+-      _ = 3 * ((151 / 100 : ℚ) ^ i * (49 / 40 : ℚ) ^ i) * S1 := by ring
+-      _ = 3 * (7399 / 4000 : ℚ) ^ i * S1 := by rw [hprod]
++      _ = 3 * ((151 / 100 : ℚ) ^ i * (1159 / 1000 : ℚ) ^ i) * S1 := by ring
++      _ = 3 * (175009 / 100000 : ℚ) ^ i * S1 := by rw [hprod]
+   have hb_next_bnd : ∀ c : Fin k, |(B_next ⟨i, hi⟩ c : ℚ)| ≤
+       S1 + (100 / 51 : ℚ) * ((151 / 100 : ℚ) ^ (i - j) - 1) * U0 * S1 := by
+     intro c
+@@ -1790,25 +1790,25 @@
+   · intro c
+     have hc := hb_next_bnd c
+     rw [hm_eq] at hc
+-    have h1 : (100 / 51 : ℚ) * ((151 / 100 : ℚ) ^ (m + 1) - 1) * U0 * S1 ≤ 6 * (7399 / 4000 : ℚ) ^ i * S1 ^ 2 := by
++    have h1 : (100 / 51 : ℚ) * ((151 / 100 : ℚ) ^ (m + 1) - 1) * U0 * S1 ≤ 6 * (175009 / 100000 : ℚ) ^ i * S1 ^ 2 := by
+       have hsub_le : (151 / 100 : ℚ) ^ (m + 1) - 1 ≤ (151 / 100 : ℚ) ^ (m + 1) := by linarith
+       calc (100 / 51 : ℚ) * ((151 / 100 : ℚ) ^ (m + 1) - 1) * U0 * S1
+           = (100 / 51 : ℚ) * ((151 / 100 : ℚ) ^ (m + 1) - 1) * (U0 * S1) := by ring
+         _ ≤ (100 / 51 : ℚ) * (151 / 100 : ℚ) ^ (m + 1) * (U0 * S1) :=
+             mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hsub_le (by norm_num)) (by positivity)
+         _ = (100 / 51 : ℚ) * ((151 / 100 : ℚ) ^ (m + 1) * U0) * S1 := by ring
+-        _ ≤ (100 / 51 : ℚ) * (3 * (7399 / 4000 : ℚ) ^ i * S1) * S1 :=
++        _ ≤ (100 / 51 : ℚ) * (3 * (175009 / 100000 : ℚ) ^ i * S1) * S1 :=
+             mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hpowGS_succ (by norm_num)) (by linarith)
+-        _ ≤ 6 * (7399 / 4000 : ℚ) ^ i * S1 ^ 2 := by
+-            have hnn : (0 : ℚ) ≤ (7399 / 4000 : ℚ) ^ i * S1 ^ 2 := by positivity
+-            have heq : (100 / 51 : ℚ) * (3 * (7399 / 4000 : ℚ) ^ i * S1) * S1 =
+-                (100 / 17 : ℚ) * ((7399 / 4000 : ℚ) ^ i * S1 ^ 2) := by ring
++        _ ≤ 6 * (175009 / 100000 : ℚ) ^ i * S1 ^ 2 := by
++            have hnn : (0 : ℚ) ≤ (175009 / 100000 : ℚ) ^ i * S1 ^ 2 := by positivity
++            have heq : (100 / 51 : ℚ) * (3 * (175009 / 100000 : ℚ) ^ i * S1) * S1 =
++                (100 / 17 : ℚ) * ((175009 / 100000 : ℚ) ^ i * S1 ^ 2) := by ring
+             rw [heq]; linarith
+-    have hS1_le : S1 ≤ (7399 / 4000 : ℚ) ^ i * S1 ^ 2 := by
+-      have hGSge1 : (1 : ℚ) ≤ (7399 / 4000 : ℚ) ^ i := one_le_pow₀ (by norm_num)
++    have hS1_le : S1 ≤ (175009 / 100000 : ℚ) ^ i * S1 ^ 2 := by
++      have hGSge1 : (1 : ℚ) ≤ (175009 / 100000 : ℚ) ^ i := one_le_pow₀ (by norm_num)
+       have hsq : S1 ≤ S1 ^ 2 := by nlinarith
+       calc S1 = 1 * S1 := (one_mul S1).symm
+-        _ ≤ (7399 / 4000 : ℚ) ^ i * S1 ^ 2 := mul_le_mul hGSge1 hsq (by linarith) (by positivity)
++        _ ≤ (175009 / 100000 : ℚ) ^ i * S1 ^ 2 := mul_le_mul hGSge1 hsq (by linarith) (by positivity)
+     linarith
+   · exact
+     { hrem := by omega
+@@ -1836,7 +1836,7 @@
+             |gsMuQ B_cur i l hi (by omega)| + |(q : ℚ)| * |gsMuQ B0 j l (by omega) (by omega)| := by
+           calc _ ≤ _ + |(q : ℚ) * gsMuQ B0 j l (by omega) (by omega)| := abs_sub _ _
+             _ = _ := by rw [abs_mul]
+-        have hqmul : |(q : ℚ)| * |gsMuQ B0 j l (by omega) (by omega)| ≤ ((151 / 100 : ℚ) ^ m * U0) * (50001 / 100000) :=
++        have hqmul : |(q : ℚ)| * |gsMuQ B0 j l (by omega) (by omega)| ≤ ((151 / 100 : ℚ) ^ m * U0) * (4001 / 8000) :=
+           mul_le_mul hq_abs hmu_jl (abs_nonneg _) (by positivity)
+         have hstep_pow : (151 / 100 : ℚ) ^ (i - j) * U0 = (151 / 100 : ℚ) * ((151 / 100 : ℚ) ^ m * U0) := by
+           rw [hm_eq, pow_succ]; ring
+@@ -1864,11 +1864,11 @@
+         have herr_l := sri.herr l (by omega)
+         have hmu_err := inv.hMU_err j l hji hl
+         have hqmul : |(q : ℚ)| * |(MU j l : ℚ) / (2 : ℚ) ^ P - gsMuQ B0 j l (by omega) (by omega)| ≤
+-            ((151 / 100 : ℚ) ^ m * U0) * (213 * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P)) :=
++            ((151 / 100 : ℚ) ^ m * U0) * (213 * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P)) :=
+           mul_le_mul hq_abs hmu_err (abs_nonneg _) (by positivity)
+-        have htele : (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * U0 * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P) +
+-            ((151 / 100 : ℚ) ^ m * U0) * (213 * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P)) =
+-            (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ (i - j) - 1) * U0 * ((17 / 5 : ℚ) ^ l / (2 : ℚ) ^ P) := by
++        have htele : (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ m - 1) * U0 * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P) +
++            ((151 / 100 : ℚ) ^ m * U0) * (213 * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P)) =
++            (7100 / 17 : ℚ) * ((151 / 100 : ℚ) ^ (i - j) - 1) * U0 * ((61 / 20 : ℚ) ^ l / (2 : ℚ) ^ P) := by
+           rw [hm_eq, pow_succ]; ring
+         linarith [htri, herr_l, hqmul, htele]
+       hbnd := hb_next_bnd }
