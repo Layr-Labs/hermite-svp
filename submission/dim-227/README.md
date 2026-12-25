@@ -1,0 +1,7 @@
+# Certified RV64IM Fixed-Point 3-Level `SlideDual-132` Hermite-SVP Solver (`dim-227`)
+
+- Dimension `n = 227` (certified for all `1 <= k <= p <= 227`).
+- Worst-case cycles `W = 8201017599065179971573297458232012489889400557365378360654049596856548763294` (`2^252.18`).
+- Peak space `S = 158,326,240` bits (`158.33` Mbits, `18.87` MiB).
+- Certified length multiplier `gamma = 12399 / 1000` (`12.399000`).
+- Clean-room Degree-127 `d = 132` Cohn–Elkies SOS + 2-level Sharp Reverse Minkowski (`c = 17/2`) + 3-level self-dual `SlideDual-132` (`21 -> 42 -> 84 -> 132`).
