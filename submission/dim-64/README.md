@@ -1,0 +1,14 @@
+# Certified RV64IM Compact 256-bit Fixed-Point `FP-AEPS25` Solver (`dim-64`, `reuse-io`)
+
+This submission certifies a deterministic RV64IM Hermite-SVP solver for `dim-64` (`1 <= k <= p <= 64`) fusing our **Compact 256-bit Fixed-Point Cholesky LLL + Primal/Dual Enumeration Engine** with **in-place `reuse-io` memory aliasing** and **Primal/Dual AEPS25 Recursive Schedules (`Qmax = 24`)**:
+
+- **Certified length multiplier (`gamma`)**: `676 / 100 = 6.76`
+- **Peak space (`S`)**: `1,826,848` bits (`1.827 Mbits`, `223.00 KiB`)
+- **Worst-case cycles (`W`)**: `68,381,789,573,061,862,274,556,751` (`~6.838e25`, `2^85.814`)
+
+## Key Improvements & Provenance
+
+1. **In-Place `reuse-io` + Compact 256-bit Fixed-Point Cholesky (`FP_P = 256`, `FP_L_MU = 5`)**: Reuses the writable contiguous `input || output || scratch` memory region starting directly at `DIMENSION_INPUT_BASE` (`dlay.sb = 0x200000`, staging raw input words into `muBase` before transposing into `bBase` and staging row 0 into `btmpBase` before sign-extending into `outBase`), while tightening Cholesky precision from `320` bits to `256` bits (`FP_P_WORDS = 4`, `FP_L_B = 2`, `FP_L_BTMP = 4`, `FP_L_MU = 5`, `FP_L_W = 11`, `FP_MAX_Q = 24`). This cuts peak memory to `1,826,848` bits (`-200,064` bits below `a4617181` and `-299,808` bits below `2ae099be`) even after expanding the dual enumeration arena from `Qmax = 18` to `Qmax = 24`.
+2. **Primal/Dual AEPS25 Recursive Schedules (`Qmax = 24`) + High-Degree Cohn–Elkies Bounds (`d = 2..24`)**: Packs all `k = 41..64` DP-tree schedules (`2,634` total SVP operations, max `823` ops at `k = 64`) into `692` 64-bit read-only data words (`5,536` bytes, 4 ops/word). Certifies `gamma <= 676 / 100` via `MonotoneAepsSoundness` using `ExactHermite` (`d = 2..4`), `CohnElkiesData8` (`d = 8`), Nina Zubrilina's `arXiv:2610.35830` polynomials (`d = 5..7, 9..16`), `CohnElkiesData1728` (`d = 17, 18, 21, 22`), and high-degree Cohn–Elkies SOS certificates (`Ce19`, `Ce20`, `Ce23`, `Ce24`, achieving `sqrt(gamma_24) <= 2.0003`).
+3. **Hybrid `c = 7` / `c = 9` Pure-LLL Chernoff Enumeration Bounds (`q = 2..24`)**: Every `[a, c)` block (`2 <= c - a <= 24`) runs 128-bit Fincke–Pohst enumeration directly on a `50/37`-LLL basis under verified Chernoff node caps (`c = 7` for `q = 2..20`, `c = 9` for `q = 21..24`, with `nodeCapLLL 24 = 355,157,129,584,927,136`), delivering `W = 2^85.814` (`2,622x` faster than `14e5cc7a` and `4.04e6x` faster than `a4617181`).
+4. **Credits**: Builds on Noah Stephens-Davidowitz's AEPS25 DP-tree formalization (`a1ff099e`, `2ef94ddd`), Nina Zubrilina's sphere-packing bounds (`arXiv:2610.35830`), `benbuschmann`'s RV64IM fixed-point/dual-BKZ infrastructure (`c8a658ef`), and our prior `FP-AEPS25` / Cohn–Elkies milestones (`e23f9463`, `697a5fbd`, `2eabd8f1`, `2ae099be`), strictly dominating comparators `a4617181` and `14e5cc7a` on all three objectives `(W, S, gamma)`.
