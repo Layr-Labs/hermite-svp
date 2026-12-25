@@ -1,0 +1,81 @@
+import Submission.CellPhase64Executable
+import Submission.CellSwap64Execution
+import Submission.CellInitExecution64
+
+/-! Sound static work bounds for the capacity-based LLL controller. Both the
+fuel in ordinary instructions and the priced cycles are bounded. The per-call
+limits come from Call.leafBudget_bound on the physical cell widths. -/
+set_option autoImplicit false
+set_option maxHeartbeats 2400000
+set_option maxRecDepth 16384
+namespace HermiteSVP.Lll.CapacityBudget
+open CellCallChain64 ControlLoop64
+
+abbrev Price := List CellMachineCall64.Call → Nat
+def cutoff : Nat := 1024
+def initCap := max (CellInitExecution64.stepLimit cutoff) (CellInitExecution64.cycleLimit cutoff)
+
+theorem init_bounds (n : Nat) (small : n ≤ cutoff) :
+    CellInitExecution64.stepLimit n ≤ initCap ∧ CellInitExecution64.cycleLimit n ≤ initCap := by
+  refine ⟨le_trans ?_ (Nat.le_max_left _ _), le_trans ?_ (Nat.le_max_right _ _)⟩
+  · unfold CellInitExecution64.stepLimit CellInitExecution64.gramStepLimit CellInitExecution64.gramColumnStepLimit
+      CellInitExecution64.schurStepLimit CellInitExecution64.determinantStepLimit
+    gcongr
+  · unfold CellInitExecution64.cycleLimit CellInitExecution64.gramCycleLimit CellInitExecution64.gramColumnCycleLimit
+      CellInitExecution64.schurCycleLimit CellInitExecution64.determinantCycleLimit
+    gcongr
+
+def phase (price : Price) :=
+  2+cutoff*(price CellController64Calls.stage+7)+4+2+
+  (cutoff*(14+CellSizeColumn64Execution.budget price cutoff cutoff)+4)+
+  2+cutoff*(price CellController64Calls.commit+7)+4+price CellController64Calls.lovasz
+
+def swap (price : Price) :=
+  price CellController64Calls.swapPrepare+2+cutoff*(price CellController64Calls.swapBasis+7)+4+
+  2+cutoff*(price CellController64Calls.swapNu+7)+4+
+  2+cutoff*(price CellController64Calls.swapTail+7)+4+price CellController64Calls.swapFinish
+
+def phaseCap := max (phase stepLimit) (phase cycleLimit)
+def swapCap := max (swap stepLimit) (swap cycleLimit)
+
+theorem sum_le (price : Nat → Nat) (p : Nat) (h : ∀ i, price i ≤ p) (i count : Nat) :
+    weightedCost (fun j => 7+price j) i count ≤ count*(14+p)+4 := by
+  induction count generalizing i with
+  | zero => simp [weightedCost]
+  | succ count ih =>
+    rw [weightedCost,Nat.succ_mul]
+    have := ih (i+1)
+    have := h i
+    omega
+
+theorem phase_bound (price : Price) (n k : Nat) (small : n ≤ cutoff) (inside : k ≤ cutoff) :
+    CellPhase64Execution.budget price (CellSizeColumn64Execution.budget price n) n k ≤ phase price := by
+  have columns (i : Nat) : CellSizeColumn64Execution.budget price n (k-i-1) ≤
+      CellSizeColumn64Execution.budget price cutoff cutoff := by
+    have h : k-i-1 ≤ cutoff := by omega
+    unfold CellSizeColumn64Execution.budget CellSizeTaken64Execution.budget
+    gcongr
+  have total := (sum_le _ _ columns 0 k).trans
+    (Nat.add_le_add_right (Nat.mul_le_mul_right _ inside) 4)
+  unfold CellPhase64Execution.budget phase
+  gcongr
+
+theorem phase_bounds (n k : Nat) (small : n ≤ cutoff) (inside : k ≤ cutoff) :
+    CellPhase64Execution.budget stepLimit (CellSizeColumn64Execution.budget stepLimit n) n k ≤ phaseCap ∧
+    CellPhase64Execution.budget cycleLimit (CellSizeColumn64Execution.budget cycleLimit n) n k ≤ phaseCap :=
+  ⟨(phase_bound _ _ _ small inside).trans (Nat.le_max_left _ _),
+   (phase_bound _ _ _ small inside).trans (Nat.le_max_right _ _)⟩
+
+theorem swap_bound (price : Price) (n k : Nat) (small : n ≤ cutoff) (inside : k < n) :
+    CellSwap64Execution.budget price n k ≤ swap price := by
+  have a : k-1 ≤ cutoff := by omega
+  have b : n-(k+1) ≤ cutoff := by omega
+  unfold CellSwap64Execution.budget swap
+  gcongr
+
+theorem swap_bounds (n k : Nat) (small : n ≤ cutoff) (_positive : 1 ≤ k) (inside : k < n) :
+    CellSwap64Execution.budget stepLimit n k ≤ swapCap ∧ CellSwap64Execution.budget cycleLimit n k ≤ swapCap :=
+  ⟨(swap_bound _ _ _ small inside).trans (Nat.le_max_left _ _),
+   (swap_bound _ _ _ small inside).trans (Nat.le_max_right _ _)⟩
+
+end HermiteSVP.Lll.CapacityBudget
