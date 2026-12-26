@@ -1,0 +1,71 @@
+import Submission.BkzMath.ZubrilinaData64HighBase
+import Submission.BkzMath.ZubrilinaData64HighS0
+import Submission.BkzMath.ZubrilinaData64HighS1
+import Submission.BkzMath.ZubrilinaData64HighS2
+import Submission.BkzMath.ZubrilinaData64HighS3
+import Submission.BkzMath.ZubrilinaData64HighS4
+import Submission.BkzMath.ZubrilinaData64HighS5
+
+set_option autoImplicit false
+set_option maxRecDepth 131072
+set_option maxHeartbeats 32000000
+
+namespace HermiteSVP.Bkz.ZubrilinaData64High
+
+open scoped BigOperators
+open HermiteSVP.Bkz.CohnElkiesCert HermiteSVP.Bkz.CohnElkiesFast HermiteSVP.Bkz.ZubrilinaCert
+
+private theorem zubBins_ok_64 : ∀ b, b < zubCert_64.gamNums.length → checkZubBinI zubCert_64 zubP_64 b = true := by
+  intro b hb
+  match b with
+  | 0 => exact zubBin_ok_64_0
+  | 1 => exact zubBin_ok_64_1
+  | 2 => exact zubBin_ok_64_2
+  | 3 => exact zubBin_ok_64_3
+  | 4 => exact zubBin_ok_64_4
+  | 5 => exact zubBin_ok_64_5
+  | 6 => exact zubBin_ok_64_6
+  | 7 => exact zubBin_ok_64_7
+  | 8 => exact zubBin_ok_64_8
+  | 9 => exact zubBin_ok_64_9
+  | 10 => exact zubBin_ok_64_10
+  | 11 => exact zubBin_ok_64_11
+  | 12 => exact zubBin_ok_64_12
+  | 13 => exact zubBin_ok_64_13
+  | 14 => exact zubBin_ok_64_14
+  | 15 => exact zubBin_ok_64_15
+  | 16 => exact zubBin_ok_64_16
+  | 17 => exact zubBin_ok_64_17
+  | 18 => exact zubBin_ok_64_18
+  | 19 => exact zubBin_ok_64_19
+  | 20 => exact zubBin_ok_64_20
+  | 21 => exact zubBin_ok_64_21
+  | 22 => exact zubBin_ok_64_22
+  | 23 => exact zubBin_ok_64_23
+  | 24 => exact zubBin_ok_64_24
+  | 25 => exact zubBin_ok_64_25
+  | 26 => exact zubBin_ok_64_26
+  | 27 => exact zubBin_ok_64_27
+  | 28 => exact zubBin_ok_64_28
+  | 29 => exact zubBin_ok_64_29
+  | 30 => exact zubBin_ok_64_30
+  | 31 => exact zubBin_ok_64_31
+  | 32 => exact zubBin_ok_64_32
+  | 33 => exact zubBin_ok_64_33
+  | 34 => exact zubBin_ok_64_34
+  | 35 => exact zubBin_ok_64_35
+  | 36 => exact zubBin_ok_64_36
+  | 37 => exact zubBin_ok_64_37
+  | _ + 38 => simp [zubCert_64] at hb
+
+theorem zubBound_64
+    (R : _root_.Matrix (Fin 64) (Fin 64) ℝ)
+    (hupper : R.IsUpperTriangular) (hdiag : ∀ i : Fin 64, 0 < R i i) :
+    ∃ v : Fin 64 → ℤ, v ≠ 0 ∧
+      ∑ i : Fin 64, (∑ j ∈ Finset.Ici i, R i j * (v j : ℝ)) ^ 2 ≤
+        ((8592105 : ℝ) / (1000000 : ℝ)) * (∏ i : Fin 64, R i i ^ 2) ^ ((1 : ℝ) / (64 : ℝ)) :=
+  checkZubCertI_sound_split zubCert_64 zubP_64 zubQ_64 8592105 1000000
+    zubPQ_ok_64 zubPlen_ok_64 zubMeta_ok_64 zubWP_ok_64 zubWQR_ok_64 zubWQL_ok_64 zubBins_ok_64
+    R hupper hdiag
+
+end HermiteSVP.Bkz.ZubrilinaData64High
