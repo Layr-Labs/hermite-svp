@@ -1,0 +1,3 @@
+import Submission.W6.W6FarkasDataTop146_0
+import Submission.W6.W6FarkasDataTop146_1
+import Submission.W6.W6FarkasDataTop146_2
