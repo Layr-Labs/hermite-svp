@@ -13,7 +13,7 @@ def cycleBound : Nat := 16
 
 def spaceBound : Nat := 2880
 
-def gammaNumerator : Nat := 262144
+def gammaNumerator : Nat := 185363
 
 def gammaDenominator : Nat := 1
 
@@ -32,7 +32,7 @@ theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
     obtain ⟨halted, output, cycles⟩ := FirstColumnCopy.run basis hk hkp (by omega) spaceBound fuel input
     rw [show image = FirstColumnCopy.image by rfl]
     refine ⟨halted, ?_, cycles.le.trans fuel⟩
-    rw [show gammaNumerator = 262144 by rfl, show gammaDenominator = 1 by rfl, output]
+    rw [show gammaNumerator = 185363 by rfl, show gammaDenominator = 1 by rfl, output]
     exact firstColumn_short hk hkp (by omega) basis input
 
 theorem image_matches_artifact : image = RiscvArtifact.image := by
