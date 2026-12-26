@@ -1,0 +1,70 @@
+import Submission.W6.W6Entry
+import Submission.W6.W6HermiteDim320
+
+/-!
+# Wave-9 v4 (`44 / 88 / 101 / 125 / 158`, `T = 200`, Direct4 + Slack-Collapsed `TOP158` `W9CutTree` + Telescoped `HKZ_TAIL/DROP`) `dim-320` Global `#1` Target (`gamma = 21458/1000`)
+
+Zero `sorry`, zero `native_decide`, zero `VCVio`, strictly `[propext, Classical.choice, Quot.sound]`.
+-/
+
+set_option autoImplicit false
+set_option exponentiation.threshold 2048
+set_option maxRecDepth 1048576
+set_option maxHeartbeats 16000000
+
+namespace HermiteSVP.W6.TargetDim320
+
+open HermiteSVP HermiteSVP.Riscv HermiteSVP.RiscvCandidate
+open HermiteSVP.W6.Layout HermiteSVP.W6.Program HermiteSVP.W6.ExecBase
+open HermiteSVP.W6.MathBase HermiteSVP.W6.CertsTop146 HermiteSVP.W6.BlockMath HermiteSVP.W6.Entry
+open HermiteSVP.W6.HermiteDim320
+
+def cfg320 : W6Config :=
+  { maxDim := 320, b0 := 44, b1 := 101, b2 := 125, beta := 158, tours := 200, tInner := 25 }
+
+def gammaNum320 : Nat := 21458
+def gammaDen320 : Nat := 1000
+
+def cycleBound320 : Nat := w6TotalCycles cfg320 320
+
+def spaceBound320 : Nat :=
+  fixedSpaceBits 320 320 (w6Image cfg320) gammaNum320 gammaDen320 +
+    8 * w6TotalScratchBytes + 8
+
+private theorem cycleBound320_le : cycleBound320 ≤ MAX_CYCLES :=
+  Nat.le_of_ble_eq_true (by decide : Nat.ble cycleBound320 MAX_CYCLES = true)
+
+private theorem cycleBound320_pos : 0 < cycleBound320 := by
+  unfold cycleBound320 w6TotalCycles
+  exact Nat.add_pos_right _ (by decide)
+
+private theorem spaceOk_dim320 : W6SpaceOk 320 cfg320 spaceBound320 gammaNum320 gammaDen320 where
+  maxDim_le := by decide
+  dim_le_cfg := by decide
+  cfg_valid := by unfold cfg320 W6Config.valid; decide
+  outLimbs_le := by decide
+  space_ge := le_rfl
+  space_lt := by
+    unfold spaceBound320 fixedSpaceBits w6TotalScratchBytes W6_EXTRA_BYTES
+    rw [w6Image_byteSize]
+    decide
+
+theorem cert_w6_dim320 :
+    RiscvPrefixCertificate 320 (w6Image cfg320) cycleBound320 spaceBound320 gammaNum320 gammaDen320 :=
+  w6_prefix_certificate cfg320
+    (hdim := by unfold SupportedDimension; decide)
+    (hW_pos := cycleBound320_pos)
+    (hW_max := cycleBound320_le)
+    (hW_ge := le_rfl)
+    (hden := by decide)
+    (hnum_ge := by decide)
+    (hs := spaceOk_dim320)
+    (hb0 := rfl) (hb1 := rfl) (hb2 := rfl) (htIn := rfl)
+    (hbeta146 := by decide)
+    (htours := by decide)
+    (hnotOne := by decide)
+    (hgs := hermite_dim320_all_k)
+
+#print axioms cert_w6_dim320
+
+end HermiteSVP.W6.TargetDim320
