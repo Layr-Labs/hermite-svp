@@ -1,41 +1,28 @@
 import DeterministicCertificate
 import RiscvArtifact
-import Submission.Copy
-import Submission.FirstColumn
+import Submission.Rank4Certified
 
 namespace HermiteSVP.RiscvChallenge
 
 def image : Riscv.Image := RiscvArtifact.image
-
 def n : Nat := 4
+def cycleBound : Nat := 928313
+def spaceBound : Nat := 31328
+def gammaNumerator : Nat := 1189207116
+def gammaDenominator : Nat := 1000000000
 
-def cycleBound : Nat := 28
+set_option maxRecDepth 8192 in
+private theorem exact_image : image = HermiteSVP.Rank4Research.image := by rfl
 
-def spaceBound : Nat := 3776
-
-def gammaNumerator : Nat := 262144
-
-def gammaDenominator : Nat := 1
-
-/-- One image and one budget cover every admitted dimension and encoding. -/
+/-- The scored RV64IM executable is certified for every admissible
+    precision and actual input dimension through four. -/
 theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
     gammaNumerator gammaDenominator := by
-  refine ⟨by unfold SupportedDimension; decide, by decide, by decide, by decide, ?_⟩
-  intro p k hk hkp hpn
-  unfold n at hpn
-  constructor
-  · unfold DimensionLayoutValid
-    interval_cases p <;> interval_cases k <;> decide
-  · apply riscvDimensionSolvesWithin_of_deterministic
-    intro basis input
-    have fuel : 6 * k + 4 ≤ cycleBound := by unfold cycleBound; omega
-    obtain ⟨halted, output, cycles⟩ := FirstColumnCopy.run basis hk hkp (by omega) spaceBound fuel input
-    rw [show image = FirstColumnCopy.image by rfl]
-    refine ⟨halted, ?_, cycles.le.trans fuel⟩
-    rw [show gammaNumerator = 262144 by rfl, show gammaDenominator = 1 by rfl, output]
-    exact firstColumn_short hk hkp (by omega) basis input
+  rw [exact_image]
+  exact HermiteSVP.Rank4Research.final_certificate
 
-theorem image_matches_artifact : image = RiscvArtifact.image := by
-  rfl
+theorem image_matches_artifact : image = RiscvArtifact.image := rfl
 
 end HermiteSVP.RiscvChallenge
+#print axioms HermiteSVP.RiscvChallenge.certificate
+#print axioms HermiteSVP.RiscvChallenge.image_matches_artifact
