@@ -1,0 +1,16 @@
+import Submission.BkzMath.ZubrilinaData15HighBase
+
+set_option autoImplicit false
+set_option maxRecDepth 131072
+set_option maxHeartbeats 32000000
+
+namespace HermiteSVP.Bkz.ZubrilinaData15High
+
+open scoped BigOperators
+open HermiteSVP.Bkz.CohnElkiesCert HermiteSVP.Bkz.ZubrilinaCert
+
+theorem radialWQR_ok : checkSosI (polyShiftScaleI radialQ
+    (radialCert.tau0Num * radialCert.eNums.getD radialCert.gamNums.length 0)
+    (radialCert.tau0Den * radialCert.eDen) radialCert.scQ) radialCert.wQR = true := by decide +kernel
+
+end HermiteSVP.Bkz.ZubrilinaData15High
