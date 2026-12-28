@@ -1,0 +1,15 @@
+import Submission.BkzMath.JointDZData64CompactS0
+import Submission.BkzMath.JointDZData64CompactS1
+import Submission.BkzMath.JointDZData64CompactS2
+import Submission.BkzMath.JointDZData64CompactS3
+
+set_option autoImplicit false
+set_option maxRecDepth 131072
+set_option maxHeartbeats 32000000
+
+namespace HermiteSVP.Bkz.JointDZData64Compact
+open scoped BigOperators
+open HermiteSVP.Bkz.CohnElkiesCert HermiteSVP.Bkz.CohnElkiesFast HermiteSVP.Bkz.ZubrilinaJointCert
+
+
+end HermiteSVP.Bkz.JointDZData64Compact
