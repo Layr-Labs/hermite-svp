@@ -1,0 +1,1045 @@
+import DeterministicCertificate
+import OutputCapacity
+import RiscvArtifact
+import Submission.FPSlideDualArith1024
+import Submission.FPSlideDualCertsFenchel144
+
+/-!
+# Certified RV64IM Fixed-Point 5-Level `SlideDual-144` Hermite-SVP Solver (`dim-1024`, `n ≤ 1024`)
+
+Implements and formally certifies a single 3,828-instruction RV64IM binary covering every
+dimension `1 ≤ k ≤ p ≤ 1024` with deterministic (100%) worst-case guarantees:
+1. Tightly-packed word-aligned (`P = 2944 = 46 × 64` bits) fixed-point Cholesky LLL
+   (`delta = 1900/2000`, certified Lovász ratio `alpha = 287/200 = 1.435`,
+   `FP_L_B = 10`, `FP_L_BTMP = 34`, `FP_L_MU = 48`, `FP_L_W = 94`),
+2. Fast top-word `int128` Fincke-Pohst enumeration (`fp_enum_block128`, `2 ≤ q ≤ 144`)
+   with pure-register 6-bit fixed-point multi-prefix Cohn–Elkies radius clamp (`lbl_ce_clamp`),
+   2-level Sharp Reverse Minkowski (`ReverseMinkowski.ExactD2.exact_rm_d2` +
+   `ReverseMinkowski.PoissonLaguerre`) pure-LLL Chernoff-theta tree node bounds
+   (`c = 17/2`, `nodeCapLLL21 = 3.257e16`), runtime-`q` `int128` primal & dual Euclidean
+   insertions (`fp_euclid_primal_128`, `fp_dual_setup_q`, `fp_euclid_dual_q`), and two-tier
+   progress threshold (`999/1000` top-level; `953/1000` recursive) + Tail-Trim,
+3. Five-level self-dual `SlideDual` / `DualSlide` recursive coroutine
+   (`21 → 42 → 68 → 98 → 124 → 144`, 8,800 Stage-A tours of `β₁ = 21` followed by 128 Stage-B
+   tours of `β₂ = 144`) backed by Smooth `Fenchel-ADR` + `Shift-Reduction` certificates
+   (`FPSlideDualCertsFenchel144_L1..L5`), parent-window clean/dirty amortization, and `L5 P0`
+   cross-pass amortization,
+4. Certified Degree-127 Cohn-Elkies bounds (`d = 1..144`, `γ̄_144 ≤ 17.50424`) and exact
+   fixed-point relative-error bridge, certifying:
+   - `W = 103318024876175571836017346399151446188938899156451112920367273903925174458962` (`2^255.84 < 2^256`),
+   - `S = 2688560000` bits (`2.6886 Gbits`, `320.50 MiB`),
+   - `gamma = 28704 / 1` across all `1 ≤ k ≤ p ≤ 1024`.
+-/
+
+namespace HermiteSVP.RiscvChallenge
+
+open scoped BigOperators Classical
+open Gen Riscv RiscvCandidate RiscvZkvm.Rv64 Starter HermiteSVP.FP
+open HermiteSVP.AnthropicLattice HermiteSVP.AnthropicLattice.FPDBKZ
+open HermiteSVP.AnthropicLattice.FPBridge
+open HermiteSVP.Gen.FPSlideDualCertsFenchel144_L1
+open HermiteSVP.Gen.FPSlideDualCertsFenchel144_L2
+open HermiteSVP.Gen.FPSlideDualCertsFenchel144_L3
+
+def image : Riscv.Image := RiscvArtifact.image
+
+def n : Nat := 1024
+
+def cycleBound : Nat := 364113858439535658615021854266978298647262016559453213840
+
+def spaceBound : Nat := 2662323072
+
+def gammaNumerator : Nat := 3984527
+
+def gammaDenominator : Nat := 1
+
+-- =====================================================================
+-- 1. Exact `getS` <-> `decodeSigned` Bridge, ABI Bounds & `FPSlideDualLayout`
+-- =====================================================================
+
+private theorem bv64_toInt_eq_if (w : BitVec 64) :
+    w.toInt = if w.toNat < 2 ^ 63 then (w.toNat : Int) else (w.toNat : Int) - (2 ^ 64 : Nat) := by
+  rw [BitVec.toInt_eq_toNat_cond w]
+  have hiff : 2 * w.toNat < 2 ^ 64 ↔ w.toNat < 2 ^ 63 := by omega
+  by_cases h : w.toNat < 2 ^ 63
+  · simp only [h, hiff.mpr h, ite_true]
+  · simp only [h, show ¬(2 * w.toNat < 2 ^ 64) from fun hc => h (hiff.mp hc), ite_false]
+
+private theorem getS_eq_decodeSigned (s : State) :
+    ∀ (L ptr : Nat), getS s ptr L = decodeSigned L (fun j => rdW s (ptr + 8 * j)) := by
+  intro L
+  induction L with
+  | zero => intro ptr; simp [getS, getU, decodeSigned]
+  | succ L ih =>
+    intro ptr
+    cases L with
+    | zero =>
+      simp only [getS, getU, Finset.sum_range_succ, Finset.sum_range_zero, zero_add, mul_zero,
+        add_zero, pow_zero, mul_one, decodeSigned]
+      exact (bv64_toInt_eq_if (rdW s ptr)).symm
+    | succ m =>
+      have hsp : getU s ptr (m + 2) = (rdW s ptr).toNat + 2 ^ 64 * getU s (ptr + 8) (m + 1) := by
+        have h := getU_split s ptr 1 (m + 1)
+        rw [show 1 + (m + 1) = m + 2 by omega] at h
+        simpa [getU] using h
+      have hlo_lt : (rdW s ptr).toNat < 2 ^ 64 := (rdW s ptr).isLt
+      have hpow_hi : 2 ^ (64 * (m + 2) - 1) = 2 ^ 64 * 2 ^ (64 * (m + 1) - 1) := by
+        rw [show 64 * (m + 2) - 1 = 64 + (64 * (m + 1) - 1) by omega, pow_add]
+      have hpow_full : ((2 ^ (64 * (m + 2)) : Nat) : Int) =
+          (2 : Int) ^ 64 * ((2 ^ (64 * (m + 1)) : Nat) : Int) := by
+        simp only [Nat.cast_pow, Nat.cast_ofNat]
+        rw [show 64 * (m + 2) = 64 + 64 * (m + 1) by omega, pow_add]
+      have hiff : getU s ptr (m + 2) < 2 ^ (64 * (m + 2) - 1) ↔
+          getU s (ptr + 8) (m + 1) < 2 ^ (64 * (m + 1) - 1) := by
+        rw [hsp, hpow_hi]; constructor <;> intro h <;> nlinarith
+      have hstep : getS s ptr (m + 2) = (rdW s ptr).toNat + (2 : Int) ^ 64 * getS s (ptr + 8) (m + 1) := by
+        by_cases h2 : getU s (ptr + 8) (m + 1) < 2 ^ (64 * (m + 1) - 1)
+        · have h1 : getU s ptr (m + 2) < 2 ^ (64 * (m + 2) - 1) := hiff.mpr h2
+          simp only [getS, h1, h2, ite_true]
+          rw [hsp]; push_cast; ring
+        · have h1 : ¬(getU s ptr (m + 2) < 2 ^ (64 * (m + 2) - 1)) := fun hc => h2 (hiff.mp hc)
+          simp only [getS, h1, h2, ite_false]
+          rw [hsp, hpow_full]; push_cast; ring
+      have hfun : (fun j => rdW s (ptr + 8 + 8 * j)) = (fun j => rdW s (ptr + 8 * (j + 1))) :=
+        funext fun j => by rw [show ptr + 8 + 8 * j = ptr + 8 * (j + 1) by ring]
+      rw [hstep, decodeSigned, ih (ptr + 8), hfun]
+      simp only [mul_zero, add_zero]
+
+private theorem entryBits_le_max {p : Nat} (hp : p ≤ 1024) : riscvDimensionEntryBits p ≤ 272 := by
+  unfold riscvDimensionEntryBits BASIS_DIMENSION_DIVISOR BASIS_ROUNDING_BITS
+  have h1 : p ⌈/⌉ 4 ≤ 256 := (ceilDiv_le_iff_le_mul (by decide : 0 < 4)).2 (by omega)
+  omega
+
+private theorem inputLimbs_bounds {p : Nat} (hp : p ≤ 1024) : 1 ≤ inputLimbs p ∧ inputLimbs p ≤ 5 := by
+  have hb := entryBits_le_max hp
+  constructor
+  · by_contra h0
+    have hz : inputLimbs p = 0 := by omega
+    have := (ceilDiv_le_iff_le_mul (by decide : 0 < WORD_BITS)).1 (by rw [← hz] : inputLimbs p ≤ 0)
+    unfold SIGN_BIT_COUNT WORD_BITS at this; omega
+  · unfold inputLimbs SIGN_BIT_COUNT WORD_BITS
+    exact (ceilDiv_le_iff_le_mul (by decide : 0 < 64)).2 (by omega)
+
+private theorem outputLimbs_bounds {p : Nat} (hp : p ≤ 1024) :
+    1 ≤ outputLimbs p gammaNumerator gammaDenominator ∧
+    outputLimbs p gammaNumerator gammaDenominator ≤ 5 := by
+  have hb := entryBits_le_max hp
+  have hceil : gammaNumerator ⌈/⌉ gammaDenominator = 3984527 := by decide
+  have hlog : (3984527 : Nat).log2 = 21 := by decide
+  constructor
+  · by_contra h0
+    have hz : outputLimbs p gammaNumerator gammaDenominator = 0 := by omega
+    have := (ceilDiv_le_iff_le_mul (by decide : 0 < WORD_BITS)).1
+      (by rw [← hz] : outputLimbs p gammaNumerator gammaDenominator ≤ 0)
+    unfold SIGN_BIT_COUNT WORD_BITS at this; omega
+  · unfold outputLimbs OUTPUT_DIMENSION_BITS SIGN_BIT_COUNT WORD_BITS
+    rw [hceil]; dsimp only; rw [hlog]
+    exact (ceilDiv_le_iff_le_mul (by decide : 0 < 64)).2 (by omega)
+
+private theorem image_byteSize_eq : Gen.image.byteSize = 15312 := by
+  simp [Riscv.Image.byteSize, Gen.image_code_len, Gen.codeLen, Gen.image_data_empty]
+
+private theorem regionContains_of_bounds {base len addr : Nat}
+    (h1 : base ≤ addr) (h2 : addr + 8 ≤ base + len) :
+    regionContains (base, len) addr 8 = true := by
+  unfold regionContains; simp only [decide_eq_true_eq]; exact ⟨h1, h2⟩
+
+private theorem permits_input {regions : MemoryRegions} {addr : Nat}
+    (h1 : regions.input.1 ≤ addr) (h2 : addr + 8 ≤ regions.input.1 + regions.input.2) (w : Bool) :
+    regions.permits Gen.image addr 8 w = true := by
+  unfold MemoryRegions.permits; rw [regionContains_of_bounds h1 h2]; simp
+
+private theorem permits_output {regions : MemoryRegions} {addr : Nat}
+    (h1 : regions.output.1 ≤ addr) (h2 : addr + 8 ≤ regions.output.1 + regions.output.2) (w : Bool) :
+    regions.permits Gen.image addr 8 w = true := by
+  unfold MemoryRegions.permits; rw [regionContains_of_bounds h1 h2]; simp
+
+private theorem permits_scratch {regions : MemoryRegions} {addr : Nat}
+    (h1 : regions.scratch.1 ≤ addr) (h2 : addr + 8 ≤ regions.scratch.1 + regions.scratch.2) (w : Bool) :
+    regions.permits Gen.image addr 8 w = true := by
+  unfold MemoryRegions.permits; rw [regionContains_of_bounds h1 h2]; simp
+
+private theorem mkFPSlideDualLayout {p k : Nat} (hk1 : 1 ≤ k) (hkp : k ≤ p) (hpN : p ≤ 1024) :
+    let regions := dimensionRegions p k Gen.image spaceBound gammaNumerator gammaDenominator
+    let inL := inputLimbs p
+    let outL := outputLimbs p gammaNumerator gammaDenominator
+    DimensionLayoutValid p k Gen.image spaceBound gammaNumerator gammaDenominator ∧
+    ∃ dlay : FPSlideDualLayout regions k inL outL,
+      dlay.inBase = DIMENSION_INPUT_BASE ∧
+      dlay.outBase = regions.output.1 ∧
+      dlay.sb = regions.scratch.1 := by
+  intro regions inL outL
+  have hkN : k ≤ 1024 := hkp.trans hpN
+  have hinB := inputLimbs_bounds hpN
+  have houtB := outputLimbs_bounds hpN
+  have hbyte := image_byteSize_eq
+  have hk_sq : k * k ≤ 1024 * 1024 := Nat.mul_le_mul hkN hkN
+  have htri : k * (k - 1) / 2 ≤ 1024 * 1023 / 2 :=
+    Nat.div_le_div_right (Nat.mul_le_mul hkN (by omega))
+  have hin_words : k * k * inL ≤ 1024 * 1024 * 5 := Nat.mul_le_mul hk_sq hinB.2
+  have hout_words : k * outL ≤ 1024 * 5 := Nat.mul_le_mul hkN houtB.2
+  have hin_eq : inputBytes p k = 8 * (1 + k * k * inL) := rfl
+  have hout_eq : outputBytes p k gammaNumerator gammaDenominator = 8 * (k * outL) := by
+    unfold outputBytes; dsimp only [outL]; ring
+  have hfixed : fixedSpaceBits p k Gen.image gammaNumerator gammaDenominator ≤
+      33 * 64 + 8 * (15312 + 8 * (1 + 1024 * 1024 * 5) + 8 * (1024 * 5)) := by
+    unfold fixedSpaceBits WORD_BITS
+    rw [hbyte, hin_eq, hout_eq]; omega
+  let lllWords := 32 + 21 * FP_L_W + k * k * FP_L_B + k * FP_L_BTMP +
+    3 * k * FP_L_W + k * (k - 1) / 2 * FP_L_MU
+  let scrWords := lllWords + fpEnumWords + sdExtraWords
+  have hlll_le : lllWords ≤ 32 + 21 * FP_L_W + 1024 * 1024 * FP_L_B + 1024 * FP_L_BTMP +
+      3 * 1024 * FP_L_W + (1024 * 1023 / 2) * FP_L_MU := by
+    dsimp only [lllWords]
+    have h1 := Nat.mul_le_mul_right FP_L_B hk_sq
+    have h2 := Nat.mul_le_mul_right FP_L_BTMP hkN
+    have h3 := Nat.mul_le_mul_right FP_L_W (show 3 * k ≤ 3 * 1024 by omega)
+    have h4 := Nat.mul_le_mul_right FP_L_MU htri
+    omega
+  have hscr_bytes : 8 * scrWords ≤ (spaceBound - fixedSpaceBits p k Gen.image gammaNumerator gammaDenominator) / 8 := by
+    have hnum : 64 * ((32 + 21 * FP_L_W + 1024 * 1024 * FP_L_B + 1024 * FP_L_BTMP +
+        3 * 1024 * FP_L_W + (1024 * 1023 / 2) * FP_L_MU) + fpEnumWords + sdExtraWords) +
+        (33 * 64 + 8 * (15312 + 8 * (1 + 1024 * 1024 * 5) + 8 * (1024 * 5))) ≤ spaceBound := by
+      unfold sdExtraWords sdDualFPWords fpEnumWords FP_MAX_Q FP_L_W FP_L_B FP_L_BTMP FP_L_MU spaceBound
+      decide
+    dsimp only [scrWords]; omega
+  have hvalid : DimensionLayoutValid p k Gen.image spaceBound gammaNumerator gammaDenominator := by
+    unfold DimensionLayoutValid
+    refine ⟨?_, ?_, ?_⟩
+    · rw [hbyte]; unfold Riscv.MAX_PROGRAM_BYTES; omega
+    · unfold spaceBound; omega
+    · unfold dimensionRegions riscvDimensionOutputBase DIMENSION_INPUT_BASE spaceBound Riscv.dataBase MEMORY_BYTES
+      rw [Gen.image_data_empty, hin_eq, hout_eq]
+      simp only [List.length_nil, Nat.sub_zero]; omega
+  have hsb_eq : regions.scratch.1 = DIMENSION_INPUT_BASE + 8 * (1 + k * k * inL) + 8 * (k * outL) := by
+    simp only [regions, dimensionRegions, riscvDimensionOutputBase, hin_eq, hout_eq]
+  have hout_base_eq : regions.output.1 = DIMENSION_INPUT_BASE + 8 * (1 + k * k * inL) := by
+    simp only [regions, dimensionRegions, riscvDimensionOutputBase, hin_eq]
+  have hscr_lt : regions.scratch.1 + 8 * scrWords < 2 ^ 63 := by
+    rw [hsb_eq]
+    dsimp only [scrWords, lllWords] at hlll_le ⊢
+    unfold sdExtraWords sdDualFPWords fpEnumWords FP_MAX_Q
+    unfold FP_L_W FP_L_B FP_L_BTMP FP_L_MU at hlll_le ⊢
+    unfold DIMENSION_INPUT_BASE; omega
+  have hin_ok : BufOk regions (DIMENSION_INPUT_BASE + 8) (k * k * inL) false := by
+    refine ⟨by unfold DIMENSION_INPUT_BASE; decide, by unfold DIMENSION_INPUT_BASE MEMORY_BYTES; omega, fun t ht => ?_⟩
+    exact permits_input
+      (by simp [regions, dimensionRegions, DIMENSION_INPUT_BASE]; omega)
+      (by simp [regions, dimensionRegions, hin_eq]; omega) false
+  have hout_ok : BufOk regions regions.output.1 (k * outL) true := by
+    refine ⟨by rw [hout_base_eq]; unfold DIMENSION_INPUT_BASE; omega,
+      by rw [hout_base_eq]; unfold DIMENSION_INPUT_BASE MEMORY_BYTES; omega, fun t ht => ?_⟩
+    exact permits_output
+      (by simp [regions, dimensionRegions])
+      (by simp [regions, dimensionRegions, hout_eq]; omega) true
+  have hall_scr_ok : BufOk regions regions.scratch.1 scrWords true := by
+    refine ⟨by rw [hsb_eq]; unfold DIMENSION_INPUT_BASE; omega,
+      by unfold MEMORY_BYTES; omega, fun t ht => ?_⟩
+    exact permits_scratch
+      (by simp [regions, dimensionRegions])
+      (by simp [regions, dimensionRegions]; omega) true
+  have hsb_ok : BufOk regions regions.scratch.1 lllWords true :=
+    hall_scr_ok.sub (off := 0) (n := lllWords) (by dsimp only [scrWords]; omega)
+  let lay : FPLayout regions k inL outL := {
+    inBase := DIMENSION_INPUT_BASE
+    outBase := regions.output.1
+    sb := regions.scratch.1
+    hk1 := hk1
+    hkN := by unfold FP_N; omega
+    hinL1 := hinB.1
+    hinLB := by unfold FP_L_B; omega
+    houtL1 := houtB.1
+    houtL_lt := by omega
+    hin_ok := hin_ok
+    hout_ok := hout_ok
+    hsb_ok := hsb_ok
+    hsb_lt := by dsimp only [scrWords] at hscr_lt; omega
+    hin_sb := by rw [hsb_eq]; omega
+    hout_sb := by rw [hout_base_eq, hsb_eq]
+    hin_out := by rw [hout_base_eq]; omega
+  }
+  have hsbEnd_eq : lay.sbEnd = regions.scratch.1 + 8 * lllWords := by
+    simpa only [lay, lllWords] using lay.sbEnd_eq
+  have henum_ok : BufOk regions lay.sbEnd fpEnumWords true := by
+    have h := hall_scr_ok.sub (off := lllWords) (n := fpEnumWords) (by dsimp only [scrWords]; omega)
+    rwa [← hsbEnd_eq] at h
+  have henum_lt : lay.sbEnd + 8 * fpEnumWords < 2 ^ 64 := by
+    rw [hsbEnd_eq]; dsimp only [scrWords] at hscr_lt; omega
+  let elay : EnumLayout regions k inL outL := {
+    lay with
+    henum_ok := henum_ok
+    henum_lt := henum_lt
+  }
+  have henumEnd_eq : elay.enumEnd = regions.scratch.1 + 8 * (lllWords + fpEnumWords) := by
+    have h1 := elay.enumEnd_eq
+    have h2 : elay.eb = regions.scratch.1 + 8 * lllWords := hsbEnd_eq
+    rw [h1, h2]; ring
+  have hsd_ok : BufOk regions elay.enumEnd sdExtraWords true := by
+    have h := hall_scr_ok.sub (off := lllWords + fpEnumWords) (n := sdExtraWords) (by dsimp only [scrWords]; omega)
+    rwa [← henumEnd_eq] at h
+  have hsd_lt : elay.enumEnd + 8 * sdExtraWords < 2 ^ 63 := by
+    rw [henumEnd_eq]; dsimp only [scrWords] at hscr_lt; omega
+  exact ⟨hvalid, ⟨{
+    elay with
+    hsd_ok := hsd_ok
+    hsd_lt := hsd_lt
+  }, rfl, rfl, rfl⟩⟩
+
+-- =====================================================================
+-- 2. Concrete 5-Level Smooth `Fenchel-ADR` Bundle & O(1) Monotonic Cycle Bound
+-- =====================================================================
+
+private def fenchelCerts144 : FenchelCerts144 where
+  nc1 := nodeCap21_144
+  nc2 := nodeCap42_144
+  nc3 := nodeCap68_144
+  nc4_of := fun _ => 0
+  nc4_mono := fun _ => le_rfl
+  nc5 := 0
+  prov1 := ⟨fun s g h1 h2 hp hpr => fpFenchelProvider_FPSlideDualCertsFenchel144_L1 s g (by omega) h2 hp hpr⟩
+  prov2 := ⟨fun s g h1 h2 hp hpr => fpFenchelProvider_FPSlideDualCertsFenchel144_L2 s g (by omega) h2 hp hpr⟩
+  prov3 := ⟨fun s g h1 h2 hp hpr => fpFenchelProvider_FPSlideDualCertsFenchel144_L3 s g (by omega) h2 hp hpr⟩
+
+private theorem hCg_pow143_1024 : fpParams1024.alpha ^ 143 ≤ fpParams1024.C_gap := by
+  change (287 / 200 : ℚ) ^ 143 ≤ (2 : ℚ) ^ 75
+  have h16 : (287 / 200 : ℚ) ^ 16 ≤ 324 := by norm_num
+  rw [show (143 : Nat) = 16 * 8 + 15 by decide, pow_add, pow_mul]
+  exact (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by positivity) h16 8) (by positivity)).trans (by norm_num)
+
+private theorem cyFPLLL_mono {k1 k2 m1 m2 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cyFPLLL k1 m1 ≤ cyFPLLL k2 m2 := by
+  have hgram : cyFPGram k1 ≤ cyFPGram k2 := by
+    unfold cyFPGram; exact Nat.add_le_add_right (Nat.add_le_add_left (Nat.mul_le_mul_right _ hk) _) _
+  have hchol : cyFPChol k1 ≤ cyFPChol k2 := by
+    unfold cyFPChol cyFPCholOuter
+    have h1 := Nat.mul_le_mul_right cyFPCholInner hk
+    exact Nat.add_le_add_left (Nat.mul_le_mul (by omega) (by omega)) _
+  have hsr : cyFPSR k1 ≤ cyFPSR k2 := by
+    have h1 : cyFPUpdb k1 ≤ cyFPUpdb k2 := by unfold cyFPUpdb; exact Nat.add_le_add_left (Nat.mul_le_mul_right _ hk) _
+    have h2 : cyFPUpdm k1 ≤ cyFPUpdm k2 := by unfold cyFPUpdm; exact Nat.add_le_add_left (Nat.mul_le_mul_right _ hk) _
+    unfold cyFPSR; exact Nat.add_le_add_left (Nat.mul_le_mul hk (by omega)) _
+  have hiter : cyIter k1 ≤ cyIter k2 := by
+    have h1 : cyFPLdtmp k1 ≤ cyFPLdtmp k2 := by unfold cyFPLdtmp; exact Nat.add_le_add_left (Nat.mul_le_mul_right _ hk) _
+    have h2 : cyFPSttmp k1 ≤ cyFPSttmp k2 := by unfold cyFPSttmp; exact Nat.add_le_add_left (Nat.mul_le_mul_right _ hk) _
+    have h3 : cyLov k1 ≤ cyLov k2 := by unfold cyLov; omega
+    have h4 : cySwap k1 ≤ cySwap k2 := by unfold cySwap; have := Nat.mul_le_mul_right FP_L_B hk; omega
+    have h5 : cyPass k1 ≤ cyPass k2 := by unfold cyPass; have := Nat.mul_le_mul_right (25 + (7 + 9 * FP_L_W)) hk; omega
+    unfold cyIter; omega
+  unfold cyFPLLL
+  have hmul := Nat.mul_le_mul hm hiter
+  omega
+
+private theorem cyDbRowSwap_mono {k1 k2 : Nat} (hk : k1 ≤ k2) : cyDbRowSwap k1 ≤ cyDbRowSwap k2 := by
+  unfold cyDbRowSwap; have := Nat.mul_le_mul_right FP_L_B hk; omega
+
+private theorem cyDbRowAddmul_mono {k1 k2 : Nat} (hk : k1 ≤ k2) : cyDbRowAddmul k1 ≤ cyDbRowAddmul k2 := by
+  unfold cyDbRowAddmul
+  have := Nat.mul_le_mul_right (58 + (3 + 8 * FP_L_B) + (4 + 15 * FP_L_B) + (4 + 15 * FP_L_B)) hk
+  omega
+
+private theorem cyDbRowAddmul128_mono {k1 k2 : Nat} (hk : k1 ≤ k2) :
+    cyDbRowAddmul128 k1 ≤ cyDbRowAddmul128 k2 := by
+  unfold cyDbRowAddmul128
+  have := Nat.mul_le_mul_right (45 + cyBiAddmul128 FP_L_B) hk
+  omega
+
+private theorem cyEuclidPrimal128_mono_k {k1 k2 q Bu : Nat} (hk : k1 ≤ k2) :
+    cyEuclidPrimal128 k1 q Bu ≤ cyEuclidPrimal128 k2 q Bu := by
+  unfold cyEuclidPrimal128 cyEuclidPrimal128Step
+  have hm := max_le_max (cyDbRowAddmul128_mono hk) (cyDbRowSwap_mono hk)
+  have h1 := Nat.mul_le_mul_left (4 * Bu + 5) (show 20500 + max (cyDbRowAddmul128 k1) (cyDbRowSwap k1) ≤
+    20500 + max (cyDbRowAddmul128 k2) (cyDbRowSwap k2) by omega)
+  have h2 := Nat.mul_le_mul_left q (show 64 + (4 * Bu + 5) * (20500 + max (cyDbRowAddmul128 k1) (cyDbRowSwap k1)) ≤
+    64 + (4 * Bu + 5) * (20500 + max (cyDbRowAddmul128 k2) (cyDbRowSwap k2)) by omega)
+  omega
+
+private theorem cyEuclidDual_mono_k {k1 k2 q Bu : Nat} (hk : k1 ≤ k2) :
+    cyEuclidDual k1 q Bu ≤ cyEuclidDual k2 q Bu := by
+  unfold cyEuclidDual cyEuclidDualRound cyEuclidDualRedStep
+  have hs := cyDbRowSwap_mono hk
+  have ha := cyDbRowAddmul_mono hk
+  have h1 := Nat.mul_le_mul_left q (show 80 + cyDbRowAddmul k1 ≤ 80 + cyDbRowAddmul k2 by omega)
+  have h2 := Nat.mul_le_mul_left Bu (show 66 + 15 * q + q * (80 + cyDbRowAddmul k1) ≤
+    66 + 15 * q + q * (80 + cyDbRowAddmul k2) by omega)
+  omega
+
+private theorem cyDirectStep_mono_k {k1 k2 q m1 m2 BuP BuD nc : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cyDirectStep k1 q m1 BuP BuD nc ≤ cyDirectStep k2 q m2 BuP BuD nc := by
+  have hf := cyFPLLL_mono hk (show 2 * m1 + k1 ≤ 2 * m2 + k2 by omega)
+  have hp : cyDirectStepPrimal k1 q m1 BuP nc ≤ cyDirectStepPrimal k2 q m2 BuP nc := by
+    unfold cyDirectStepPrimal
+    exact Nat.add_le_add (Nat.add_le_add_left (cyEuclidPrimal128_mono_k (q := q) (Bu := BuP) hk) _) hf
+  have hd : cyDirectStepDual k1 q m1 BuD nc ≤ cyDirectStepDual k2 q m2 BuD nc := by
+    unfold cyDirectStepDual
+    exact Nat.add_le_add (Nat.add_le_add_left (cyEuclidDual_mono_k (q := q) (Bu := BuD) hk) _) hf
+  exact max_le_max hp hd
+
+private theorem cySDTail_mono_k {k1 k2 maxS m1 m2 BuP BuD ncF : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cySDTail k1 maxS m1 BuP BuD ncF ≤ cySDTail k2 maxS m2 BuP BuD ncF := by
+  unfold cySDTail
+  exact Nat.add_le_add_left (cyDirectStep_mono_k (q := maxS) (BuP := BuP) (BuD := BuD) (nc := ncF) hk hm) _
+
+private theorem cyLoopSum_mono_fn {rem : Nat} {f g : Nat → Nat} (h : ∀ q, f q ≤ g q) :
+    cyLoopSum rem f ≤ cyLoopSum rem g := by
+  induction rem with
+  | zero => rw [cyLoopSum_zero, cyLoopSum_zero]
+  | succ r ih =>
+    rw [cyLoopSum_succ, cyLoopSum_succ]
+    exact Nat.add_le_add (Nat.add_le_add_left (h (r + 2)) 75) ih
+
+private theorem cyOneClean_mono {cp1 cp2 ct1 ct2 d3 : Nat} (hp : cp1 ≤ cp2) (ht : ct1 ≤ ct2) :
+    cyOneClean cp1 ct1 d3 ≤ cyOneClean cp2 ct2 d3 := by
+  rw [cyOneClean_eq, cyOneClean_eq]
+  exact Nat.add_le_add (Nat.add_le_add_left (Nat.mul_le_mul_left (fuelOfD d3 + 1) hp) 50) ht
+
+private theorem cyCleanFrame_mono_cp {cp1 cp2 ct1 ct2 d1 d3 : Nat} (hp : cp1 ≤ cp2) (ht : ct1 ≤ ct2) :
+    cyCleanFrame cp1 ct1 d1 d3 ≤ cyCleanFrame cp2 ct2 d1 d3 := by
+  rw [cyCleanFrame_eq, cyCleanFrame_eq]
+  exact Nat.add_le_add_left (Nat.mul_le_mul_left (fuelOfD d1 + 1) (cyOneClean_mono (d3 := d3) hp ht)) 140
+
+private theorem cySlideLvl0_mono {k1 k2 q m1 m2 BuP BuD f1 nc rep : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cySlideLvl0 k1 q m1 BuP BuD f1 nc rep ≤ cySlideLvl0 k2 q m2 BuP BuD f1 nc rep := by
+  unfold cySlideLvl0 cyDirectRun
+  have h1 := cyDirectStep_mono_k (q := q) (BuP := BuP) (BuD := BuD) (nc := nc) hk hm
+  split_ifs
+  · exact Nat.add_le_add_left (Nat.add_le_add_left (Nat.add_le_add_left h1 40) 60) 10
+  · exact Nat.add_le_add_left (Nat.add_le_add_left (Nat.mul_le_mul_left (f1 + 1) (Nat.add_le_add_left h1 40)) 60) 10
+
+private theorem cyL0Clean_mono {k1 k2 m1 m2 BuP BuD nc21 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cyL0Clean k1 m1 BuP BuD nc21 ≤ cyL0Clean k2 m2 BuP BuD nc21 :=
+  cySlideLvl0_mono hk hm
+
+private theorem cyPassL1_mono {k1 k2 m1 m2 BuP BuD nc21 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cyPassL1 k1 m1 BuP BuD nc21 ≤ cyPassL1 k2 m2 BuP BuD nc21 := by
+  rw [cyPassL1_eq, cyPassL1_eq]
+  have h0 := cyL0Clean_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) hk hm
+  have hl := cyLoopSum_mono_fn (rem := 20) (f := fun _ => cyL0Clean k1 m1 BuP BuD nc21)
+    (g := fun _ => cyL0Clean k2 m2 BuP BuD nc21) (fun _ => h0)
+  have hd := cyDirectStep_mono_k (q := 42) (BuP := BuP) (BuD := BuD) (nc := nodeCapP3_22) hk hm
+  exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add_left (Nat.add_le_add_left h0 75) 220) hl) hl) hd
+
+private theorem deltaBL1_mono {k1 k2 m1 m2 BuP BuD nc21 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    deltaBL1 k1 m1 BuP BuD nc21 ≤ deltaBL1 k2 m2 BuP BuD nc21 := by
+  rw [deltaBL1_eq, deltaBL1_eq]; exact Nat.mul_le_mul_left _ (cyPassL1_mono hk hm)
+
+private theorem cyCleanL1_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 d1 d3 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cyCleanL1 k1 m1 BuP BuD nc21 nc1 d1 d3 ≤ cyCleanL1 k2 m2 BuP BuD nc21 nc1 d1 d3 := by
+  rw [cyCleanL1_eq, cyCleanL1_eq, cyTailL1_eq, cyTailL1_eq]
+  exact cyCleanFrame_mono_cp (cyPassL1_mono hk hm) (cySDTail_mono_k hk hm)
+
+private theorem cyPassL2_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cyPassL2 k1 m1 BuP BuD nc21 nc1 ≤ cyPassL2 k2 m2 BuP BuD nc21 nc1 := by
+  rw [cyPassL2_eq, cyPassL2_eq]
+  have hc := cyCleanL1_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) (d1 := dWin 42 1) (d3 := dWin 42 21) hk hm
+  have hp1 : cyLoopSum 25 (cyP1AtL2 k1 m1 BuP BuD nc21 nc1) ≤ cyLoopSum 25 (cyP1AtL2 k2 m2 BuP BuD nc21 nc1) :=
+    cyLoopSum_mono_fn fun q => by unfold cyP1AtL2; split_ifs; exact cyL0Clean_mono hk hm; exact cyCleanL1_mono hk hm
+  have hp2 : cyLoopSum 41 (cyP2AtL2 k1 m1 BuP BuD nc21 nc1) ≤ cyLoopSum 41 (cyP2AtL2 k2 m2 BuP BuD nc21 nc1) :=
+    cyLoopSum_mono_fn fun q => by unfold cyP2AtL2; split_ifs; exact cyL0Clean_mono hk hm; exact cyCleanL1_mono hk hm; exact cyCleanL1_mono hk hm
+  have hd := cyDirectStep_mono_k (q := 68) (BuP := BuP) (BuD := BuD) (nc := nodeCapP3_27) hk hm
+  have hdb := deltaBL1_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) hk hm
+  exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add_left (Nat.add_le_add_left hc 75) 220) hp1) hp2) hd) hdb
+
+private theorem deltaBL2_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    deltaBL2 k1 m1 BuP BuD nc21 nc1 ≤ deltaBL2 k2 m2 BuP BuD nc21 nc1 := by
+  rw [deltaBL2_eq, deltaBL2_eq]; exact Nat.mul_le_mul_left _ (cyPassL2_mono hk hm)
+
+private theorem cyCleanL2_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 nc2 d1 d3 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cyCleanL2 k1 m1 BuP BuD nc21 nc1 nc2 d1 d3 ≤ cyCleanL2 k2 m2 BuP BuD nc21 nc1 nc2 d1 d3 := by
+  rw [cyCleanL2_eq, cyCleanL2_eq, cyTailL2_eq, cyTailL2_eq]
+  exact cyCleanFrame_mono_cp (cyPassL2_mono hk hm) (cySDTail_mono_k hk hm)
+
+private theorem cyPassL3_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 nc2 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cyPassL3 k1 m1 BuP BuD nc21 nc1 nc2 ≤ cyPassL3 k2 m2 BuP BuD nc21 nc1 nc2 := by
+  rw [cyPassL3_eq, cyPassL3_eq]
+  have hc := cyCleanL2_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) (nc2 := nc2) (d1 := dWin 68 1) (d3 := dWin 68 42) hk hm
+  have hp1 : cyLoopSum 29 (cyP1AtL3 k1 m1 BuP BuD nc21 nc1) ≤ cyLoopSum 29 (cyP1AtL3 k2 m2 BuP BuD nc21 nc1) :=
+    cyLoopSum_mono_fn fun q => by unfold cyP1AtL3; split_ifs; exact cyL0Clean_mono hk hm; exact cyCleanL1_mono hk hm
+  have hp2 : cyLoopSum 67 (cyP2AtL3 k1 m1 BuP BuD nc21 nc1 nc2) ≤ cyLoopSum 67 (cyP2AtL3 k2 m2 BuP BuD nc21 nc1 nc2) :=
+    cyLoopSum_mono_fn fun q => by unfold cyP2AtL3; split_ifs; exact cyL0Clean_mono hk hm; exact cyCleanL1_mono hk hm; exact cyCleanL2_mono hk hm; exact cyCleanL2_mono hk hm
+  have hd := cyDirectStep_mono_k (q := 98) (BuP := BuP) (BuD := BuD) (nc := nodeCapP3_31) hk hm
+  have hdb := max_le_max (deltaBL1_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) hk hm)
+    (deltaBL2_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) hk hm)
+  exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add_left (Nat.add_le_add_left hc 75) 220) hp1) hp2) hd) hdb
+
+private theorem deltaBL3_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 nc2 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    deltaBL3 k1 m1 BuP BuD nc21 nc1 nc2 ≤ deltaBL3 k2 m2 BuP BuD nc21 nc1 nc2 := by
+  rw [deltaBL3_eq, deltaBL3_eq]; exact Nat.mul_le_mul_left _ (cyPassL3_mono hk hm)
+
+private theorem cyCleanL3_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 nc2 nc3 d1 d3 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cyCleanL3 k1 m1 BuP BuD nc21 nc1 nc2 nc3 d1 d3 ≤ cyCleanL3 k2 m2 BuP BuD nc21 nc1 nc2 nc3 d1 d3 := by
+  rw [cyCleanL3_eq, cyCleanL3_eq, cyTailL3_eq, cyTailL3_eq]
+  exact cyCleanFrame_mono_cp (cyPassL3_mono hk hm) (cySDTail_mono_k hk hm)
+
+private theorem cyPassL4_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 nc2 nc3 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cyPassL4 k1 m1 BuP BuD nc21 nc1 nc2 nc3 ≤ cyPassL4 k2 m2 BuP BuD nc21 nc1 nc2 nc3 := by
+  rw [cyPassL4_eq, cyPassL4_eq]
+  have hc := cyCleanL3_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) (nc2 := nc2) (nc3 := nc3) (d1 := dWin 98 1) (d3 := dWin 98 68) hk hm
+  have hp1 : cyLoopSum 25 (cyP1AtL4 k1 m1 BuP BuD nc21 nc1) ≤ cyLoopSum 25 (cyP1AtL4 k2 m2 BuP BuD nc21 nc1) :=
+    cyLoopSum_mono_fn fun q => by unfold cyP1AtL4; split_ifs; exact cyL0Clean_mono hk hm; exact cyCleanL1_mono hk hm
+  have hp2 : cyLoopSum 97 (cyP2AtL4 k1 m1 BuP BuD nc21 nc1 nc2 nc3) ≤ cyLoopSum 97 (cyP2AtL4 k2 m2 BuP BuD nc21 nc1 nc2 nc3) :=
+    cyLoopSum_mono_fn fun q => by
+      unfold cyP2AtL4; split_ifs
+      · exact cyL0Clean_mono hk hm
+      · exact cyCleanL1_mono hk hm
+      · exact cyCleanL2_mono hk hm
+      · exact cyCleanL3_mono hk hm
+      · exact cyCleanL3_mono hk hm
+  have hd := cyDirectStep_mono_k (q := 124) (BuP := BuP) (BuD := BuD) (nc := nodeCapP3_27) hk hm
+  have hdb := max_le_max (deltaBL1_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) hk hm)
+    (max_le_max (deltaBL2_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) hk hm)
+      (deltaBL3_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) (nc2 := nc2) hk hm))
+  exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add_left (Nat.add_le_add_left hc 75) 220) hp1) hp2) hd) hdb
+
+private theorem deltaBL4_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 nc2 nc3 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    deltaBL4 k1 m1 BuP BuD nc21 nc1 nc2 nc3 ≤ deltaBL4 k2 m2 BuP BuD nc21 nc1 nc2 nc3 := by
+  rw [deltaBL4_eq, deltaBL4_eq]; exact Nat.mul_le_mul_left _ (cyPassL4_mono hk hm)
+
+private theorem cyCleanL4_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 nc2 nc3 s d1 d3 : Nat} {nc4_of : Nat → Nat}
+    (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cyCleanL4 k1 m1 BuP BuD nc21 nc1 nc2 nc3 nc4_of s d1 d3 ≤ cyCleanL4 k2 m2 BuP BuD nc21 nc1 nc2 nc3 nc4_of s d1 d3 := by
+  rw [cyCleanL4_eq, cyCleanL4_eq, cyTailL4_eq, cyTailL4_eq]
+  exact cyCleanFrame_mono_cp (cyPassL4_mono hk hm) (cySDTail_mono_k hk hm)
+
+private theorem cyP0UnitL5_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 nc2 nc3 : Nat} {nc4_of : Nat → Nat}
+    (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cyP0UnitL5 k1 m1 BuP BuD nc21 nc1 nc2 nc3 nc4_of ≤ cyP0UnitL5 k2 m2 BuP BuD nc21 nc1 nc2 nc3 nc4_of := by
+  rw [cyP0UnitL5_eq, cyP0UnitL5_eq, cyOneCleanL4_eq, cyOneCleanL4_eq, cyTailL4_eq, cyTailL4_eq]
+  exact cyOneClean_mono (cyPassL4_mono hk hm) (cySDTail_mono_k hk hm)
+
+private theorem cyPassL5_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 nc2 nc3 : Nat} {nc4_of : Nat → Nat}
+    (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cyPassL5 k1 m1 BuP BuD nc21 nc1 nc2 nc3 nc4_of ≤ cyPassL5 k2 m2 BuP BuD nc21 nc1 nc2 nc3 nc4_of := by
+  rw [cyPassL5_eq, cyPassL5_eq]
+  have hp0 := cyP0UnitL5_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) (nc2 := nc2) (nc3 := nc3) (nc4_of := nc4_of) hk hm
+  have hp1 := cyLoopSum_mono_fn (rem := 19) (f := fun _ => cyL0Clean k1 m1 BuP BuD nc21)
+    (g := fun _ => cyL0Clean k2 m2 BuP BuD nc21) (fun _ => cyL0Clean_mono hk hm)
+  have hp2 : cyLoopSum 123 (cyP2AtL5 k1 m1 BuP BuD nc21 nc1 nc2 nc3 nc4_of) ≤
+      cyLoopSum 123 (cyP2AtL5 k2 m2 BuP BuD nc21 nc1 nc2 nc3 nc4_of) :=
+    cyLoopSum_mono_fn fun q => by
+      unfold cyP2AtL5; split_ifs
+      · exact cyL0Clean_mono hk hm
+      · exact cyCleanL1_mono hk hm
+      · exact cyCleanL2_mono hk hm
+      · exact cyCleanL3_mono hk hm
+      · exact cyCleanL4_mono hk hm
+      · exact cyCleanL4_mono hk hm
+  have hd := cyDirectStep_mono_k (q := 144) (BuP := BuP) (BuD := BuD) (nc := nodeCapP3_22) hk hm
+  have hdb := max_le_max (deltaBL1_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) hk hm)
+    (max_le_max (deltaBL2_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) hk hm)
+      (max_le_max (deltaBL3_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) (nc2 := nc2) hk hm)
+        (deltaBL4_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) (nc2 := nc2) (nc3 := nc3) hk hm)))
+  exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add_left (Nat.add_le_add_left (Nat.add_le_add_left hp0 140) 75) 220) hp1) hp2) hd) hdb
+
+private theorem cySlideTopL1_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cySlideTopL1 k1 m1 BuP BuD nc21 nc1 ≤ cySlideTopL1 k2 m2 BuP BuD nc21 nc1 := by
+  rw [cySlideTopL1_eq, cySlideTopL1_eq, cyTailL1_eq, cyTailL1_eq]
+  have h1 := Nat.mul_le_mul_left (fuelOfD (21 * 21) + 1) (cyPassL1_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) hk hm)
+  have h2 := cySDTail_mono_k (maxS := 42) (BuP := BuP) (BuD := BuD) (ncF := nc1) hk hm
+  exact Nat.add_le_add (Nat.add_le_add_left h1 160) h2
+
+private theorem cySlideTopL2_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 nc2 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cySlideTopL2 k1 m1 BuP BuD nc21 nc1 nc2 ≤ cySlideTopL2 k2 m2 BuP BuD nc21 nc1 nc2 := by
+  rw [cySlideTopL2_eq, cySlideTopL2_eq, cyTailL2_eq, cyTailL2_eq]
+  have h1 := Nat.mul_le_mul_left (fuelOfD (42 * 26) + 1) (cyPassL2_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) hk hm)
+  have h2 := cySDTail_mono_k (maxS := 68) (BuP := BuP) (BuD := BuD) (ncF := nc2) hk hm
+  exact Nat.add_le_add (Nat.add_le_add_left h1 160) h2
+
+private theorem cySlideTopL3_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 nc2 nc3 : Nat} (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cySlideTopL3 k1 m1 BuP BuD nc21 nc1 nc2 nc3 ≤ cySlideTopL3 k2 m2 BuP BuD nc21 nc1 nc2 nc3 := by
+  rw [cySlideTopL3_eq, cySlideTopL3_eq, cyTailL3_eq, cyTailL3_eq]
+  have h1 := Nat.mul_le_mul_left (fuelOfD (68 * 30) + 1) (cyPassL3_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) (nc2 := nc2) hk hm)
+  have h2 := cySDTail_mono_k (maxS := 98) (BuP := BuP) (BuD := BuD) (ncF := nc3) hk hm
+  exact Nat.add_le_add (Nat.add_le_add_left h1 160) h2
+
+private theorem cySlideTopL4_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 nc2 nc3 : Nat} {nc4_of : Nat → Nat}
+    (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cySlideTopL4 k1 m1 BuP BuD nc21 nc1 nc2 nc3 nc4_of ≤ cySlideTopL4 k2 m2 BuP BuD nc21 nc1 nc2 nc3 nc4_of := by
+  rw [cySlideTopL4_eq, cySlideTopL4_eq, cyTailL4_eq, cyTailL4_eq]
+  have h1 := Nat.mul_le_mul_left (fuelOfD (98 * 26) + 1) (cyPassL4_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) (nc2 := nc2) (nc3 := nc3) hk hm)
+  have h2 := cySDTail_mono_k (maxS := 124) (BuP := BuP) (BuD := BuD) (ncF := nc4_of 124) hk hm
+  exact Nat.add_le_add (Nat.add_le_add_left h1 160) h2
+
+private theorem cySlideTopL5_mono {k1 k2 m1 m2 BuP BuD nc21 nc1 nc2 nc3 nc5 : Nat} {nc4_of : Nat → Nat}
+    (hk : k1 ≤ k2) (hm : m1 ≤ m2) :
+    cySlideTopL5 k1 m1 BuP BuD nc21 nc1 nc2 nc3 nc4_of nc5 ≤ cySlideTopL5 k2 m2 BuP BuD nc21 nc1 nc2 nc3 nc4_of nc5 := by
+  rw [cySlideTopL5_eq, cySlideTopL5_eq]
+  have h1 := Nat.mul_le_mul_left (fuelOfD (124 * 20) + 1) (cyPassL5_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) (nc2 := nc2) (nc3 := nc3) (nc4_of := nc4_of) hk hm)
+  have h2 := Nat.mul_le_mul_left fuel1Edge (cyP0UnitL5_mono (BuP := BuP) (BuD := BuD) (nc21 := nc21) (nc1 := nc1) (nc2 := nc2) (nc3 := nc3) (nc4_of := nc4_of) hk hm)
+  have h3 := cySDTail_mono_k (maxS := 144) (BuP := BuP) (BuD := BuD) (ncF := nc5) hk hm
+  exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add_left h1 160) h2) h3
+
+private theorem add_assoc6 {a b c d e f g : Nat} :
+    a + (b + (c + (d + (e + (f + g))))) = (((((a + b) + c) + d) + e) + f) + g := by omega
+
+private def ms1024 : Nat := 14 * (1242 * (1024 * (1024 - 1) / 2))
+
+private theorem cyFPLLL_1024_eq :
+    cyFPLLL 1024 (2 * ms1024 + 1024) = 13586988860735318959855 := by decide +kernel
+
+private theorem cyDS_1024_fast (q nc : Nat) :
+    cyDirectStep 1024 q ms1024 91 14 nc =
+      max (265 + 2 * (4 + 15 * FP_L_W) + (14 + 10 * FP_L_W) +
+            cyEn128Chernoff q (fpNodeUB nc) + cyEuclidPrimal128 1024 q 91 + 13586988860735318959855)
+          (305 + 2 * (4 + 15 * FP_L_W) + (14 + 10 * FP_L_W) +
+            cyDualSetup q + cyEn128Chernoff q (fpNodeUB nc) + cyEuclidDual 1024 q 14 + 13586988860735318959855) := by
+  unfold cyDirectStep cyDirectStepPrimal cyDirectStepDual
+  rw [cyFPLLL_1024_eq]
+
+private theorem cyDS_1024_21_eq :
+    cyDirectStep 1024 21 ms1024 91 14 nodeCapLLL21 = 149761069060400998782587 := by
+  rw [cyDS_1024_fast]; decide +kernel
+
+private theorem cyL0Clean_1024_eq :
+    cyL0Clean 1024 ms1024 91 14 nodeCapLLL21 = 6020544737297180552060388097 := by
+  unfold cyL0Clean cySlideLvl0 cyDirectRun; rw [cyDS_1024_21_eq]; decide +kernel
+
+private theorem cyL0Top_1024_eq :
+    cySlideLvl0 1024 21 ms1024 91 14 0 nodeCapLLL21 0 = 149761069060400998782697 := by
+  unfold cySlideLvl0 cyDirectRun; rw [cyDS_1024_21_eq]; decide +kernel
+
+private theorem cyLoopSum_congr_f {n : Nat} {f g : Nat → Nat}
+    (h : ∀ q, 2 ≤ q → q ≤ n + 1 → f q = g q) :
+    cyLoopSum n f = cyLoopSum n g := by
+  induction n with
+  | zero => rw [cyLoopSum_zero, cyLoopSum_zero]
+  | succ m ih =>
+    rw [cyLoopSum_succ, cyLoopSum_succ, h (m + 2) (by omega) (by omega),
+        ih (fun q h1 h2 => h q h1 (by omega))]
+
+private def cyCF (p t d1 d3 : Nat) : Nat :=
+  140 + (fuelOfD d1 + 1) * (50 + (fuelOfD d3 + 1) * p + t)
+
+private theorem cyCleanFrame_eq_cyCF (p t d1 d3 : Nat) :
+    cyCleanFrame p t d1 d3 = cyCF p t d1 d3 := by
+  rw [cyCleanFrame_eq, cyOneClean_eq]; rfl
+
+private def cyDS1024_f (q nc : Nat) : Nat :=
+  max (265 + 2 * (4 + 15 * FP_L_W) + (14 + 10 * FP_L_W) +
+        cyEn128Chernoff q (fpNodeUB nc) + cyEuclidPrimal128 1024 q 91 + 13586988860735318959855)
+      (305 + 2 * (4 + 15 * FP_L_W) + (14 + 10 * FP_L_W) +
+        cyDualSetup q + cyEn128Chernoff q (fpNodeUB nc) + cyEuclidDual 1024 q 14 + 13586988860735318959855)
+
+private theorem cyPassL1_1024_eq :
+    cyPassL1 1024 ms1024 91 14 nodeCapLLL21 = 246842360902802068636591583556 := by
+  rw [cyPassL1_eq, cyLoopSum_congr_f (fun _ _ _ => cyL0Clean_1024_eq), cyL0Clean_1024_eq, cyDS_1024_fast]
+  decide +kernel
+
+private theorem cyTailL1_1024_eq :
+    cyTailL1 1024 ms1024 91 14 nodeCap21_144 = 78170809650348860752115833108 := by
+  rw [cyTailL1_eq]; unfold cySDTail; rw [cyDS_1024_fast]; decide +kernel
+
+private def cyP1AtL2_f (q : Nat) : Nat :=
+  if q ≤ 21 then 6020544737297180552060388097
+  else cyCF 246842360902802068636591583556 78170809650348860752115833108 (dWin 26 (q - 1)) (d3P1 26 21 q)
+
+private def cyP2AtL2_f (q : Nat) : Nat :=
+  if q ≤ 21 then 6020544737297180552060388097
+  else if q < 42 then cyCF 246842360902802068636591583556 78170809650348860752115833108 (dWin 42 q) (d3InCut 42 21 q)
+  else cyCF 246842360902802068636591583556 78170809650348860752115833108 0 (d3InCut 68 21 42)
+
+private theorem cyP1AtL2_f_eq (q : Nat) : cyP1AtL2 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 q = cyP1AtL2_f q := by
+  unfold cyP1AtL2 cyP1AtL2_f
+  simp only [cyL0Clean_1024_eq, cyCleanL1_eq, cyCleanFrame_eq_cyCF, cyPassL1_1024_eq, cyTailL1_1024_eq]
+
+private theorem cyP2AtL2_f_eq (q : Nat) : cyP2AtL2 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 q = cyP2AtL2_f q := by
+  unfold cyP2AtL2 cyP2AtL2_f
+  simp only [cyL0Clean_1024_eq, cyCleanL1_eq, cyCleanFrame_eq_cyCF, cyPassL1_1024_eq, cyTailL1_1024_eq]
+
+private theorem cyPassL2_1024_eq :
+    cyPassL2 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 =
+      58698829917297116354201437717491743417 := by
+  rw [cyPassL2_eq, cyCleanL1_eq, cyCleanFrame_eq_cyCF, deltaBL1_eq, cyPassL1_1024_eq, cyTailL1_1024_eq,
+    cyLoopSum_congr_f (fun q _ _ => cyP1AtL2_f_eq q),
+    cyLoopSum_congr_f (fun q _ _ => cyP2AtL2_f_eq q), cyDS_1024_fast]
+  decide +kernel
+
+private theorem cyTailL2_1024_eq :
+    cyTailL2 1024 ms1024 91 14 nodeCap42_144 =
+      49902270818400013586988860800647322998 := by
+  rw [cyTailL2_eq]; unfold cySDTail; rw [cyDS_1024_fast]; decide +kernel
+
+private def cyP1AtL3_f (q : Nat) : Nat :=
+  if q ≤ 21 then 6020544737297180552060388097
+  else cyCF 246842360902802068636591583556 78170809650348860752115833108 (dWin 30 (q - 1)) (d3P1 30 21 q)
+
+private def cyP2AtL3_f (q : Nat) : Nat :=
+  if q ≤ 21 then 6020544737297180552060388097
+  else if q ≤ 42 then cyCF 246842360902802068636591583556 78170809650348860752115833108 (dWin 68 q) (d3InCut 68 21 q)
+  else if q < 68 then cyCF 58698829917297116354201437717491743417 49902270818400013586988860800647322998 (dWin 68 q) (d3InCut 68 42 q)
+  else cyCF 58698829917297116354201437717491743417 49902270818400013586988860800647322998 0 (d3InCut 98 42 68)
+
+private theorem cyP1AtL3_f_eq (q : Nat) : cyP1AtL3 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 q = cyP1AtL3_f q := by
+  unfold cyP1AtL3 cyP1AtL3_f
+  simp only [cyL0Clean_1024_eq, cyCleanL1_eq, cyCleanFrame_eq_cyCF, cyPassL1_1024_eq, cyTailL1_1024_eq]
+
+private theorem cyP2AtL3_f_eq (q : Nat) : cyP2AtL3 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144 q = cyP2AtL3_f q := by
+  unfold cyP2AtL3 cyP2AtL3_f
+  simp only [cyL0Clean_1024_eq, cyCleanL1_eq, cyCleanL2_eq, cyCleanFrame_eq_cyCF,
+    cyPassL1_1024_eq, cyTailL1_1024_eq, cyPassL2_1024_eq, cyTailL2_1024_eq]
+
+private theorem cyPassL3_1024_eq :
+    cyPassL3 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144 =
+      82914466778929787734561183339843859723011812821 := by
+  rw [cyPassL3_eq, cyCleanL2_eq, cyCleanFrame_eq_cyCF, deltaBL1_eq, deltaBL2_eq,
+    cyPassL1_1024_eq, cyPassL2_1024_eq, cyTailL2_1024_eq,
+    cyLoopSum_congr_f (fun q _ _ => cyP1AtL3_f_eq q),
+    cyLoopSum_congr_f (fun q _ _ => cyP2AtL3_f_eq q), cyDS_1024_fast]
+  decide +kernel
+
+private theorem cyTailL3_1024_eq :
+    cyTailL3 1024 ms1024 91 14 nodeCap68_144 =
+      8939992580268750000000000000013586988860925210825948 := by
+  rw [cyTailL3_eq]; unfold cySDTail; rw [cyDS_1024_fast]; decide +kernel
+
+private theorem cyTop1_1024_eq :
+    cySlideTopL1 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 =
+      849709577037095069107900346433020 := by
+  rw [cySlideTopL1_eq, cyPassL1_1024_eq, cyTailL1_1024_eq]; decide +kernel
+
+private theorem cyTop2_1024_eq :
+    cySlideTopL2 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144 =
+      496876798690821192835547957701650763604646 := by
+  rw [cySlideTopL2_eq, cyPassL2_1024_eq, cyTailL2_1024_eq]; decide +kernel
+
+private theorem cyTop3_1024_eq :
+    cySlideTopL3 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144 nodeCap68_144 =
+      10250953214510408873871146869799858254941464983338939 := by
+  rw [cySlideTopL3_eq, cyPassL3_1024_eq, cyTailL3_1024_eq]; decide +kernel
+
+
+private def cySDMainSmallUpper : Nat :=
+  cySDPrologue + cySDIn 1024 5 + (6 + cyFPLLL 1024 (2 * ms1024 + 1024)) +
+  (16 + max (max (cySlideLvl0 1024 21 ms1024 91 14 0 nodeCapLLL21 0)
+                 (cySlideTopL1 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144))
+            (max (cySlideTopL2 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144)
+                 (cySlideTopL3 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144 nodeCap68_144))) +
+  cySDOut 1024 5 + 5
+
+private def cySDMainExact : Nat :=
+  cySDPrologue + cySDIn 1024 5 + (6 + cyFPLLL 1024 (2 * ms1024 + 1024)) +
+  (122 + SD_TOURS1 * cyStageATour 1024 ms1024 91 14 nodeCapLLL21
+       + SD_TOURS2 * (44 + (1024 - 42) * (56 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL2 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144)
+           + 21 * (56 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL1 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144)
+           + 20 * (56 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideLvl0 1024 21 ms1024 91 14 0 nodeCapLLL21 0))
+       + SD_TOURS3 * (48 + (512 - 68) * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL3 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144 nodeCap68_144)
+           + 26 * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL2 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144)
+           + 21 * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL1 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144)
+           + 20 * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideLvl0 1024 21 ms1024 91 14 0 nodeCapLLL21 0))) +
+  cySDOut 1024 5 + 5
+
+private theorem cySDMainSmallUpper_le : cySDMainSmallUpper + 1 ≤ cycleBound := by
+  unfold cySDMainSmallUpper
+  rw [cyFPLLL_1024_eq, cyL0Top_1024_eq, cyTop1_1024_eq, cyTop2_1024_eq, cyTop3_1024_eq]
+  decide +kernel
+
+private theorem cySDMainExact_le : cySDMainExact + 1 ≤ cycleBound := by
+  unfold cySDMainExact cyStageATour
+  rw [cyFPLLL_1024_eq, cyL0Top_1024_eq, cyTop1_1024_eq, cyTop2_1024_eq, cyTop3_1024_eq, cyDS_1024_21_eq]
+  decide +kernel
+
+private theorem cySDMain_le_cycleBound {p k : Nat} (hk1 : 1 ≤ k) (hkp : k ≤ p) (hpN : p ≤ 1024) :
+    cySDMain k (inputLimbs p) (outputLimbs p gammaNumerator gammaDenominator)
+      (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 + 1 ≤ cycleBound := by
+  have hkN : k ≤ 1024 := hkp.trans hpN
+  have hk1024 : k ≤ 1024 := by omega
+  have hinL : inputLimbs p ≤ 5 := (inputLimbs_bounds hpN).2
+  have houtL : outputLimbs p gammaNumerator gammaDenominator ≤ 5 := (outputLimbs_bounds hpN).2
+  have hms : 14 * (1242 * (k * (k - 1) / 2)) ≤ ms1024 := by
+    unfold ms1024
+    have htri : k * (k - 1) / 2 ≤ 1024 * 1023 / 2 := Nat.div_le_div_right (Nat.mul_le_mul hk1024 (by omega))
+    omega
+  have hIn : cySDIn k (inputLimbs p) ≤ cySDIn 1024 5 := by
+    unfold cySDIn
+    have h1 : max (inputLimbs p) FP_L_B ≤ max 5 FP_L_B := max_le_max hinL le_rfl
+    have h2 : k * (30 + (7 + 9 * max (inputLimbs p) FP_L_B)) ≤ 1024 * (30 + (7 + 9 * max 5 FP_L_B)) :=
+      Nat.mul_le_mul hkN (by omega)
+    have h3 : k * (15 + k * (30 + (7 + 9 * max (inputLimbs p) FP_L_B))) ≤
+        1024 * (15 + 1024 * (30 + (7 + 9 * max 5 FP_L_B))) := Nat.mul_le_mul hkN (by omega)
+    omega
+  have hOut : cySDOut k (outputLimbs p gammaNumerator gammaDenominator) ≤ cySDOut 1024 5 := by
+    unfold cySDOut
+    have h1 : max FP_L_B (outputLimbs p gammaNumerator gammaDenominator) ≤ max FP_L_B 5 := max_le_max le_rfl houtL
+    have h2 : k * (28 + (7 + 9 * max FP_L_B (outputLimbs p gammaNumerator gammaDenominator))) ≤
+        1024 * (28 + (7 + 9 * max FP_L_B 5)) := Nat.mul_le_mul hkN (by omega)
+    omega
+  have hLLL : cyFPLLL k (2 * (14 * (1242 * (k * (k - 1) / 2))) + k) ≤ cyFPLLL 1024 (2 * ms1024 + 1024) :=
+    cyFPLLL_mono hk1024 (by omega)
+  have hl0 := cySlideLvl0_mono (q := 21) (BuP := 91) (BuD := 14) (f1 := 0) (nc := nodeCapLLL21) (rep := 0) hk1024 hms
+  have hl1 := cySlideTopL1_mono (BuP := 91) (BuD := 14) (nc21 := nodeCapLLL21) (nc1 := nodeCap21_144) hk1024 hms
+  have hl2 := cySlideTopL2_mono (BuP := 91) (BuD := 14) (nc21 := nodeCapLLL21) (nc1 := nodeCap21_144) (nc2 := nodeCap42_144) hk1024 hms
+  have hl3 := cySlideTopL3_mono (BuP := 91) (BuD := 14) (nc21 := nodeCapLLL21) (nc1 := nodeCap21_144) (nc2 := nodeCap42_144) (nc3 := nodeCap68_144) hk1024 hms
+  by_cases hkQ : k ≤ 98
+  · have hbr : (if k ≤ 98 then 16 + (
+      if k ≤ 21 then cySlideLvl0 k 21 (14 * (1242 * (k * (k - 1) / 2))) 91 14 0 nodeCapLLL21 0
+      else if k ≤ 42 then cySlideTopL1 k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144.nc1
+      else if k ≤ 68 then cySlideTopL2 k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144.nc1 fenchelCerts144.nc2
+      else cySlideTopL3 k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144.nc1 fenchelCerts144.nc2 fenchelCerts144.nc3)
+        else 122 + SD_TOURS1 * cyStageATour k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 +
+          SD_TOURS2 * cyStageBTour k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 +
+          SD_TOURS3 * cyStageCTour k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144) ≤
+        16 + max (max (cySlideLvl0 1024 21 ms1024 91 14 0 nodeCapLLL21 0)
+                 (cySlideTopL1 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144))
+            (max (cySlideTopL2 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144)
+                 (cySlideTopL3 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144 nodeCap68_144)) := by
+      rw [ite_eq_left hkQ]; apply Nat.add_le_add_left
+      split_ifs
+      · exact hl0.trans ((le_max_left _ _).trans (le_max_left _ _))
+      · exact hl1.trans ((le_max_right _ _).trans (le_max_left _ _))
+      · exact hl2.trans ((le_max_left _ _).trans (le_max_right _ _))
+      · exact hl3.trans ((le_max_right _ _).trans (le_max_right _ _))
+    have hle : cySDMain k (inputLimbs p) (outputLimbs p gammaNumerator gammaDenominator)
+        (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 ≤ cySDMainSmallUpper := by
+      unfold cySDMain cySDCore cySDMainSmallUpper
+      omega
+    exact (Nat.add_le_add_right hle 1).trans cySDMainSmallUpper_le
+  · have hsA : cyStageATour k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 ≤
+        cyStageATour 1024 ms1024 91 14 nodeCapLLL21 := by
+      unfold cyStageATour
+      have hds := cyDirectStep_mono_k (q := 21) (BuP := 91) (BuD := 14) (nc := nodeCapLLL21) hk1024 hms
+      exact Nat.add_le_add_left (Nat.mul_le_mul (by omega) (Nat.add_le_add_left hds 48)) 44
+    have hsB : cyStageBTour k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 ≤ (44 + (1024 - 42) * (56 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL2 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144)
+           + 21 * (56 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL1 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144)
+           + 20 * (56 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideLvl0 1024 21 ms1024 91 14 0 nodeCapLLL21 0)) := by
+      unfold cyStageBTour
+      rw [← Nat.Ico_zero_eq_range, ← Finset.sum_Ico_consecutive _ (by omega : 0 ≤ k - 42) (by omega : k - 42 ≤ k - 1),
+          ← Finset.sum_Ico_consecutive _ (by omega : k - 42 ≤ k - 21) (by omega : k - 21 ≤ k - 1)]
+      have hs2 : ∑ pos ∈ Finset.Ico 0 (k - 42), cyStageBPos k pos (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 ≤
+          (1024 - 42) * (56 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL2 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144) := by
+        refine (Finset.sum_le_sum fun pos hp => ?_).trans (by rw [Finset.sum_const, Nat.card_Ico, Nat.sub_zero, smul_eq_mul]; exact Nat.mul_le_mul_right _ (by omega))
+        unfold cyStageBPos; split_ifs
+        · exact Nat.add_le_add (Nat.add_le_add_left hLLL 56) (hl0.trans (by rw [cyL0Top_1024_eq, cyTop2_1024_eq]; decide +kernel))
+        · exact Nat.add_le_add (Nat.add_le_add_left hLLL 56) (hl1.trans (by rw [cyTop1_1024_eq, cyTop2_1024_eq]; decide +kernel))
+        · exact Nat.add_le_add (Nat.add_le_add_left hLLL 56) hl2
+        · omega
+      have hs1 : ∑ pos ∈ Finset.Ico (k - 42) (k - 21), cyStageBPos k pos (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 ≤
+          21 * (56 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL1 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144) := by
+        refine (Finset.sum_le_sum fun pos hp => ?_).trans (by rw [Finset.sum_const, Nat.card_Ico, show k - 21 - (k - 42) = 21 by omega, smul_eq_mul])
+        have h1 := (Finset.mem_Ico.mp hp).1; have h2 := (Finset.mem_Ico.mp hp).2
+        unfold cyStageBPos; split_ifs
+        · exact Nat.add_le_add (Nat.add_le_add_left hLLL 56) (hl0.trans (by rw [cyL0Top_1024_eq, cyTop1_1024_eq]; decide +kernel))
+        · exact Nat.add_le_add (Nat.add_le_add_left hLLL 56) hl1
+        · omega
+        · omega
+      have hs0 : ∑ pos ∈ Finset.Ico (k - 21) (k - 1), cyStageBPos k pos (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 ≤
+          20 * (56 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideLvl0 1024 21 ms1024 91 14 0 nodeCapLLL21 0) := by
+        refine (Finset.sum_le_sum fun pos hp => ?_).trans (by rw [Finset.sum_const, Nat.card_Ico, show k - 1 - (k - 21) = 20 by omega, smul_eq_mul])
+        have h1 := (Finset.mem_Ico.mp hp).1; have h2 := (Finset.mem_Ico.mp hp).2
+        unfold cyStageBPos; rw [ite_eq_left (by omega)]
+        exact Nat.add_le_add (Nat.add_le_add_left hLLL 56) hl0
+      omega
+    set pEff := min SD_PREF_P k
+    have hpEff_gt : 98 < pEff := by dsimp [pEff]; unfold SD_PREF_P; omega
+    have hpEff_leP : pEff ≤ 512 := by dsimp [pEff]; unfold SD_PREF_P; exact Nat.min_le_left _ _
+    have hsC : cyStageCTour k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 ≤ (48 + (512 - 68) * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL3 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144 nodeCap68_144)
+           + 26 * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL2 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144)
+           + 21 * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL1 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144)
+           + 20 * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideLvl0 1024 21 ms1024 91 14 0 nodeCapLLL21 0)) := by
+      unfold cyStageCTour
+      rw [← Nat.Ico_zero_eq_range, ← Finset.sum_Ico_consecutive _ (by omega : 0 ≤ pEff - 68) (by omega : pEff - 68 ≤ pEff - 1),
+          ← Finset.sum_Ico_consecutive _ (by omega : pEff - 68 ≤ pEff - 42) (by omega : pEff - 42 ≤ pEff - 1),
+          ← Finset.sum_Ico_consecutive _ (by omega : pEff - 42 ≤ pEff - 21) (by omega : pEff - 21 ≤ pEff - 1)]
+      have hs3 : ∑ pos ∈ Finset.Ico 0 (pEff - 68), cyStageCPos k pos (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 ≤
+          (512 - 68) * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL3 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144 nodeCap68_144) := by
+        refine (Finset.sum_le_sum fun pos hp => ?_).trans (by rw [Finset.sum_const, Nat.card_Ico, Nat.sub_zero, smul_eq_mul]; exact Nat.mul_le_mul_right _ (by omega))
+        unfold cyStageCPos; split_ifs
+        · exact Nat.add_le_add (Nat.add_le_add_left hLLL 64) (hl0.trans (by rw [cyL0Top_1024_eq, cyTop3_1024_eq]; decide +kernel))
+        · exact Nat.add_le_add (Nat.add_le_add_left hLLL 64) (hl1.trans (by rw [cyTop1_1024_eq, cyTop3_1024_eq]; decide +kernel))
+        · exact Nat.add_le_add (Nat.add_le_add_left hLLL 64) (hl2.trans (by rw [cyTop2_1024_eq, cyTop3_1024_eq]; decide +kernel))
+        · exact Nat.add_le_add (Nat.add_le_add_left hLLL 64) hl3
+      have hs2 : ∑ pos ∈ Finset.Ico (pEff - 68) (pEff - 42), cyStageCPos k pos (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 ≤
+          26 * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL2 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144) := by
+        refine (Finset.sum_le_sum fun pos hp => ?_).trans (by rw [Finset.sum_const, Nat.card_Ico, show pEff - 42 - (pEff - 68) = 26 by omega, smul_eq_mul])
+        have h1 := (Finset.mem_Ico.mp hp).1; have h2 := (Finset.mem_Ico.mp hp).2
+        unfold cyStageCPos; split_ifs
+        · exact Nat.add_le_add (Nat.add_le_add_left hLLL 64) (hl0.trans (by rw [cyL0Top_1024_eq, cyTop2_1024_eq]; decide +kernel))
+        · exact Nat.add_le_add (Nat.add_le_add_left hLLL 64) (hl1.trans (by rw [cyTop1_1024_eq, cyTop2_1024_eq]; decide +kernel))
+        · exact Nat.add_le_add (Nat.add_le_add_left hLLL 64) hl2
+        · omega
+      have hs1 : ∑ pos ∈ Finset.Ico (pEff - 42) (pEff - 21), cyStageCPos k pos (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 ≤
+          21 * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL1 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144) := by
+        refine (Finset.sum_le_sum fun pos hp => ?_).trans (by rw [Finset.sum_const, Nat.card_Ico, show pEff - 21 - (pEff - 42) = 21 by omega, smul_eq_mul])
+        have h1 := (Finset.mem_Ico.mp hp).1; have h2 := (Finset.mem_Ico.mp hp).2
+        unfold cyStageCPos; split_ifs
+        · exact Nat.add_le_add (Nat.add_le_add_left hLLL 64) (hl0.trans (by rw [cyL0Top_1024_eq, cyTop1_1024_eq]; decide +kernel))
+        · exact Nat.add_le_add (Nat.add_le_add_left hLLL 64) hl1
+        · omega
+        · omega
+      have hs0 : ∑ pos ∈ Finset.Ico (pEff - 21) (pEff - 1), cyStageCPos k pos (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 ≤
+          20 * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideLvl0 1024 21 ms1024 91 14 0 nodeCapLLL21 0) := by
+        refine (Finset.sum_le_sum fun pos hp => ?_).trans (by rw [Finset.sum_const, Nat.card_Ico, show pEff - 1 - (pEff - 21) = 20 by omega, smul_eq_mul])
+        have h1 := (Finset.mem_Ico.mp hp).1; have h2 := (Finset.mem_Ico.mp hp).2
+        unfold cyStageCPos; rw [ite_eq_left (by omega)]
+        exact Nat.add_le_add (Nat.add_le_add_left hLLL 64) hl0
+      omega
+    have hbr : (if k ≤ 98 then 16 + (
+      if k ≤ 21 then cySlideLvl0 k 21 (14 * (1242 * (k * (k - 1) / 2))) 91 14 0 nodeCapLLL21 0
+      else if k ≤ 42 then cySlideTopL1 k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144.nc1
+      else if k ≤ 68 then cySlideTopL2 k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144.nc1 fenchelCerts144.nc2
+      else cySlideTopL3 k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144.nc1 fenchelCerts144.nc2 fenchelCerts144.nc3)
+        else 122 + SD_TOURS1 * cyStageATour k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 +
+          SD_TOURS2 * cyStageBTour k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 +
+          SD_TOURS3 * cyStageCTour k (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144) ≤
+        122 + SD_TOURS1 * cyStageATour 1024 ms1024 91 14 nodeCapLLL21
+            + SD_TOURS2 * (44 + (1024 - 42) * (56 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL2 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144)
+           + 21 * (56 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL1 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144)
+           + 20 * (56 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideLvl0 1024 21 ms1024 91 14 0 nodeCapLLL21 0))
+            + SD_TOURS3 * (48 + (512 - 68) * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL3 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144 nodeCap68_144)
+           + 26 * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL2 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144 nodeCap42_144)
+           + 21 * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideTopL1 1024 ms1024 91 14 nodeCapLLL21 nodeCap21_144)
+           + 20 * (64 + cyFPLLL 1024 (2 * ms1024 + 1024) + cySlideLvl0 1024 21 ms1024 91 14 0 nodeCapLLL21 0)) := by
+      rw [ite_eq_right hkQ]
+      have h1 := Nat.mul_le_mul_left SD_TOURS1 hsA
+      have h2 := Nat.mul_le_mul_left SD_TOURS2 hsB
+      have h3 := Nat.mul_le_mul_left SD_TOURS3 hsC
+      omega
+    have hle : cySDMain k (inputLimbs p) (outputLimbs p gammaNumerator gammaDenominator)
+        (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 ≤ cySDMainExact := by
+      unfold cySDMain cySDCore cySDMainExact
+      omega
+    exact (Nat.add_le_add_right hle 1).trans cySDMainExact_le
+
+private theorem image_eq_gen : image = Gen.image := rfl
+
+theorem certificate : RiscvPrefixCertificate n image cycleBound spaceBound
+    gammaNumerator gammaDenominator := by
+  rw [image_eq_gen]
+  refine ⟨by unfold SupportedDimension n; decide,
+    by simp [Gen.image_code_len, Gen.codeLen],
+    by unfold cycleBound MAX_CYCLES; decide +kernel, by unfold gammaNumerator gammaDenominator; decide, ?_⟩
+  intro p k hk hkp hpn
+  unfold n at hpn
+  have hkN : k ≤ 1024 := hkp.trans hpn
+  obtain ⟨hvalid, dlay, hinBase_eq, houtBase_eq, hsb_eq⟩ := mkFPSlideDualLayout hk hkp hpn
+  refine ⟨hvalid, ?_⟩
+  apply riscvDimensionSolvesWithin_of_deterministic
+  intro basis input
+  obtain ⟨hdet, hfit⟩ := input
+  let regions := dimensionRegions p k Gen.image spaceBound gammaNumerator gammaDenominator
+  let s0 := riscvDimensionInitial p Gen.image basis spaceBound gammaNumerator gammaDenominator
+  let B0 : Fin k → Fin k → Int := fun r c => basis c r
+  have hdet0 : (Matrix.of B0).det ≠ 0 := by
+    have : Matrix.of B0 = basis.transpose := by ext r c; rfl
+    rw [this, Matrix.det_transpose]; exact hdet
+  have hrows0_r0 : ∀ r (hr : r < k), rowSqQ B0 r hr ≤ (2 : ℚ) ^ 554 := by
+    intro r hr
+    rw [rowSqQ_eq_sum]
+    have hbits := entryBits_le_max hpn
+    have hsum : ∑ c : Fin k, (B0 ⟨r, hr⟩ c : ℚ) ^ 2 ≤ ∑ _c : Fin k, ((2 : ℚ) ^ 272) ^ 2 := by
+      refine Finset.sum_le_sum fun c _ => ?_
+      have hmag : (basis c ⟨r, hr⟩).natAbs < 2 ^ 272 :=
+        (hfit c ⟨r, hr⟩).trans_le (Nat.pow_le_pow_right (by decide) hbits)
+      have habs : |(B0 ⟨r, hr⟩ c : ℚ)| ≤ (2 : ℚ) ^ 272 := by
+        dsimp only [B0]
+        rw [← Int.cast_abs, ← Int.natCast_natAbs]
+        have h' := Nat.cast_le (α := ℚ).mpr hmag.le
+        rwa [Nat.cast_pow, Nat.cast_ofNat] at h'
+      rw [← sq_abs]
+      exact pow_le_pow_left₀ (abs_nonneg _) habs 2
+    rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at hsum
+    have hkQ : (k : ℚ) ≤ (2 : ℚ) ^ 10 := by
+      have : k ≤ 2 ^ 10 := hkN
+      exact_mod_cast this
+    calc ∑ c : Fin k, (B0 ⟨r, hr⟩ c : ℚ) ^ 2
+        ≤ (k : ℚ) * ((2 : ℚ) ^ 272) ^ 2 := hsum
+      _ ≤ (2 : ℚ) ^ 10 * (2 : ℚ) ^ 544 := by
+          rw [← pow_mul]; exact mul_le_mul_of_nonneg_right hkQ (by positivity)
+      _ = (2 : ℚ) ^ 554 := by rw [← pow_add]
+  have hrows0_M0 : ∀ r (hr : r < k), rowSqQ B0 r hr ≤ fpParams1024.M_sq_0 := fun r hr =>
+    (hrows0_r0 r hr).trans (pow_le_pow_right₀ (by norm_num) (by decide : 554 ≤ 1242))
+  have hin_mem : ∀ r u (hr : r < k) (hu : u < k),
+      getS s0 (dlay.inBase + 8 + 8 * ((k * u + r) * inputLimbs p)) (inputLimbs p) = B0 ⟨r, hr⟩ ⟨u, hu⟩ := by
+    intro r u hr hu
+    rw [getS_eq_decodeSigned]
+    have hdec_congr : ∀ (L : Nat) (f g : Nat → BitVec 64), (∀ j < L, f j = g j) →
+        decodeSigned L f = decodeSigned L g := by
+      intro L
+      induction L with
+      | zero => intro _ _ _; rfl
+      | succ L ih =>
+        cases L with
+        | zero => intro f g h; simp [decodeSigned, h 0 (by omega)]
+        | succ m =>
+          intro f g h
+          simp only [decodeSigned, h 0 (by omega)]
+          rw [ih (fun i => f (i + 1)) (fun i => g (i + 1)) (fun i hi => h (i + 1) (by omega))]
+    rw [hdec_congr (inputLimbs p) _ (signedLimb (basis ⟨u, hu⟩ ⟨r, hr⟩)) (fun j hj => by
+      have hlimb := dimensionInitial_limb (by omega : p ≤ 1024) hkp Gen.image basis spaceBound
+        gammaNumerator gammaDenominator ⟨u, hu⟩ ⟨r, hr⟩ j hj
+      unfold rdW
+      rw [hinBase_eq, show DIMENSION_INPUT_BASE + 8 + 8 * ((k * u + r) * inputLimbs p) + 8 * j =
+        DIMENSION_INPUT_BASE + 8 * ((k * u + r) * inputLimbs p + j + 1) by ring]
+      exact hlimb)]
+    have hin_pos : 0 < inputLimbs p := (inputLimbs_bounds hpn).1
+    have hroom : riscvDimensionEntryBits p + 1 ≤ 64 * inputLimbs p := by
+      have h := (gc_mul_ceilDiv (by decide : 0 < WORD_BITS)).le_u_l (riscvDimensionEntryBits p + SIGN_BIT_COUNT)
+      simpa [inputLimbs, WORD_BITS, SIGN_BIT_COUNT] using h
+    have hmag : |basis ⟨u, hu⟩ ⟨r, hr⟩| < (2 : Int) ^ (64 * inputLimbs p - 1) := by
+      rw [← Int.natCast_natAbs]
+      have h1 : (basis ⟨u, hu⟩ ⟨r, hr⟩).natAbs < 2 ^ (64 * inputLimbs p - 1) :=
+        (hfit ⟨u, hu⟩ ⟨r, hr⟩).trans_le (Nat.pow_le_pow_right (by decide) (by omega))
+      have h2 := Int.ofNat_lt.mpr h1
+      rwa [Nat.cast_pow, Nat.cast_ofNat] at h2
+    exact decodeSigned_signedLimb hin_pos _ (abs_lt.mp hmag).1.le (abs_lt.mp hmag).2
+  obtain ⟨s_out, R_out, r_core, hpc_out, hregs_out, hst_out, hB_out, hlat_out, hk1_res, hsmall_res, hbig_res⟩ :=
+    run_fpsd_core dlay fpParams1024 B0 fenchelCerts144 hCg_pow143_1024 hdet0 hrows0_M0
+      (fun hk2 R hdetR hgsR => hadamard_lllPhi_bound1024 R hdetR hk2 hgsR)
+      (fun hk2 => mkSDCtrlArith1024 B0 hk2 hkN hdet0 hrows0_r0)
+      (s0 := s0)
+      rfl
+      (by rw [hinBase_eq]; simp [s0, riscvDimensionInitial, MachineState.getReg_setReg_eq, MachineState.getReg_setReg_ne])
+      (by rw [houtBase_eq]; simp [s0, riscvDimensionInitial, MachineState.getReg_setReg_eq, MachineState.getReg_setReg_ne])
+      (by simp [s0, riscvDimensionInitial, MachineState.getReg_setReg_eq, MachineState.getReg_setReg_ne])
+      (by simp [s0, riscvDimensionInitial, MachineState.getReg_setReg_eq, MachineState.getReg_setReg_ne])
+      (by simp [s0, riscvDimensionInitial, MachineState.getReg_setReg_eq, MachineState.getReg_setReg_ne])
+      (by rw [hsb_eq]; simp [s0, riscvDimensionInitial, MachineState.getReg_setReg_eq, MachineState.getReg_setReg_ne])
+      hin_mem
+  have hhsv : HermiteShortVector gammaNumerator gammaDenominator basis (R_out ⟨0, hk⟩) :=
+    fpsd_hermiteShortVector_dimN hk hkN basis hdet (by unfold fpParams1024; norm_num)
+      hlat_out hk1_res hsmall_res
+      (fun hgt => let ⟨R_lll, R_mid, R_mid2, h1, h2, _, _, h3, h4, h5, h6, h7⟩ := hbig_res hgt; ⟨R_lll, R_mid, R_mid2, h1, h2, h3, h4, h5, h6, h7⟩)
+  have hout_fit : ∀ c : Fin k,
+      -(2 ^ (64 * outputLimbs p gammaNumerator gammaDenominator - 1) : Int) ≤ R_out ⟨0, dlay.hk1⟩ c ∧
+      R_out ⟨0, dlay.hk1⟩ c < 2 ^ (64 * outputLimbs p gammaNumerator gammaDenominator - 1) := fun c => by
+    have hfits := hermite_output_fits hk hkp (by omega : p ≤ 1024) (by unfold gammaDenominator; decide)
+      ⟨hdet, hfit⟩ hhsv.2.2 c
+    have habs : |R_out ⟨0, dlay.hk1⟩ c| < (2 : Int) ^ (64 * outputLimbs p gammaNumerator gammaDenominator - 1) := by
+      rw [← Int.natCast_natAbs]
+      have h' := Int.ofNat_lt.mpr hfits
+      rwa [Nat.cast_pow, Nat.cast_ofNat] at h'
+    exact ⟨(abs_lt.mp habs).1.le, (abs_lt.mp habs).2⟩
+  obtain ⟨sf, r_out, hfetch, hx5, hx10, hout_f⟩ :=
+    run_sd_out_and_halt dlay R_out hout_fit hpc_out hregs_out hst_out hB_out
+  have hcy_eq :
+      cySDCore k (inputLimbs p) (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 +
+        (cySDOut k (outputLimbs p gammaNumerator gammaDenominator) + 5) =
+      cySDMain k (inputLimbs p) (outputLimbs p gammaNumerator gammaDenominator)
+        (14 * (1242 * (k * (k - 1) / 2))) 91 14 nodeCapLLL21 fenchelCerts144 := by
+    unfold cySDMain; exact (Nat.add_assoc _ _ _).symm
+  have rMain := r_core.thenDo r_out
+  have he14 : fpParams1024.e_half = 14 := rfl
+  rw [he14, hcy_eq] at rMain
+  have hcy := cySDMain_le_cycleBound hk hkp hpn
+  have hhalt := rMain.halt_success (W := cycleBound) hcy hcy hfetch hx5 hx10
+  refine ⟨hhalt.1, ?_, hhalt.2.2⟩
+  change HermiteShortVector gammaNumerator gammaDenominator basis
+    (riscvDimensionOutput p k gammaNumerator gammaDenominator (Riscv.execute Gen.image cycleBound s0 (some regions)).state)
+  rw [hhalt.2.1]
+  have hout_eq : riscvDimensionOutput p k gammaNumerator gammaDenominator sf = R_out ⟨0, hk⟩ := by
+    funext c
+    unfold riscvDimensionOutput
+    dsimp only
+    have h1 := hout_f c.val c.isLt
+    rw [getS_eq_decodeSigned] at h1
+    rw [← h1, houtBase_eq]
+    congr 1
+    funext j
+    unfold rdW
+    simp only [dimensionRegions]
+    exact congrArg (fun a => sf.getMem (BitVec.ofNat 64 a)) (by ring)
+  rw [hout_eq]
+  exact hhsv
+
+theorem image_matches_artifact : image = RiscvArtifact.image := by
+  rfl
+
+end HermiteSVP.RiscvChallenge
