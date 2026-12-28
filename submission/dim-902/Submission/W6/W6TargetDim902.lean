@@ -1,0 +1,71 @@
+import Submission.W6.W6Entry
+import Submission.W6.W6HermiteDim902
+
+/-!
+# Wave-13 PLZ (`52 / 96 / 125 / 167`, `T = 75`, `2^44` Precision Tier + Piecewise-Linear-in-`(P, z)` `W13PLZBellman` + Single-`h2` DW5) `dim-902` Global `#1` Target (`gamma = 35000665/10000`)
+
+Zero `sorry`, zero `native_decide`, zero `VCVio`, strictly `[propext, Classical.choice, Quot.sound]`.
+-/
+
+set_option autoImplicit false
+set_option exponentiation.threshold 2048
+set_option maxRecDepth 2097152
+set_option maxHeartbeats 16000000
+
+namespace HermiteSVP.W6.TargetDim902
+
+open HermiteSVP HermiteSVP.Riscv HermiteSVP.RiscvCandidate
+open HermiteSVP.W6.Layout HermiteSVP.W6.Program HermiteSVP.W6.ExecBase
+open HermiteSVP.W8.Poly180 HermiteSVP.W12.CertsTop168 HermiteSVP.W6.BlockMath HermiteSVP.W6.Entry
+open HermiteSVP.W6.HermiteDim902
+
+def cfg902 : W6Config :=
+  { maxDim := 902, b0 := 52, b1 := 96, b2 := 125, beta := 167, tours := 75, tInner := 25 }
+
+def gammaNum902 : Nat := 35000665
+def gammaDen902 : Nat := 10000
+
+def cycleBound902 : Nat := w6TotalCycles cfg902 902
+
+def spaceBound902 : Nat :=
+  fixedSpaceBits 902 902 (w6Image cfg902) gammaNum902 gammaDen902 +
+    8 * w6TotalScratchBytes + 8
+
+private theorem cycleBound902_le : cycleBound902 ≤ MAX_CYCLES :=
+  Nat.le_of_ble_eq_true (by decide : Nat.ble cycleBound902 MAX_CYCLES = true)
+
+private theorem cycleBound902_pos : 0 < cycleBound902 := by
+  unfold cycleBound902 w6TotalCycles
+  exact Nat.add_pos_right _ (by decide)
+
+private theorem spaceOk_dim902 : W6SpaceOk 902 cfg902 spaceBound902 gammaNum902 gammaDen902 where
+  maxDim_le := by decide
+  dim_le_cfg := by decide
+  cfg_valid := by unfold cfg902 W6Config.valid; decide
+  outLimbs_le := by decide
+  space_ge := le_rfl
+  space_lt := by
+    unfold spaceBound902 fixedSpaceBits w6TotalScratchBytes W6_EXTRA_BYTES
+      gammaNum902 gammaDen902
+    rw [w6Image_byteSize]
+    decide
+
+theorem cert_w6_dim902 :
+    RiscvPrefixCertificate 902 (w6Image cfg902) cycleBound902 spaceBound902 gammaNum902 gammaDen902 :=
+  w6_prefix_certificate cfg902
+    (hdim := by unfold SupportedDimension; decide)
+    (hW_pos := cycleBound902_pos)
+    (hW_max := cycleBound902_le)
+    (hW_ge := le_rfl)
+    (hden := by decide)
+    (hnum_ge := by decide)
+    (hs := spaceOk_dim902)
+    (hb0 := rfl) (hb1 := rfl) (hb2 := rfl) (htIn := rfl)
+    (hbeta155 := by decide)
+    (htours := by decide)
+    (hnotOne := by decide)
+    (hgs := hermite_dim902_all_k)
+
+#print axioms cert_w6_dim902
+
+end HermiteSVP.W6.TargetDim902
