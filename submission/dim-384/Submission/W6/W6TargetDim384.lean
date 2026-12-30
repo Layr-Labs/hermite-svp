@@ -1,0 +1,71 @@
+import Submission.W6.W6Entry
+import Submission.W6.W6HermiteDim384
+
+/-!
+# Wave-14 5-Level (`45 / 90 / 114 / 130 / 170`, `T = 23`, `22 * 2^40` Precision Tier + Exact 20-Segment 1D Inner `L2/L3` + Piecewise-Linear-in-`(P, z)` `W13PLZBellman` TOP) `dim-384` Global `#1` Target (`gamma = 322895/10000`)
+
+Zero `sorry`, zero `native_decide`, zero `VCVio`, strictly `[propext, Classical.choice, Quot.sound]`.
+-/
+
+set_option autoImplicit false
+set_option exponentiation.threshold 2048
+set_option maxRecDepth 2097152
+set_option maxHeartbeats 16000000
+
+namespace HermiteSVP.W6.TargetDim384
+
+open HermiteSVP HermiteSVP.Riscv HermiteSVP.RiscvCandidate
+open HermiteSVP.W6.Layout HermiteSVP.W6.Program HermiteSVP.W6.ExecBase
+open HermiteSVP.W8.Poly180 HermiteSVP.W12.CertsTop168 HermiteSVP.W6.BlockMath HermiteSVP.W6.Entry
+open HermiteSVP.W6.HermiteDim384
+
+def cfg384 : W6Config :=
+  { maxDim := 384, b0 := 45, b1 := 90, b2 := 114, beta := 170, tours := 23, tInner := 25 }
+
+def gammaNum384 : Nat := 322895
+def gammaDen384 : Nat := 10000
+
+def cycleBound384 : Nat := w6TotalCycles cfg384 384
+
+def spaceBound384 : Nat :=
+  fixedSpaceBits 384 384 (w6Image cfg384) gammaNum384 gammaDen384 +
+    8 * w6TotalScratchBytes + 8
+
+private theorem cycleBound384_le : cycleBound384 ≤ MAX_CYCLES :=
+  Nat.le_of_ble_eq_true (by decide : Nat.ble cycleBound384 MAX_CYCLES = true)
+
+private theorem cycleBound384_pos : 0 < cycleBound384 := by
+  unfold cycleBound384 w6TotalCycles
+  exact Nat.add_pos_right _ (by decide)
+
+private theorem spaceOk_dim384 : W6SpaceOk 384 cfg384 spaceBound384 gammaNum384 gammaDen384 where
+  maxDim_le := by decide
+  dim_le_cfg := by decide
+  cfg_valid := by unfold cfg384 W6Config.valid; decide
+  outLimbs_le := by decide
+  space_ge := le_rfl
+  space_lt := by
+    unfold spaceBound384 fixedSpaceBits w6TotalScratchBytes W6_EXTRA_BYTES
+      gammaNum384 gammaDen384
+    rw [w6Image_byteSize]
+    decide
+
+theorem cert_w6_dim384 :
+    RiscvPrefixCertificate 384 (w6Image cfg384) cycleBound384 spaceBound384 gammaNum384 gammaDen384 :=
+  w6_prefix_certificate cfg384
+    (hdim := by unfold SupportedDimension; decide)
+    (hW_pos := cycleBound384_pos)
+    (hW_max := cycleBound384_le)
+    (hW_ge := le_rfl)
+    (hden := by decide)
+    (hnum_ge := by decide)
+    (hs := spaceOk_dim384)
+    (hb0 := rfl) (hb1 := rfl) (hb2 := rfl) (htIn := rfl)
+    (hbeta155 := by decide)
+    (htours := by decide)
+    (hnotOne := by decide)
+    (hgs := hermite_dim384_all_k)
+
+#print axioms cert_w6_dim384
+
+end HermiteSVP.W6.TargetDim384
